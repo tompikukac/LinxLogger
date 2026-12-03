@@ -1,6 +1,8 @@
 package com.example.linxlogger
 
 import com.example.linxlogger.ble.CgmParser
+import com.example.linxlogger.ble.Gap
+import com.example.linxlogger.ble.SensorStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -45,8 +47,35 @@ class CgmParserTest {
     }
 
     @Test
-    fun parsesStatusOffset() {
-        assertEquals(11816, CgmParser.parseStatusTimeOffset(hex("28 2E 00 00 00 81 8E")))
+    fun parsesStatus() {
+        val s = CgmParser.parseStatus(hex("28 2E 00 00 00 81 8E"))!!
+        assertEquals(11816, s.timeOffsetMin)
+        assertTrue(s.annunciation.isEmpty)
+    }
+
+    @Test
+    fun decodesAnnunciationBits() {
+        val s = SensorStatus(status = 0x02, calTemp = 0x00, warning = 0x05)
+        assertEquals(
+            listOf("Device battery low", "Below patient low level", "Below hypo level"),
+            s.messages
+        )
+        assertTrue(!s.isSevere)
+        assertTrue(SensorStatus(0x08, 0, 0).isSevere) // sensor malfunction
+    }
+
+    @Test
+    fun parsesSessionRunTime() {
+        assertEquals(360, CgmParser.parseSessionRunTimeHours(hex("68 01 00 00")))
+    }
+
+    @Test
+    fun findsGaps() {
+        assertEquals(
+            listOf(Gap(afterOffset = 3, missingMin = 2), Gap(afterOffset = 7, missingMin = 1)),
+            CgmParser.findGaps(listOf(1, 2, 3, 6, 7, 9))
+        )
+        assertTrue(CgmParser.findGaps(listOf(1, 2, 3)).isEmpty())
     }
 
     @Test

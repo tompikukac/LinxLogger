@@ -16,6 +16,8 @@ import androidx.compose.ui.unit.sp
 import com.example.linxlogger.BuildConfig
 import com.example.linxlogger.MainViewModel
 import com.example.linxlogger.ble.BleState
+import com.example.linxlogger.ble.CgmParser
+import com.example.linxlogger.ble.SessionInfo
 import com.example.linxlogger.ble.GlucoseReading
 import com.example.linxlogger.ble.Trend
 import kotlinx.coroutines.delay
@@ -34,6 +36,7 @@ fun MainScreen(
     val state by viewModel.state.collectAsState()
     val readings by viewModel.readings.collectAsState()
     val log by viewModel.log.collectAsState()
+    val session by viewModel.session.collectAsState()
 
     Scaffold(
         topBar = {
@@ -47,9 +50,9 @@ fun MainScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            StatusCard(state = state, mac = BuildConfig.LINX_DEVICE_MAC)
+            StatusCard(state = state, mac = BuildConfig.LINX_DEVICE_MAC, session = session)
 
-            GlucoseCard(readings = readings)
+            GlucoseCard(readings = readings, session = session)
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
@@ -93,8 +96,14 @@ fun MainScreen(
 }
 
 @Composable
-fun GlucoseCard(readings: List<GlucoseReading>) {
+fun GlucoseCard(readings: List<GlucoseReading>, session: SessionInfo?) {
     val latest = readings.lastOrNull()
+    // Conditions from the latest record and from the live CGM Status, deduplicated
+    val warnings = remember(latest, session) {
+        ((latest?.record?.annunciation?.messages ?: emptyList()) +
+            (session?.status?.messages ?: emptyList())).distinct()
+    }
+    val severe = latest?.record?.annunciation?.isSevere == true || session?.status?.isSevere == true
     val trend = remember(readings) {
         Trend.from(readings.takeLast(Trend.WINDOW_MIN).map { it.record.timeOffsetMin to it.mmol })
     }
@@ -105,8 +114,9 @@ fun GlucoseCard(readings: List<GlucoseReading>) {
     }
 
     Card(modifier = Modifier.fillMaxWidth()) {
+      Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
-            modifier = Modifier.padding(16.dp).fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -116,7 +126,10 @@ fun GlucoseCard(readings: List<GlucoseReading>) {
                 Text(
                     latest.mmol.mmolText(),
                     fontSize = 48.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    // A severe sensor condition makes the value unreliable: grey it out
+                    color = if (severe) MaterialTheme.colorScheme.outline
+                    else MaterialTheme.colorScheme.onSurface
                 )
                 Column {
                     Text("mmol/L  ${trend.arrow}", style = MaterialTheme.typography.titleMedium)
@@ -130,11 +143,19 @@ fun GlucoseCard(readings: List<GlucoseReading>) {
                 }
             }
         }
+        for (w in warnings) {
+            Text(
+                "⚠ $w",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+      }
     }
 }
 
 @Composable
-fun StatusCard(state: BleState, mac: String) {
+fun StatusCard(state: BleState, mac: String, session: SessionInfo?) {
     val label = when (state) {
         is BleState.Disconnected -> "Disconnected"
         is BleState.Connecting -> "Connecting…"
@@ -164,20 +185,58 @@ fun StatusCard(state: BleState, mac: String) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (session != null) {
+                Text(
+                    sessionText(session),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
 
-/** Newest first. */
+/** "Sensor day 9 of 15 · ends Thu 10 Dec 18:07" */
+private fun sessionText(session: SessionInfo): String {
+    val now = System.currentTimeMillis()
+    val day = ((now - session.start.epochMillis) / 86_400_000L) + 1
+    val end = session.endsAtMillis ?: return "Sensor day $day"
+    val totalDays = (session.runTimeHours ?: 0) / 24
+    val fmt = SimpleDateFormat("EEE d MMM HH:mm", Locale.getDefault())
+    return if (now >= end) "Sensor session ended ${fmt.format(Date(end))}"
+    else "Sensor day $day of $totalDays · ends ${fmt.format(Date(end))}"
+}
+
+private sealed interface HistoryRow {
+    val key: String
+    data class Reading(val r: GlucoseReading) : HistoryRow {
+        override val key get() = "r${r.record.timeOffsetMin}"
+    }
+    data class Gap(val missingMin: Int, val afterOffset: Int) : HistoryRow {
+        override val key get() = "g$afterOffset"
+    }
+}
+
+/** Newest first, with a marker row wherever minutes are missing. */
 @Composable
 fun HistoryList(readings: List<GlucoseReading>) {
     val fmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    val newestFirst = remember(readings) { readings.asReversed() }
+    val rows = remember(readings) {
+        val gaps = CgmParser.findGaps(readings.map { it.record.timeOffsetMin })
+            .associateBy { it.afterOffset }
+        buildList {
+            for (r in readings.asReversed()) {
+                // A gap "after" offset X sits just above X in a newest-first list
+                gaps[r.record.timeOffsetMin]?.let { add(HistoryRow.Gap(it.missingMin, it.afterOffset)) }
+                add(HistoryRow.Reading(r))
+            }
+        }
+    }
     val listState = rememberLazyListState()
 
     // Lazy lists keep the first visible item anchored, so items inserted above it
     // (newer readings) would stay off-screen. Jump to the newest when it changes.
-    val newestKey = newestFirst.firstOrNull()?.record?.timeOffsetMin
+    val newestKey = readings.lastOrNull()?.record?.timeOffsetMin
     LaunchedEffect(newestKey) {
         if (newestKey != null) listState.scrollToItem(0)
     }
@@ -190,12 +249,24 @@ fun HistoryList(readings: List<GlucoseReading>) {
             modifier = Modifier.padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            items(newestFirst, key = { it.record.timeOffsetMin }) { r ->
-                Text(
-                    "${fmt.format(Date(r.epochMillis))}   ${r.mmol.mmolText().padStart(4)} mmol/L",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp
-                )
+            items(rows, key = { it.key }) { row ->
+                when (row) {
+                    is HistoryRow.Reading -> {
+                        val r = row.r
+                        val flag = if (r.record.annunciation.isEmpty) "" else "  ⚠"
+                        Text(
+                            "${fmt.format(Date(r.epochMillis))}   ${r.mmol.mmolText().padStart(4)} mmol/L$flag",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp
+                        )
+                    }
+                    is HistoryRow.Gap -> Text(
+                        "   ┄ ${row.missingMin} min missing ┄",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         }
     }

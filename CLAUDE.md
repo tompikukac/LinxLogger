@@ -76,6 +76,18 @@ Example: `0A A0 52 00 01 2E 00 00 EA 75`
 ### CGM Status `0x2AA9`
 `28 2E 00 00 00 + CRC` → current time offset u16 (11 816 min), then status/cal-temp/warning octets.
 
+### CGM Session Run Time `0x2AAB`
+u16 hours + CRC → **360 h (15-day sensor)**. Session end = start + run time.
+
+### Sensor Status Annunciation (3 octets: in records when flags `0x80/0x40/0x20` set, and in `0x2AA9`)
+| Octet | Bits 0→7 |
+|---|---|
+| Status | session stopped, device battery low, sensor type incorrect, sensor malfunction, device-specific alert, general device fault |
+| Cal/Temp | time sync required, calibration not allowed, calibration recommended, calibration required, temp too high, temp too low, calibration pending |
+| Warning | below patient low, above patient high, below hypo, above hyper, rate of decrease exceeded, rate of increase exceeded, below measurable range, above measurable range |
+
+"Severe" (value greyed out in UI): session stopped, sensor type incorrect, sensor malfunction, general device fault. Decoded in `SensorStatus` (`CgmParser.kt`).
+
 ### CGM Feature `0x2AA8`
 `41 91 01 59 + CRC` → feature bits `0x019141` (incl. bit 12 E2E-CRC supported); type/location `0x59` = interstitial fluid (type 9), subcutaneous tissue (location 5).
 
@@ -90,10 +102,11 @@ Response `06 00 <req op> <code>`: 01 success, 02 op not supported, 03 invalid op
 
 ### How the app reads data
 1. Connect (autoConnect) → discover services.
-2. Read `2AAA` (session start) and `2AA9` (current offset).
+2. Read `2AAA` (session start), `2AAB` (run time) and `2AA9` (current offset + status).
 3. Enable notifications on `2AA7`, indications on `2A52`.
-4. First poll: RACP `≥ currentOffset − 179` (backfill 3 h). Then every 60 s: RACP `≥ lastOffset + 1`.
-5. Records keyed by time offset (dedup), CRC-checked, max 1440 kept in memory. New session start ⇒ history cleared.
+4. First poll: RACP `≥ currentOffset − 179` (backfill 3 h). Then each poll: read `2AA9`, RACP `≥ lastOffset + 1`.
+5. **Adaptive timing:** records are stamped at session start + N min, i.e. always at the same second of the minute (`:38` for the current sensor). Next poll = next record's due time + 5 s (clamped 3–60 s); if a poll returned nothing, retry in 15 s. Latency ≈ 5 s after the CGM stores the record. A 60 s watchdog keeps polling alive if a round never completes.
+6. Records keyed by time offset (dedup), CRC-checked, max 1440 kept in memory. New session start ⇒ history cleared.
 
 ## Secrets handling
 - Device MAC address lives in `local.properties` (git-ignored)
@@ -116,12 +129,12 @@ LinxLogger/
 │       │       ├── MainActivity.kt    # permission handling, setContent
 │       │       ├── MainViewModel.kt   # exposes BleManager flows
 │       │       ├── ble/
-│       │       │   ├── BleConstants.kt.kt # all UUIDs as constants (note: double .kt extension)
-│       │       │   ├── BleManager.kt      # GATT op queue, RACP polling, record store, state flows
-│       │       │   ├── CgmParser.kt       # pure Kotlin: 2AA7/2AAA/2AA9 parsing, SFLOAT, CRC
+│       │       │   ├── BleConstants.kt    # all UUIDs as constants
+│       │       │   ├── BleManager.kt      # GATT op queue, adaptive RACP polling, record store, state flows
+│       │       │   ├── CgmParser.kt       # pure Kotlin: 2AA7/2AAA/2AA9/2AAB parsing, SFLOAT, CRC, status bits, gaps
 │       │       │   └── Trend.kt           # trend arrow from recent readings
 │       │       └── ui/
-│       │           └── MainScreen.kt  # Compose UI: status, glucose card (mmol/L + trend), history, event log
+│       │           └── MainScreen.kt  # Compose UI: status + sensor day, glucose card (mmol/L, trend, warnings), history with gaps, event log
 │       └── test/java/com/example/linxlogger/
 │           └── CgmParserTest.kt       # parser + trend tests with real captured bytes
 ```
@@ -134,9 +147,8 @@ Connect with hardcoded MAC, subscribe, show raw bytes while the Linx app stays c
 ### ✅ M2 — Protocol Research & Decoding
 Done 2026-12-03. See **Protocol Reference** above. Key outcome: no live `2AA7` push; data is pulled via RACP. No session-start handshake needed.
 
-### M3 — Data Parsing & Display (in progress)
-Done: parser (glucose, time offset, status, CRC), session-start → wall-clock time, RACP polling every 60 s, mmol/L glucose card with computed trend arrow, history list, unit tests.
-Remaining: verify on device (latency vs Linx app, trend sanity), show sensor status/warning annunciations, gap indication in history.
+### ✅ M3 — Data Parsing & Display
+Done 2026-12-03, verified on device. Parser (glucose, time offset, status annunciation, CRC), session start → wall-clock time, session run time → "Sensor day X of 15 · ends …", adaptive RACP polling (~5 s after each record), mmol/L glucose card with computed trend arrow and sensor warnings (severe ⇒ value greyed), history newest-first with "N min missing" gap rows and ⚠ on flagged records, permission-denied error, unit tests.
 
 ### M4 — BLE Scanner + Device Persistence
 Replace hardcoded MAC with BLE scan filtered by service UUID.
@@ -167,5 +179,5 @@ Sequence numbers, server-side deduplication, sync status UI. Time offset per ses
 Alert thresholds (mmol/L), debug screen, CSV export. Optional mg/dL toggle (default stays mmol/L).
 
 ## Current Status
-M2 done; M3 implemented, unit-tested (11 tests pass), **not yet verified on device**.
-Next step: install, tap Connect, confirm the mmol/L card matches the Linx app and updates every minute.
+M1–M3 done and verified on device (14 unit tests pass). App works in the foreground only; readings are in memory only.
+Next: **M4** — BLE scan for bonded CGM devices + DataStore persistence (a new sensor has a new MAC, so the hardcoded MAC breaks on every sensor change).

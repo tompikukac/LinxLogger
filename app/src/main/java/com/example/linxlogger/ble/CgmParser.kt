@@ -19,6 +19,8 @@ data class CgmRecord(
 ) {
     val mmol: Double get() = mgdl / MGDL_PER_MMOL
 
+    val annunciation: SensorStatus get() = SensorStatus(status, calTemp, warning)
+
     /** Absolute time in epoch millis, given the session start. */
     fun epochMillis(session: SessionStart) = session.epochMillis + timeOffsetMin * 60_000L
 }
@@ -26,7 +28,69 @@ data class CgmRecord(
 /** CGM Session Start Time (0x2AAA): local date-time + time zone + DST offset. */
 data class SessionStart(val epochMillis: Long)
 
+/** CGM Status (0x2AA9): current time offset + sensor status annunciation. */
+data class CgmStatus(val timeOffsetMin: Int, val annunciation: SensorStatus)
+
+/**
+ * Sensor Status Annunciation (CGMS spec §3.1.2.4): three octets, each bit a condition.
+ * Shared by measurement records and the CGM Status characteristic.
+ */
+data class SensorStatus(val status: Int, val calTemp: Int, val warning: Int) {
+
+    val isEmpty: Boolean get() = status == 0 && calTemp == 0 && warning == 0
+
+    /** True if the reading should not be trusted / shown as a normal value. */
+    val isSevere: Boolean get() = status and SEVERE_STATUS_BITS != 0
+
+    /** Human-readable list of all set bits. */
+    val messages: List<String>
+        get() = bits(status, STATUS_TEXT) + bits(calTemp, CAL_TEMP_TEXT) + bits(warning, WARNING_TEXT)
+
+    private fun bits(octet: Int, text: List<String?>) =
+        text.indices.filter { octet and (1 shl it) != 0 }.map { text[it] ?: "Reserved bit $it" }
+
+    companion object {
+        val NONE = SensorStatus(0, 0, 0)
+
+        // session stopped | sensor type incorrect | sensor malfunction | general device fault
+        private const val SEVERE_STATUS_BITS = 0x01 or 0x04 or 0x08 or 0x20
+
+        private val STATUS_TEXT = listOf(
+            "Session stopped",
+            "Device battery low",
+            "Sensor type incorrect for device",
+            "Sensor malfunction",
+            "Device-specific alert",
+            "General device fault",
+            null, null,
+        )
+        private val CAL_TEMP_TEXT = listOf(
+            "Time synchronization required",
+            "Calibration not allowed",
+            "Calibration recommended",
+            "Calibration required",
+            "Sensor temperature too high",
+            "Sensor temperature too low",
+            "Calibration pending",
+            null,
+        )
+        private val WARNING_TEXT = listOf(
+            "Below patient low level",
+            "Above patient high level",
+            "Below hypo level",
+            "Above hyper level",
+            "Rate of decrease exceeded",
+            "Rate of increase exceeded",
+            "Below what the device can measure",
+            "Above what the device can measure",
+        )
+    }
+}
+
 const val MGDL_PER_MMOL = 18.0182
+
+/** A run of missing minutes between two stored records. */
+data class Gap(val afterOffset: Int, val missingMin: Int)
 
 object CgmParser {
 
@@ -89,8 +153,23 @@ object CgmParser {
         return SessionStart(ZonedDateTime.of(local, offset).toInstant().toEpochMilli())
     }
 
-    /** Parse 0x2AA9 CGM Status: current time offset (minutes). */
-    fun parseStatusTimeOffset(b: ByteArray): Int? = if (b.size >= 2) b.u16(0) else null
+    /** Parse 0x2AA9 CGM Status: time offset u16, then status / cal-temp / warning octets. */
+    fun parseStatus(b: ByteArray): CgmStatus? {
+        if (b.size < 5) return null
+        return CgmStatus(b.u16(0), SensorStatus(b.u8(2), b.u8(3), b.u8(4)))
+    }
+
+    /** Parse 0x2AAB CGM Session Run Time: expected session length in hours (u16). */
+    fun parseSessionRunTimeHours(b: ByteArray): Int? = if (b.size >= 2) b.u16(0) else null
+
+    /**
+     * Missing minutes in a sorted list of record time offsets. One record per minute
+     * is expected, so any step > 1 is a gap.
+     */
+    fun findGaps(sortedOffsets: List<Int>): List<Gap> =
+        sortedOffsets.zipWithNext()
+            .filter { (a, b) -> b - a > 1 }
+            .map { (a, b) -> Gap(afterOffset = a, missingMin = b - a - 1) }
 
     /** IEEE-11073 16-bit SFLOAT: 4-bit signed exponent, 12-bit signed mantissa. */
     fun sfloat(raw: Int): Double {

@@ -18,7 +18,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
         val allGranted = permissions.values.all { it }
-        if (allGranted) viewModel.connect()
+        if (allGranted) viewModel.connect() else viewModel.onPermissionsDenied()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

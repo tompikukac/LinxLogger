@@ -31,6 +31,17 @@ data class GlucoseReading(val record: CgmRecord, val epochMillis: Long) {
     val mmol: Double get() = record.mmol
 }
 
+/** What we know about the current sensor session. */
+data class SessionInfo(
+    val start: SessionStart,
+    /** Expected session length (0x2AAB), null if not read. */
+    val runTimeHours: Int? = null,
+    /** Latest CGM Status (0x2AA9) annunciation. */
+    val status: SensorStatus = SensorStatus.NONE,
+) {
+    val endsAtMillis: Long? get() = runTimeHours?.let { start.epochMillis + it * 3_600_000L }
+}
+
 private fun ByteArray.toHex() = joinToString(" ") { "%02X".format(it) }
 
 /** Short name like "2AA7" for SIG-base UUIDs, full UUID otherwise. */
@@ -71,9 +82,14 @@ class BleManager(private val context: Context) {
     private val _log = MutableStateFlow<List<String>>(emptyList())
     val log: StateFlow<List<String>> = _log
 
+    private val _session = MutableStateFlow<SessionInfo?>(null)
+    val session: StateFlow<SessionInfo?> = _session
+
     // ── Session / polling state (main thread only) ───────────────────────
     private var sessionStart: SessionStart? = null
-    private var currentOffset: Int? = null          // from CGM Status at connect
+    private var currentOffset: Int? = null          // from CGM Status
+    private var runTimeHours: Int? = null
+    private var cgmStatus: SensorStatus = SensorStatus.NONE
     private val records = sortedMapOf<Int, CgmRecord>() // keyed by time offset
     private var racpBusy = false
     private var racpRequestedFrom = 0
@@ -83,6 +99,7 @@ class BleManager(private val context: Context) {
     private val racpTimeout = Runnable {
         addLog("RACP: no response in ${RACP_TIMEOUT_MS / 1000}s, giving up on this round")
         racpBusy = false
+        scheduleNextPoll(gotNew = false)
     }
 
     // ── GATT operation queue ─────────────────────────────────────────────
@@ -143,6 +160,12 @@ class BleManager(private val context: Context) {
         updateState(BleState.Disconnected)
     }
 
+    /** Surface a problem that happened outside the BLE stack (e.g. permissions denied). */
+    fun reportError(message: String) {
+        addLog("✗ $message")
+        updateState(BleState.Error(message))
+    }
+
     /** Fetch new records right now instead of waiting for the next poll. */
     fun refreshNow() = handler.post { poll() }
 
@@ -160,14 +183,18 @@ class BleManager(private val context: Context) {
     }
 
     private fun poll() {
+        // Watchdog: normally replaced by scheduleNextPoll() when the RACP round ends.
         handler.removeCallbacks(pollRunnable)
         handler.postDelayed(pollRunnable, POLL_INTERVAL_MS)
 
         if (racpBusy) return addLog("RACP: previous request still running, skipping")
         val g = gatt ?: return
-        val racp = g.getService(UUID.fromString(BleConstants.CGM_SERVICE))
-            ?.getCharacteristic(UUID.fromString(BleConstants.RECORD_ACCESS_CP))
+        val service = g.getService(UUID.fromString(BleConstants.CGM_SERVICE))
+        val racp = service?.getCharacteristic(UUID.fromString(BleConstants.RECORD_ACCESS_CP))
             ?: return addLog("RACP (0x2A52) not found")
+
+        // Refresh sensor status (battery low, malfunction, …) alongside the data.
+        service.getCharacteristic(UUID.fromString(BleConstants.CGM_STATUS))?.let { readCharacteristic(it) }
 
         // First fetch after (re)connect: backfill the last HISTORY_FETCH minutes.
         // Afterwards: only records newer than the newest one we have.
@@ -191,7 +218,43 @@ class BleManager(private val context: Context) {
             handler.removeCallbacks(racpTimeout)
             racpBusy = false
             if ((v[3].toInt() and 0xFF) == 0x01) addLog("RACP: received $racpReceived new record(s)")
+            scheduleNextPoll(gotNew = racpReceived > 0)
         }
+    }
+
+    /**
+     * The CGM stores one record per minute, stamped at session start + N minutes
+     * (i.e. at a fixed second of each minute). Poll a few seconds after the next
+     * record is due instead of on a blind 60 s timer — cuts latency from up to
+     * ~60 s to ~[POLL_SLACK_MS]. If the record wasn't there yet, retry sooner.
+     */
+    private fun scheduleNextPoll(gotNew: Boolean) {
+        val start = sessionStart
+        val latest = records.lastKeyOrNull()
+        val delay = if (!gotNew || start == null || latest == null) {
+            POLL_RETRY_EMPTY_MS
+        } else {
+            val nextDue = start.epochMillis + (latest + 1) * 60_000L + POLL_SLACK_MS
+            nextDue - System.currentTimeMillis()
+        }.coerceIn(POLL_MIN_MS, POLL_INTERVAL_MS)
+        handler.removeCallbacks(pollRunnable)
+        handler.postDelayed(pollRunnable, delay)
+        Log.d(tag, "Next poll in ${delay / 1000}s")
+    }
+
+    private fun onStatus(st: CgmStatus) {
+        currentOffset = st.timeOffsetMin
+        if (st.annunciation != cgmStatus) {
+            val text = st.annunciation.messages.ifEmpty { listOf("OK") }.joinToString(", ")
+            addLog("Sensor status: $text")
+        }
+        cgmStatus = st.annunciation
+        publishSession()
+    }
+
+    private fun publishSession() {
+        val start = sessionStart ?: return
+        _session.value = SessionInfo(start, runTimeHours, cgmStatus)
     }
 
     private fun onMeasurement(value: ByteArray) {
@@ -218,6 +281,7 @@ class BleManager(private val context: Context) {
         sessionStart = s
         addLog("Session start: ${java.util.Date(s.epochMillis)}")
         publishReadings()
+        publishSession()
     }
 
     // ── GATT callbacks (binder threads → hop to main for data state) ─────
@@ -258,6 +322,7 @@ class BleManager(private val context: Context) {
             // 1. Session start time (to turn time offsets into wall-clock times)
             //    and current status (to know where "now" is for the first backfill).
             char(BleConstants.CGM_SESSION_START)?.let { readCharacteristic(it) }
+            char(BleConstants.CGM_SESSION_RUN_TIME)?.let { readCharacteristic(it) }
             char(BleConstants.CGM_STATUS)?.let { readCharacteristic(it) }
 
             // 2. Subscribe to measurements and the RACP response channel.
@@ -306,13 +371,17 @@ class BleManager(private val context: Context) {
         ) {
             val id = characteristic.uuid.short()
             if (status == BluetoothGatt.GATT_SUCCESS) {
-                addLog("Read $id: ${value.toHex()}")
+                Log.d(tag, "Read $id: ${value.toHex()}")
                 val v = value.copyOf()
                 when (characteristic.uuid) {
                     UUID.fromString(BleConstants.CGM_SESSION_START) ->
                         CgmParser.parseSessionStart(v)?.let { s -> handler.post { onSessionStart(s) } }
                     UUID.fromString(BleConstants.CGM_STATUS) ->
-                        CgmParser.parseStatusTimeOffset(v)?.let { o -> handler.post { currentOffset = o } }
+                        CgmParser.parseStatus(v)?.let { st -> handler.post { onStatus(st) } }
+                    UUID.fromString(BleConstants.CGM_SESSION_RUN_TIME) ->
+                        CgmParser.parseSessionRunTimeHours(v)?.let { h ->
+                            handler.post { runTimeHours = h; publishSession() }
+                        }
                 }
             } else {
                 addLog("✗ Read $id failed (status=$status)")
@@ -451,7 +520,13 @@ class BleManager(private val context: Context) {
     }
 
     private companion object {
+        /** Upper bound between polls; also the watchdog if a round never completes. */
         const val POLL_INTERVAL_MS = 60_000L
+        /** Poll this long after a record is due (CGM needs a moment to store it). */
+        const val POLL_SLACK_MS = 5_000L
+        /** Retry delay when a round brought nothing new. */
+        const val POLL_RETRY_EMPTY_MS = 15_000L
+        const val POLL_MIN_MS = 3_000L
         const val RACP_RETRY_MS = 5_000L
         const val RACP_TIMEOUT_MS = 30_000L
         /** Minutes of history to backfill on first connect. */
