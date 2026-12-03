@@ -157,7 +157,7 @@ Done 2026-12-03. See **Protocol Reference** above. Key outcome: no live `2AA7` p
 Done 2026-12-03, verified on device. Parser (glucose, time offset, status annunciation, CRC), session start → wall-clock time, session run time → "Sensor day X of 15 · ends …", adaptive RACP polling (~5 s after each record), mmol/L glucose card with computed trend arrow and sensor warnings (severe ⇒ value greyed), history newest-first with "N min missing" gap rows and ⚠ on flagged records, permission-denied error, unit tests.
 
 ### M4 — BLE Scanner + Device Persistence (implemented, reconnect untested on device)
-**Finding:** the sensor **does not advertise while the Linx app is connected** — a 10 s scan finds nothing. The sensor shows up as a bonded LE device named `LinX-<serial>` (e.g. `LinX-22222E74MU`); Android has no cached service UUIDs for it. So **bonded devices are the primary source**, the scan is secondary (finds unpaired / advertising sensors, shown greyed out — we never bond ourselves).
+**Finding:** the sensor **does not advertise while the Linx app is connected** — a 10 s scan finds nothing. The sensor shows up as a bonded LE device named `LinX-<serial>` (e.g. `LinX-XXXXXXXXXX`); Android has no cached service UUIDs for it. So **bonded devices are the primary source**, the scan is secondary (finds unpaired / advertising sensors, shown greyed out — we never bond ourselves).
 
 Implemented (`device/` package):
 - `DeviceScanner` — bonded LE/DUAL devices + `getConnectedDevices(GATT)` (= "Linx app is connected to it") + 10 s unfiltered scan matched on CGM service `0x181F` or a `LinX…` name.

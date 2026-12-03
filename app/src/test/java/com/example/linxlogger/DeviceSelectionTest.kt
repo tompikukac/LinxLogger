@@ -71,7 +71,7 @@ class DeviceSelectionTest {
     }
 
     @Test fun linxNameMatching() {
-        assertTrue(DeviceSelection.isLinxName("LinX-22222E74MU"))
+        assertTrue(DeviceSelection.isLinxName("LinX-ABCDEFGH12"))
         assertTrue(DeviceSelection.isLinxName("linx-abc"))
         assertFalse(DeviceSelection.isLinxName("Galaxy Watch4"))
         assertFalse(DeviceSelection.isLinxName(null))
