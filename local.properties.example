@@ -1,0 +1,7 @@
+# Copy this file to local.properties and fill in your values.
+# local.properties is git-ignored and must NEVER be committed.
+
+sdk.dir=/path/to/your/Android/sdk
+
+# Linx CGM device MAC address (format: AA:BB:CC:DD:EE:FF)
+LINX_DEVICE_MAC=AA:BB:CC:DD:EE:FF
