@@ -9,6 +9,9 @@ import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.Context
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,15 +26,28 @@ sealed class BleState {
     data class Error(val message: String) : BleState()
 }
 
-data class RawReading(
-    val timestamp: Long = System.currentTimeMillis(),
-    val bytes: ByteArray
-) {
-    val hex: String get() = bytes.joinToString(" ") { "%02X".format(it) }
-    override fun equals(other: Any?) = other is RawReading && bytes.contentEquals(other.bytes)
-    override fun hashCode() = bytes.contentHashCode()
+/** A decoded record with its absolute time resolved. */
+data class GlucoseReading(val record: CgmRecord, val epochMillis: Long) {
+    val mmol: Double get() = record.mmol
 }
 
+private fun ByteArray.toHex() = joinToString(" ") { "%02X".format(it) }
+
+/** Short name like "2AA7" for SIG-base UUIDs, full UUID otherwise. */
+private fun UUID.short(): String {
+    val s = toString()
+    return if (s.endsWith("-0000-1000-8000-00805f9b34fb")) s.substring(4, 8).uppercase() else s
+}
+
+/**
+ * Reads glucose from the Linx CGM without disturbing the official app.
+ *
+ * The CGM does NOT push live data on 0x2AA7 (the Linx app uses proprietary,
+ * encrypted characteristics F002/F003). Instead we poll the standard Record
+ * Access Control Point once a minute for records newer than the last one we
+ * have; those records then arrive as 0x2AA7 notifications. This is read-only:
+ * we never write to the CGM Specific Ops Control Point (session start/stop).
+ */
 @SuppressLint("MissingPermission")
 class BleManager(private val context: Context) {
 
@@ -40,16 +56,70 @@ class BleManager(private val context: Context) {
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
     private val bluetoothAdapter = bluetoothManager.adapter
 
+    /** All data-state mutation happens on this (main) thread. */
+    private val handler = Handler(Looper.getMainLooper())
+
     private var gatt: BluetoothGatt? = null
 
     private val _state = MutableStateFlow<BleState>(BleState.Disconnected)
     val state: StateFlow<BleState> = _state
 
-    private val _readings = MutableStateFlow<List<RawReading>>(emptyList())
-    val readings: StateFlow<List<RawReading>> = _readings
+    /** Decoded readings, oldest first, one per minute, max [HISTORY_KEEP]. */
+    private val _readings = MutableStateFlow<List<GlucoseReading>>(emptyList())
+    val readings: StateFlow<List<GlucoseReading>> = _readings
 
     private val _log = MutableStateFlow<List<String>>(emptyList())
     val log: StateFlow<List<String>> = _log
+
+    // ── Session / polling state (main thread only) ───────────────────────
+    private var sessionStart: SessionStart? = null
+    private var currentOffset: Int? = null          // from CGM Status at connect
+    private val records = sortedMapOf<Int, CgmRecord>() // keyed by time offset
+    private var racpBusy = false
+    private var racpRequestedFrom = 0
+    private var racpReceived = 0
+
+    private val pollRunnable = Runnable { poll() }
+    private val racpTimeout = Runnable {
+        addLog("RACP: no response in ${RACP_TIMEOUT_MS / 1000}s, giving up on this round")
+        racpBusy = false
+    }
+
+    // ── GATT operation queue ─────────────────────────────────────────────
+    // Android allows only one outstanding GATT operation per client, so every
+    // read/write is queued and the next one starts when its callback fires.
+    private val opQueue = ArrayDeque<Pair<String, (BluetoothGatt) -> Boolean>>()
+    private var opInFlight = false
+
+    private fun enqueue(name: String, op: (BluetoothGatt) -> Boolean) {
+        synchronized(opQueue) { opQueue.addLast(name to op) }
+        runNext()
+    }
+
+    private fun runNext() {
+        val g = gatt ?: return
+        val next = synchronized(opQueue) {
+            if (opInFlight) return
+            opQueue.removeFirstOrNull()?.also { opInFlight = true }
+        } ?: return
+        val (name, op) = next
+        if (!op(g)) {
+            addLog("✗ $name: could not start")
+            opDone()
+        }
+    }
+
+    private fun opDone() {
+        synchronized(opQueue) { opInFlight = false }
+        runNext()
+    }
+
+    private fun clearQueue() = synchronized(opQueue) {
+        opQueue.clear()
+        opInFlight = false
+    }
+
+    // ── Public API ───────────────────────────────────────────────────────
 
     fun connect(macAddress: String) {
         if (!bluetoothAdapter.isEnabled) {
@@ -58,17 +128,99 @@ class BleManager(private val context: Context) {
         }
         addLog("Connecting to $macAddress …")
         updateState(BleState.Connecting)
+        clearQueue()
         val device = bluetoothAdapter.getRemoteDevice(macAddress)
         gatt = device.connectGatt(context, true, gattCallback, BluetoothDevice.TRANSPORT_LE)
     }
 
     fun disconnect() {
         addLog("Disconnecting…")
+        stopPolling()
+        clearQueue()
         gatt?.disconnect()
         gatt?.close()
         gatt = null
         updateState(BleState.Disconnected)
     }
+
+    /** Fetch new records right now instead of waiting for the next poll. */
+    fun refreshNow() = handler.post { poll() }
+
+    // ── Polling ──────────────────────────────────────────────────────────
+
+    private fun startPolling() {
+        handler.removeCallbacks(pollRunnable)
+        handler.post(pollRunnable)
+    }
+
+    private fun stopPolling() {
+        handler.removeCallbacks(pollRunnable)
+        handler.removeCallbacks(racpTimeout)
+        racpBusy = false
+    }
+
+    private fun poll() {
+        handler.removeCallbacks(pollRunnable)
+        handler.postDelayed(pollRunnable, POLL_INTERVAL_MS)
+
+        if (racpBusy) return addLog("RACP: previous request still running, skipping")
+        val g = gatt ?: return
+        val racp = g.getService(UUID.fromString(BleConstants.CGM_SERVICE))
+            ?.getCharacteristic(UUID.fromString(BleConstants.RECORD_ACCESS_CP))
+            ?: return addLog("RACP (0x2A52) not found")
+
+        // First fetch after (re)connect: backfill the last HISTORY_FETCH minutes.
+        // Afterwards: only records newer than the newest one we have.
+        val from = records.lastKeyOrNull()?.plus(1)
+            ?: ((currentOffset ?: 0) - HISTORY_FETCH_MIN + 1).coerceAtLeast(0)
+
+        // Opcode 0x01 Report Stored Records, operator 0x03 ≥, filter 0x01 Time Offset, uint16 LE
+        val cmd = byteArrayOf(0x01, 0x03, 0x01, (from and 0xFF).toByte(), (from shr 8).toByte())
+        racpBusy = true
+        racpRequestedFrom = from
+        racpReceived = 0
+        handler.postDelayed(racpTimeout, RACP_TIMEOUT_MS)
+        writeCharacteristic(racp, cmd, "RACP: records ≥ $from")
+    }
+
+    private fun java.util.SortedMap<Int, CgmRecord>.lastKeyOrNull(): Int? = if (isEmpty()) null else lastKey()
+
+    private fun onRacpResponse(v: ByteArray) {
+        addLog("RACP: ${describeRacp(v)}")
+        if (v.size >= 4 && (v[0].toInt() and 0xFF) == 0x06) {
+            handler.removeCallbacks(racpTimeout)
+            racpBusy = false
+            if ((v[3].toInt() and 0xFF) == 0x01) addLog("RACP: received $racpReceived new record(s)")
+        }
+    }
+
+    private fun onMeasurement(value: ByteArray) {
+        val parsed = CgmParser.parseMeasurements(value)
+        if (parsed.isEmpty()) return addLog("⇐ 2AA7: unparsed ${value.toHex()}")
+        val bad = parsed.count { !it.crcOk }
+        if (bad > 0) addLog("✗ 2AA7: $bad record(s) failed CRC, dropped")
+        for (r in parsed) if (r.crcOk) records[r.timeOffsetMin] = r
+        racpReceived += parsed.size - bad
+        while (records.size > HISTORY_KEEP) records.remove(records.firstKey())
+        publishReadings()
+    }
+
+    private fun publishReadings() {
+        val start = sessionStart ?: return
+        _readings.value = records.values.map { GlucoseReading(it, it.epochMillis(start)) }
+    }
+
+    private fun onSessionStart(s: SessionStart) {
+        if (sessionStart != null && sessionStart != s) {
+            addLog("New sensor session detected — clearing history")
+            records.clear()
+        }
+        sessionStart = s
+        addLog("Session start: ${java.util.Date(s.epochMillis)}")
+        publishReadings()
+    }
+
+    // ── GATT callbacks (binder threads → hop to main for data state) ─────
 
     private val gattCallback = object : BluetoothGattCallback() {
 
@@ -81,6 +233,8 @@ class BleManager(private val context: Context) {
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     addLog("Disconnected (status=$status)")
+                    clearQueue()
+                    handler.post { stopPolling() }
                     updateState(BleState.Disconnected)
                 }
             }
@@ -99,14 +253,27 @@ class BleManager(private val context: Context) {
                 updateState(BleState.Error("CGM service (0x181F) not found"))
                 return
             }
+            fun char(uuid: String) = service.getCharacteristic(UUID.fromString(uuid))
 
-            val characteristic = service.getCharacteristic(UUID.fromString(BleConstants.CGM_MEASUREMENT))
-            if (characteristic == null) {
-                updateState(BleState.Error("CGM Measurement (0x2AA7) not found"))
-                return
+            // 1. Session start time (to turn time offsets into wall-clock times)
+            //    and current status (to know where "now" is for the first backfill).
+            char(BleConstants.CGM_SESSION_START)?.let { readCharacteristic(it) }
+            char(BleConstants.CGM_STATUS)?.let { readCharacteristic(it) }
+
+            // 2. Subscribe to measurements and the RACP response channel.
+            char(BleConstants.CGM_MEASUREMENT)?.let { enableCccd(it) }
+                ?: return updateState(BleState.Error("CGM Measurement (0x2AA7) not found"))
+            char(BleConstants.RECORD_ACCESS_CP)?.let { enableCccd(it) }
+                ?: return updateState(BleState.Error("RACP (0x2A52) not found"))
+
+            // 3. Ready → start polling.
+            enqueue("ready") {
+                addLog("Setup complete ✓ — polling every ${POLL_INTERVAL_MS / 1000}s")
+                updateState(BleState.Ready)
+                handler.post { startPolling() }
+                opDone()
+                true
             }
-
-            enableNotifications(gatt, characteristic)
         }
 
         override fun onCharacteristicChanged(
@@ -114,14 +281,16 @@ class BleManager(private val context: Context) {
             characteristic: BluetoothGattCharacteristic,
             value: ByteArray
         ) {
-            if (characteristic.uuid == UUID.fromString(BleConstants.CGM_MEASUREMENT)) {
-                val reading = RawReading(bytes = value)
-                addLog("Notification: ${reading.hex} (${value.size} bytes)")
-                _readings.value = (_readings.value + reading).takeLast(100)
+            val v = value.copyOf()
+            when (characteristic.uuid) {
+                UUID.fromString(BleConstants.CGM_MEASUREMENT) -> handler.post { onMeasurement(v) }
+                UUID.fromString(BleConstants.RECORD_ACCESS_CP) -> handler.post { onRacpResponse(v) }
+                else -> Log.v(tag, "⇐ ${characteristic.uuid.short()}: ${v.toHex()}")
             }
         }
 
         @Suppress("DEPRECATION")
+        @Deprecated("Deprecated in Java")
         override fun onCharacteristicChanged(
             gatt: BluetoothGatt,
             characteristic: BluetoothGattCharacteristic
@@ -129,41 +298,145 @@ class BleManager(private val context: Context) {
             onCharacteristicChanged(gatt, characteristic, characteristic.value ?: return)
         }
 
+        override fun onCharacteristicRead(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            value: ByteArray,
+            status: Int
+        ) {
+            val id = characteristic.uuid.short()
+            if (status == BluetoothGatt.GATT_SUCCESS) {
+                addLog("Read $id: ${value.toHex()}")
+                val v = value.copyOf()
+                when (characteristic.uuid) {
+                    UUID.fromString(BleConstants.CGM_SESSION_START) ->
+                        CgmParser.parseSessionStart(v)?.let { s -> handler.post { onSessionStart(s) } }
+                    UUID.fromString(BleConstants.CGM_STATUS) ->
+                        CgmParser.parseStatusTimeOffset(v)?.let { o -> handler.post { currentOffset = o } }
+                }
+            } else {
+                addLog("✗ Read $id failed (status=$status)")
+            }
+            opDone()
+        }
+
+        @Suppress("DEPRECATION")
+        @Deprecated("Deprecated in Java")
+        override fun onCharacteristicRead(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int
+        ) {
+            onCharacteristicRead(gatt, characteristic, characteristic.value ?: ByteArray(0), status)
+        }
+
+        override fun onCharacteristicWrite(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int
+        ) {
+            val id = characteristic.uuid.short()
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                addLog("✗ Write $id failed (status=$status)")
+                if (characteristic.uuid == UUID.fromString(BleConstants.RECORD_ACCESS_CP)) {
+                    // Typically 0xFE "procedure already in progress" when the Linx app
+                    // is using RACP at the same moment — retry shortly.
+                    handler.post {
+                        handler.removeCallbacks(racpTimeout)
+                        racpBusy = false
+                        handler.removeCallbacks(pollRunnable)
+                        handler.postDelayed(pollRunnable, RACP_RETRY_MS)
+                    }
+                }
+            }
+            opDone()
+        }
+
         override fun onDescriptorWrite(
             gatt: BluetoothGatt,
             descriptor: BluetoothGattDescriptor,
             status: Int
         ) {
+            val id = descriptor.characteristic.uuid.short()
             if (status == BluetoothGatt.GATT_SUCCESS) {
-                addLog("Notifications enabled ✓")
-                updateState(BleState.Ready)
+                addLog("CCCD $id enabled ✓")
             } else {
-                updateState(BleState.Error("Failed to enable notifications: $status"))
+                addLog("✗ CCCD $id failed (status=$status)")
+            }
+            opDone()
+        }
+    }
+
+    // ── Operations ───────────────────────────────────────────────────────
+
+    private fun readCharacteristic(c: BluetoothGattCharacteristic) =
+        enqueue("read ${c.uuid.short()}") { it.readCharacteristic(c) }
+
+    private fun writeCharacteristic(c: BluetoothGattCharacteristic, value: ByteArray, label: String) =
+        enqueue(label) { g ->
+            addLog("⇒ $label: ${value.toHex()}")
+            val type = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                g.writeCharacteristic(c, value, type) == BluetoothGatt.GATT_SUCCESS
+            } else {
+                @Suppress("DEPRECATION")
+                c.writeType = type
+                @Suppress("DEPRECATION")
+                c.value = value
+                @Suppress("DEPRECATION")
+                g.writeCharacteristic(c)
+            }
+        }
+
+    /** Write the CCCD: indications if supported (RACP), otherwise notifications. */
+    private fun enableCccd(c: BluetoothGattCharacteristic) {
+        val descriptor = c.getDescriptor(UUID.fromString(BleConstants.CCCD_UUID))
+            ?: return addLog("CCCD not found on ${c.uuid.short()}")
+        val value = if (c.properties and BluetoothGattCharacteristic.PROPERTY_INDICATE != 0)
+            BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+        else
+            BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+        enqueue("CCCD ${c.uuid.short()}") { g ->
+            g.setCharacteristicNotification(c, true)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                g.writeDescriptor(descriptor, value) == BluetoothGatt.GATT_SUCCESS
+            } else {
+                @Suppress("DEPRECATION")
+                descriptor.value = value
+                @Suppress("DEPRECATION")
+                g.writeDescriptor(descriptor)
             }
         }
     }
 
-    private fun enableNotifications(
-        gatt: BluetoothGatt,
-        characteristic: BluetoothGattCharacteristic
-    ) {
-        gatt.setCharacteristicNotification(characteristic, true)
+    // ── Diagnostics ──────────────────────────────────────────────────────
 
-        val descriptor = characteristic.getDescriptor(UUID.fromString(BleConstants.CCCD_UUID))
-        if (descriptor == null) {
-            updateState(BleState.Error("CCCD descriptor not found on 0x2AA7"))
-            return
-        }
-
-        addLog("Writing CCCD to enable notifications…")
-
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            gatt.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
-        } else {
-            @Suppress("DEPRECATION")
-            descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-            @Suppress("DEPRECATION")
-            gatt.writeDescriptor(descriptor)
+    /** Decode RACP responses (Bluetooth SIG RACP spec). */
+    private fun describeRacp(v: ByteArray): String {
+        if (v.isEmpty()) return "empty"
+        return when (v[0].toInt() and 0xFF) {
+            0x05 -> if (v.size >= 4) {
+                val count = (v[2].toInt() and 0xFF) or ((v[3].toInt() and 0xFF) shl 8)
+                "$count stored records"
+            } else "count response (short)"
+            0x06 -> if (v.size >= 4) {
+                val req = v[2].toInt() and 0xFF
+                val code = v[3].toInt() and 0xFF
+                val text = when (code) {
+                    0x01 -> "success"
+                    0x02 -> "op code not supported"
+                    0x03 -> "invalid operator"
+                    0x04 -> "operator not supported"
+                    0x05 -> "invalid operand"
+                    0x06 -> "no new records"
+                    0x07 -> "abort unsuccessful"
+                    0x08 -> "procedure not completed"
+                    0x09 -> "operand not supported"
+                    else -> "code 0x%02X".format(code)
+                }
+                "response to op 0x%02X → %s".format(req, text)
+            } else "response (short)"
+            else -> "op 0x%02X: %s".format(v[0].toInt() and 0xFF, v.toHex())
         }
     }
 
@@ -174,6 +447,16 @@ class BleManager(private val context: Context) {
 
     private fun addLog(message: String) {
         Log.d(tag, message)
-        _log.value = (_log.value + message).takeLast(200)
+        _log.value = (_log.value + message).takeLast(300)
+    }
+
+    private companion object {
+        const val POLL_INTERVAL_MS = 60_000L
+        const val RACP_RETRY_MS = 5_000L
+        const val RACP_TIMEOUT_MS = 30_000L
+        /** Minutes of history to backfill on first connect. */
+        const val HISTORY_FETCH_MIN = 180
+        /** Max readings kept in memory (24 h at 1/min). Room persistence comes in M8. */
+        const val HISTORY_KEEP = 1440
     }
 }

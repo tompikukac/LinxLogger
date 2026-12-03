@@ -9,11 +9,32 @@ Build an Android app that reads glucose data from a Linx CGM in **parallel** wit
 - Min SDK: 26 (Android 8)
 - Package: `com.example.linxlogger`
 
-## BLE Research Findings (from nRF Connect investigation)
-- **Parallel BLE connection confirmed** — both the Linx app and a second app can connect simultaneously on Android
+## Conventions
+- **Units: always display mmol/L** (1 decimal). The CGM reports mg/dL; convert with `mg/dL ÷ 18.0182` (`MGDL_PER_MMOL` in `CgmParser.kt`). Store/transmit raw mg/dL internally, convert only for display.
+- **Never write to the CGM Specific Ops Control Point (`0x2AAC`)** — start/stop session commands would disrupt the Linx app's sensor session. Reads, CCCD writes and RACP *report* requests are safe.
+- Unit tests for protocol code use real captured bytes (`app/src/test/.../CgmParserTest.kt`). Run with `./gradlew :app:testDebugUnitTest`.
+- adb is at `~/Library/Android/sdk/platform-tools/adb` (not on PATH). Test phone: Samsung; its USB connection drops occasionally.
+
+## BLE Research Findings
+- **Parallel BLE connection confirmed** — both the Linx app and our app connect simultaneously; Android multiplexes both GATT clients over one link
 - **Bonding required** — the CGM disconnects unknown clients immediately; it only accepts bonded devices
-- **Bond is system-wide** — Android stores bond keys per-device, not per-app; our app inherits the existing bond the Linx app established automatically
-- **Protocol: standard Bluetooth SIG CGM profile** (not proprietary)
+- **Bond is system-wide** — Android stores bond keys per-device, not per-app; our app inherits the existing bond the Linx app established
+- **Live data is proprietary, history is standard** (confirmed on device 2026-12-03):
+  - The Linx app gets live readings via **proprietary characteristics `F002`/`F003`** in the CGM service, every 60 s. Payloads look encrypted — do not try to decode.
+  - The CGM **never pushes `0x2AA7` on its own**. Subscribing to it alone yields nothing.
+  - Standard SIG **RACP (`0x2A52`) works**: requesting records makes the CGM send them as `0x2AA7` notifications. This is how we get data.
+  - The CGM stores **one record per minute for the whole session** (11 816 records at day 8).
+  - Glucose values match the Linx app exactly.
+
+### GATT table (as discovered)
+| Service | Characteristics (props: R=read W=write WnR=write-no-resp N=notify I=indicate) |
+|---|---|
+| `1801` Generic Attribute | `2A05` [I], `2B2A` [R], `2B29` [R,W] |
+| `1800` Generic Access | `2A00` [R], `2A01` [R] |
+| `180A` Device Information | `2A29` [R], `2A24` [R], `2A25` [R], `2A28` [R] |
+| `181E` Bond Management | `2AA4` [W], `2AA5` [R] |
+| `181F` **CGM** | `2AA7` [N], `2AA8` [R], `2AA9` [R], `2AAA` [R,W], `2AAB` [R], `2A52` [W,I], `2AAC` [W,I], `F001` [W,N], `F002` [R,WnR,N], `F003` [N], `F005` [R] |
+| `1d14d6ee-fd63-4fa1-bfa4-8f47b42119f0` (proprietary, likely DFU/config) | `f7bf3564-…` [R,W], `984227f3-…` [W,WnR] |
 
 ### Key UUIDs
 | Name | UUID |
@@ -23,17 +44,56 @@ Build an Android app that reads glucose data from a Linx CGM in **parallel** wit
 | CGM Feature | `00002aa8-0000-1000-8000-00805f9b34fb` |
 | CGM Status | `00002aa9-0000-1000-8000-00805f9b34fb` |
 | CGM Session Start Time | `00002aaa-0000-1000-8000-00805f9b34fb` |
-| CGM Specific Ops Control Point (WRITE) | `00002aac-0000-1000-8000-00805f9b34fb` |
-| Record Access Control Point (WRITE) | `00002a52-0000-1000-8000-00805f9b34fb` |
+| CGM Specific Ops Control Point (WRITE) — **do not write** | `00002aac-0000-1000-8000-00805f9b34fb` |
+| Record Access Control Point (WRITE/INDICATE) | `00002a52-0000-1000-8000-00805f9b34fb` |
 | CCCD Descriptor | `00002902-0000-1000-8000-00805f9b34fb` |
 
 ### BLE chip
 Nordic Semiconductor (company ID `0x0059`) — BLE 4.1
 
-### Notifications
-- `0x2AA7` has NOTIFY property
-- CCCD (`0x2902`) already shows "notification enabled" (set by the Linx app)
-- Our app must do its own CCCD write independently to receive notifications
+## Protocol Reference (decoded)
+All multi-byte integers are **little-endian**. Every record/characteristic ends with a **2-byte E2E-CRC: CRC-16/CCITT-FALSE** (poly `0x1021`, init `0xFFFF`, no reflection, no xorout), over all preceding bytes.
+
+### CGM Measurement `0x2AA7` — 10 bytes per record, up to 16 records per notification
+Example: `0A A0 52 00 01 2E 00 00 EA 75`
+
+| Offset | Bytes | Field | Example |
+|---|---|---|---|
+| 0 | `0A` | Record size (10) | |
+| 1 | `A0` | Flags: `0x80` status octet present, `0x20` warning octet present. No trend (`0x01`) or quality (`0x02`) fields. | |
+| 2–3 | `52 00` | Glucose, **IEEE-11073 SFLOAT** (4-bit exp, 12-bit mantissa), **mg/dL** | 82 mg/dL = 4.6 mmol/L |
+| 4–5 | `01 2E` | **Time offset: minutes since session start** | 11 777 |
+| 6 | `00` | Sensor status annunciation — status octet | |
+| 7 | `00` | Sensor status annunciation — warning octet | |
+| 8–9 | `EA 75` | E2E-CRC | `0x75EA` ✓ |
+
+**No trend field** → trend is computed client-side (`Trend.kt`: least-squares slope over last 15 min; thresholds ≈ 1/2/3 mg/dL/min).
+
+### Session Start Time `0x2AAA`
+`EA 07 0B 19 12 07 26 04 00 + CRC` → year 2026 (u16), month 11, day 25, 18:07:38, **time zone `04`** (signed, ×15 min = UTC+1), **DST `00`** (0=std, 2=+0.5h, 4=+1h, 8=+2h).
+**Reading wall-clock time = session start + time offset minutes.**
+
+### CGM Status `0x2AA9`
+`28 2E 00 00 00 + CRC` → current time offset u16 (11 816 min), then status/cal-temp/warning octets.
+
+### CGM Feature `0x2AA8`
+`41 91 01 59 + CRC` → feature bits `0x019141` (incl. bit 12 E2E-CRC supported); type/location `0x59` = interstitial fluid (type 9), subcutaneous tissue (location 5).
+
+### RACP `0x2A52` (enable **indications** on its CCCD first)
+| Request | Bytes | Response |
+|---|---|---|
+| Count all records | `04 01` | `05 00 <u16 count>` |
+| Report all records | `01 01` | records via `0x2AA7`, then `06 00 01 01` |
+| **Report records ≥ time offset** (used for polling) | `01 03 01 <u16 offset>` | records via `0x2AA7`, then `06 00 01 01` (success) or `06 00 01 06` (no records) |
+
+Response `06 00 <req op> <code>`: 01 success, 02 op not supported, 03 invalid operator, 04 operator not supported, 05 invalid operand, 06 no records, 08 procedure not completed. A write failure with GATT status `0xFE` means "procedure already in progress" (e.g. the Linx app is using RACP) — retry after a few seconds.
+
+### How the app reads data
+1. Connect (autoConnect) → discover services.
+2. Read `2AAA` (session start) and `2AA9` (current offset).
+3. Enable notifications on `2AA7`, indications on `2A52`.
+4. First poll: RACP `≥ currentOffset − 179` (backfill 3 h). Then every 60 s: RACP `≥ lastOffset + 1`.
+5. Records keyed by time offset (dedup), CRC-checked, max 1440 kept in memory. New session start ⇒ history cleared.
 
 ## Secrets handling
 - Device MAC address lives in `local.properties` (git-ignored)
@@ -49,35 +109,34 @@ LinxLogger/
 ├── build.gradle.kts               # root, plugin declarations only
 ├── app/
 │   ├── build.gradle.kts           # app config + BuildConfig injection
-│   └── src/main/
-│       ├── AndroidManifest.xml    # BLE permissions
-│       └── java/com/example/linxlogger/
-│           ├── MainActivity.kt    # permission handling, setContent
-│           ├── MainViewModel.kt   # exposes BleManager flows
-│           ├── ble/
-│           │   ├── BleConstants.kt  # all UUIDs as constants
-│           │   └── BleManager.kt    # GATT connection, notifications, state flows
-│           └── ui/
-│               └── MainScreen.kt  # Compose UI: status, raw hex log, event log
+│   └── src/
+│       ├── main/
+│       │   ├── AndroidManifest.xml    # BLE permissions
+│       │   └── java/com/example/linxlogger/
+│       │       ├── MainActivity.kt    # permission handling, setContent
+│       │       ├── MainViewModel.kt   # exposes BleManager flows
+│       │       ├── ble/
+│       │       │   ├── BleConstants.kt.kt # all UUIDs as constants (note: double .kt extension)
+│       │       │   ├── BleManager.kt      # GATT op queue, RACP polling, record store, state flows
+│       │       │   ├── CgmParser.kt       # pure Kotlin: 2AA7/2AAA/2AA9 parsing, SFLOAT, CRC
+│       │       │   └── Trend.kt           # trend arrow from recent readings
+│       │       └── ui/
+│       │           └── MainScreen.kt  # Compose UI: status, glucose card (mmol/L + trend), history, event log
+│       └── test/java/com/example/linxlogger/
+│           └── CgmParserTest.kt       # parser + trend tests with real captured bytes
 ```
 
 ## Milestones
 
-### ✅ M1 — Raw BLE Reader (current)
-Hardcoded MAC + UUIDs, connect, subscribe to 0x2AA7 notifications, display raw hex bytes on screen. Foreground only.
-**Done when:** Raw glucose notification bytes appear in the app while Linx app stays connected.
+### ✅ M1 — Raw BLE Reader
+Connect with hardcoded MAC, subscribe, show raw bytes while the Linx app stays connected.
 
-### M2 — Protocol Research & Decoding
-Capture a full BLE session, decode the byte format of CGM Measurement notifications.
-- Byte order, glucose value encoding (uint16? fixed-point?)
-- Timestamp format
-- Trend/direction encoding
-- Any required handshake before notifications flow
-**Risk:** CGM may require a "start session" write to CGM Specific Ops CP before sending data.
+### ✅ M2 — Protocol Research & Decoding
+Done 2026-12-03. See **Protocol Reference** above. Key outcome: no live `2AA7` push; data is pulled via RACP. No session-start handshake needed.
 
-### M3 — Data Parsing & Display
-Parse raw bytes into: glucose value, timestamp, trend arrow, units (mmol/L or mg/dL).
-Compose UI: glucose reading card, trend indicator, reading history list.
+### M3 — Data Parsing & Display (in progress)
+Done: parser (glucose, time offset, status, CRC), session-start → wall-clock time, RACP polling every 60 s, mmol/L glucose card with computed trend arrow, history list, unit tests.
+Remaining: verify on device (latency vs Linx app, trend sanity), show sensor status/warning annunciations, gap indication in history.
 
 ### M4 — BLE Scanner + Device Persistence
 Replace hardcoded MAC with BLE scan filtered by service UUID.
@@ -85,7 +144,7 @@ Device choice persisted to DataStore. Auto-reconnect on disconnect.
 
 ### M5 — Reliability & Reconnection
 Exponential backoff reconnect, gap detection, BLE stack reset handling.
-Distinguish temporary loss vs CGM session expiry.
+Distinguish temporary loss vs CGM session expiry. RACP makes gap backfill easy: request `≥ lastOffset + 1` after reconnect.
 
 ### M6 — Background Foreground Service
 Persistent notification showing latest reading + trend.
@@ -96,17 +155,17 @@ Doze mode, manufacturer battery whitelist prompts (Xiaomi, Samsung, Huawei).
 Wake lock strategy.
 
 ### M8 — Local Database (Room)
-Persist all readings. Survive app crash and phone reboot.
+Persist all readings. Survive app crash and phone reboot. Natural key: (session start, time offset).
 
 ### M9 — Data Sending Layer
 Pluggable transport (HTTP/MQTT/WebSocket), retry queue, configurable endpoint, API key support.
 
 ### M10 — Data Integrity & Sync
-Sequence numbers, server-side deduplication, sync status UI.
+Sequence numbers, server-side deduplication, sync status UI. Time offset per session is already a monotonic sequence number.
 
 ### Mβ — Settings & Observability
-Units toggle (mmol/L ↔ mg/dL), alert thresholds, debug screen, CSV export.
+Alert thresholds (mmol/L), debug screen, CSV export. Optional mg/dL toggle (default stays mmol/L).
 
 ## Current Status
-M1 scaffold is complete and **compiles**. Not yet tested on a real device.
-Next step: run on phone with Linx app active, tap Connect, verify notifications arrive.
+M2 done; M3 implemented, unit-tested (11 tests pass), **not yet verified on device**.
+Next step: install, tap Connect, confirm the mmol/L card matches the Linx app and updates every minute.

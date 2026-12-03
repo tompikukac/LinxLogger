@@ -5,7 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import com.example.linxlogger.BuildConfig
 import com.example.linxlogger.ble.BleManager
 import com.example.linxlogger.ble.BleState
-import com.example.linxlogger.ble.RawReading
+import com.example.linxlogger.ble.GlucoseReading
 import kotlinx.coroutines.flow.StateFlow
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -13,7 +13,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val bleManager = BleManager(application)
 
     val state: StateFlow<BleState> = bleManager.state
-    val readings: StateFlow<List<RawReading>> = bleManager.readings
+    val readings: StateFlow<List<GlucoseReading>> = bleManager.readings
     val log: StateFlow<List<String>> = bleManager.log
 
     // MAC comes from BuildConfig, which reads local.properties at build time
@@ -21,6 +21,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun connect() = bleManager.connect(deviceMac)
     fun disconnect() = bleManager.disconnect()
+    fun refreshNow() { bleManager.refreshNow() }
 
     override fun onCleared() {
         super.onCleared()
