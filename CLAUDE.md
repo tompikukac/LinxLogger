@@ -169,8 +169,78 @@ Wake lock strategy.
 ### M8 — Local Database (Room)
 Persist all readings. Survive app crash and phone reboot. Natural key: (session start, time offset).
 
-### M9 — Data Sending Layer
-Pluggable transport (HTTP/MQTT/WebSocket), retry queue, configurable endpoint, API key support.
+### M9 — Data Sending Layer (Nightscout)
+Upload every reading to a **self-hosted Nightscout** instance (running in Docker). Depends on **M8** (Room is needed for the retry queue).
+
+#### Nightscout API
+- **Endpoint:** `POST {serverUrl}/api/v1/entries` — body is a JSON **array** of entries (batch upload).
+- **Auth header:** `API-SECRET: <sha1 hex of the plaintext secret>` (lowercase 40-char hex). The plaintext is what the user types in Settings; only the hash goes on the wire.
+- **Units:** `sgv` is **always mg/dL**, integer. Readings are already stored as raw mg/dL (`CgmRecord.mgdl`) — send `round(mgdl)` directly. If only a mmol/L value is at hand: `sgv = round(mmol × 18.0182)`. Never send mmol/L.
+- **Entry shape:**
+  ```json
+  {
+    "type": "sgv",
+    "sgv": 92,
+    "date": 1764799358000,
+    "dateString": "2026-12-03T23:42:38.000+01:00",
+    "direction": "Flat",
+    "device": "LinxLogger"
+  }
+  ```
+  `date` = reading epoch millis (session start + time offset), `dateString` = same instant in ISO-8601.
+- **Direction values** (exact strings): `None`, `DoubleUp`, `SingleUp`, `FortyFiveUp`, `Flat`, `FortyFiveDown`, `SingleDown`, `DoubleDown`.
+  Mapping from `Trend` (`Trend.kt`):
+
+  | Trend | Nightscout `direction` |
+  |---|---|
+  | `RISING_FAST` ⇈ | `DoubleUp` |
+  | `RISING` ↑ | `SingleUp` |
+  | `RISING_SLOW` ↗ | `FortyFiveUp` |
+  | `STEADY` → | `Flat` |
+  | `FALLING_SLOW` ↘ | `FortyFiveDown` |
+  | `FALLING` ↓ | `SingleDown` |
+  | `FALLING_FAST` ⇊ | `DoubleDown` |
+  | `UNKNOWN` ? | `None` |
+
+  Trend is computed per reading from the 15 min of readings *up to that reading* (so backfilled readings get their own historical trend, not the current one).
+- **Duplicates:** Nightscout de-duplicates entries on `date` + `type`, so re-sending a reading (retry, backfill after reconnect) is safe. The natural key on our side is (session start, time offset).
+- Readings flagged **severe** by `SensorStatus` (sensor malfunction, session stopped, …) are **not uploaded**.
+
+#### Components
+| Component | Responsibility |
+|---|---|
+| `NightscoutConfig` | `serverUrl` + `apiSecret` (plaintext), persisted in **DataStore**. Exposes a `Flow<NightscoutConfig?>`; `null`/blank ⇒ upload disabled. Normalises the URL (trailing slash, `https://` default). |
+| `NightscoutApi` | **Retrofit** interface: `@POST("api/v1/entries") suspend fun postEntries(@Header("API-SECRET") secretSha1: String, @Body entries: List<NightscoutEntry>): Response<Unit>`. Plus `NightscoutEntry` DTO (kotlinx.serialization or Moshi). |
+| `NightscoutRepository` | Converts `GlucoseReading` → `NightscoutEntry` (mg/dL, `Trend` → direction, ISO date), SHA-1 hashes the secret (`MessageDigest.getInstance("SHA-1")`, lowercase hex, cached per secret), performs the POST. Implements `GlucoseUploader`. |
+| `RetryQueue` | **Room** table `pending_upload` (`sessionStartMillis`, `timeOffsetMin` as composite PK, `mgdl`, `epochMillis`, `direction`, `attempts`, `lastError`, `createdAt`). Every new reading is inserted here first; rows are deleted only after a 2xx response. Survives crash/reboot. |
+| `SyncWorker` | **WorkManager** `CoroutineWorker`. Drains `RetryQueue` in batches (oldest first, e.g. 100 per POST). Constraint: `NetworkType.CONNECTED`. On failure returns `Result.retry()` with **exponential backoff** (`BackoffPolicy.EXPONENTIAL`, start 30 s, WorkManager caps at 5 h). Enqueued as unique work (`ExistingWorkPolicy.KEEP`/`APPEND_OR_REPLACE`) whenever new readings are queued. |
+| Settings screen | Compose UI: server URL field, API secret field (password-masked), **"Test connection"** button (e.g. `GET /api/v1/status.json` with the same header → shows ✓ / error), Save. Reached from the main screen top bar. |
+| `SyncStatusFlow` | `StateFlow<SyncStatus>` with `lastSyncedAt: Long?`, `pendingCount: Int` (Room `Flow<Int>` count of `pending_upload`), `lastError: String?`. Main screen shows e.g. "Nightscout: synced 23:42 · 0 pending" or "3 pending · HTTP 401". |
+
+#### Transport abstraction (backend must be swappable)
+Everything above the transport talks only to an interface; Nightscout is one implementation:
+```kotlin
+interface GlucoseUploader {
+    /** Upload a batch. Must be idempotent: re-sending the same reading is allowed. */
+    suspend fun upload(readings: List<PendingUpload>): UploadResult
+}
+
+sealed interface UploadResult {
+    object Success : UploadResult
+    data class RetryableError(val message: String) : UploadResult   // network, 5xx, timeout → keep in queue, backoff
+    data class PermanentError(val message: String) : UploadResult   // 401/403 bad secret, 400 bad payload → keep in queue, surface in UI, don't hammer
+}
+```
+`SyncWorker` and `RetryQueue` depend only on `GlucoseUploader` (provided via a small factory/DI). Future backends (custom HTTP, MQTT, WebSocket) implement the same interface; no changes to queueing, worker or UI.
+
+#### Rules & gotchas
+- **Never log the API secret or its hash.** Log only the HTTP status/error text.
+- HTTP status handling: 2xx ⇒ delete rows; 401/403 ⇒ `PermanentError` ("check API secret"), stop retrying until config changes; 4xx other ⇒ `PermanentError`; 5xx / IOException ⇒ `RetryableError`.
+- Self-hosted on a LAN over plain `http://` needs a `network_security_config.xml` allowing cleartext for that host only — prefer HTTPS (reverse proxy) and don't enable global cleartext.
+- Upload is decoupled from BLE: `BleManager` only inserts into `RetryQueue` and enqueues `SyncWorker`; it never waits for the network.
+- New dependencies: Retrofit + OkHttp (+ logging interceptor in debug, with the `API-SECRET` header redacted), kotlinx.serialization or Moshi converter, Room, WorkManager, DataStore.
+
+**Done when:** readings appear in Nightscout within ~1 min of the CGM storing them; turning Wi-Fi/mobile data off queues readings (pending count grows) and they all arrive, without duplicates, once the network is back; a wrong API secret shows a clear error in the UI.
 
 ### M10 — Data Integrity & Sync
 Sequence numbers, server-side deduplication, sync status UI. Time offset per session is already a monotonic sequence number.
