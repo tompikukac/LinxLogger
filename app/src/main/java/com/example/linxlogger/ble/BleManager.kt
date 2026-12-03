@@ -23,6 +23,8 @@ sealed class BleState {
     object Connected : BleState()
     object DiscoveringServices : BleState()
     object Ready : BleState()
+    /** Link lost (not by the user) — Android is auto-reconnecting. */
+    object WaitingForSensor : BleState()
     data class Error(val message: String) : BleState()
 }
 
@@ -71,6 +73,25 @@ class BleManager(private val context: Context) {
     private val handler = Handler(Looper.getMainLooper())
 
     private var gatt: BluetoothGatt? = null
+    private var currentMac: String? = null
+    /** True after the user pressed Disconnect — suppresses auto-reconnect. */
+    private var userDisconnected = false
+
+    /**
+     * autoConnect=true makes Android reconnect by itself when the sensor comes back,
+     * but after some errors (e.g. status 133) the pending connection silently dies.
+     * If we're not Ready within [RECONNECT_CHECK_MS], start a fresh connection.
+     * (M5 replaces this fixed interval with exponential backoff.)
+     */
+    private val reconnectCheck = Runnable {
+        val mac = currentMac
+        if (!userDisconnected && mac != null &&
+            _state.value !is BleState.Ready && _state.value !is BleState.Error
+        ) {
+            addLog("Still not connected after ${RECONNECT_CHECK_MS / 1000}s — retrying")
+            openGatt(mac)
+        }
+    }
 
     private val _state = MutableStateFlow<BleState>(BleState.Disconnected)
     val state: StateFlow<BleState> = _state
@@ -143,15 +164,36 @@ class BleManager(private val context: Context) {
             updateState(BleState.Error("Bluetooth is disabled"))
             return
         }
+        if (currentMac != null && !currentMac.equals(macAddress, ignoreCase = true)) {
+            addLog("Switching sensor → clearing history")
+            handler.post { resetSessionData() }
+        }
+        userDisconnected = false
+        currentMac = macAddress
         addLog("Connecting to $macAddress …")
         updateState(BleState.Connecting)
+        openGatt(macAddress)
+    }
+
+    /** (Re)open the GATT client, closing any previous one first. */
+    private fun openGatt(mac: String) {
+        handler.post { stopPolling() }
         clearQueue()
-        val device = bluetoothAdapter.getRemoteDevice(macAddress)
+        gatt?.close()
+        val device = bluetoothAdapter.getRemoteDevice(mac)
         gatt = device.connectGatt(context, true, gattCallback, BluetoothDevice.TRANSPORT_LE)
+        armReconnectCheck()
+    }
+
+    private fun armReconnectCheck() {
+        handler.removeCallbacks(reconnectCheck)
+        handler.postDelayed(reconnectCheck, RECONNECT_CHECK_MS)
     }
 
     fun disconnect() {
         addLog("Disconnecting…")
+        userDisconnected = true
+        handler.removeCallbacks(reconnectCheck)
         stopPolling()
         clearQueue()
         gatt?.disconnect()
@@ -159,6 +201,19 @@ class BleManager(private val context: Context) {
         gatt = null
         updateState(BleState.Disconnected)
     }
+
+    private fun resetSessionData() {
+        records.clear()
+        sessionStart = null
+        currentOffset = null
+        runTimeHours = null
+        cgmStatus = SensorStatus.NONE
+        _readings.value = emptyList()
+        _session.value = null
+    }
+
+    /** Add a line to the event log from outside the BLE layer. */
+    fun note(message: String) = addLog(message)
 
     /** Surface a problem that happened outside the BLE stack (e.g. permissions denied). */
     fun reportError(message: String) {
@@ -289,6 +344,8 @@ class BleManager(private val context: Context) {
     private val gattCallback = object : BluetoothGattCallback() {
 
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+            // Ignore late callbacks from a client we already closed/replaced.
+            if (gatt !== this@BleManager.gatt) return
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
                     addLog("Connected — discovering services…")
@@ -296,10 +353,18 @@ class BleManager(private val context: Context) {
                     gatt.discoverServices()
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
-                    addLog("Disconnected (status=$status)")
                     clearQueue()
                     handler.post { stopPolling() }
-                    updateState(BleState.Disconnected)
+                    if (userDisconnected) {
+                        addLog("Disconnected (status=$status)")
+                        updateState(BleState.Disconnected)
+                    } else {
+                        // Keep the GATT client open: autoConnect reconnects when the sensor is back.
+                        // History is kept; the first poll after reconnect backfills the gap.
+                        addLog("Link lost (status=$status) — waiting for sensor…")
+                        updateState(BleState.WaitingForSensor)
+                        armReconnectCheck()
+                    }
                 }
             }
         }
@@ -334,6 +399,7 @@ class BleManager(private val context: Context) {
             // 3. Ready → start polling.
             enqueue("ready") {
                 addLog("Setup complete ✓ — polling every ${POLL_INTERVAL_MS / 1000}s")
+                handler.removeCallbacks(reconnectCheck)
                 updateState(BleState.Ready)
                 handler.post { startPolling() }
                 opDone()
@@ -527,6 +593,7 @@ class BleManager(private val context: Context) {
         /** Retry delay when a round brought nothing new. */
         const val POLL_RETRY_EMPTY_MS = 15_000L
         const val POLL_MIN_MS = 3_000L
+        const val RECONNECT_CHECK_MS = 30_000L
         const val RACP_RETRY_MS = 5_000L
         const val RACP_TIMEOUT_MS = 30_000L
         /** Minutes of history to backfill on first connect. */

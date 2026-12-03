@@ -13,11 +13,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.linxlogger.BuildConfig
 import com.example.linxlogger.MainViewModel
 import com.example.linxlogger.ble.BleState
 import com.example.linxlogger.ble.CgmParser
 import com.example.linxlogger.ble.SessionInfo
+import com.example.linxlogger.device.CgmDevice
 import com.example.linxlogger.ble.GlucoseReading
 import com.example.linxlogger.ble.Trend
 import kotlinx.coroutines.delay
@@ -37,6 +37,22 @@ fun MainScreen(
     val readings by viewModel.readings.collectAsState()
     val log by viewModel.log.collectAsState()
     val session by viewModel.session.collectAsState()
+    val device by viewModel.device.collectAsState()
+    val showPicker by viewModel.showPicker.collectAsState()
+    val candidates by viewModel.candidates.collectAsState()
+    val scanning by viewModel.scanning.collectAsState()
+
+    if (showPicker) {
+        DevicePickerScreen(
+            candidates = candidates,
+            scanning = scanning,
+            current = device,
+            onSelect = viewModel::selectDevice,
+            onRescan = viewModel::rescan,
+            onClose = viewModel::closePicker,
+        )
+        return
+    }
 
     Scaffold(
         topBar = {
@@ -50,7 +66,7 @@ fun MainScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            StatusCard(state = state, mac = BuildConfig.LINX_DEVICE_MAC, session = session)
+            StatusCard(state = state, device = device, session = session, onChangeSensor = viewModel::openPicker)
 
             GlucoseCard(readings = readings, session = session)
 
@@ -60,7 +76,8 @@ fun MainScreen(
                         onConnectClick else onDisconnectClick,
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (state is BleState.Ready || state is BleState.Connected)
+                        containerColor = if (state is BleState.Ready || state is BleState.Connected ||
+                            state is BleState.WaitingForSensor)
                             MaterialTheme.colorScheme.error
                         else
                             MaterialTheme.colorScheme.primary
@@ -72,7 +89,7 @@ fun MainScreen(
                             is BleState.Connecting -> "Connecting…"
                             is BleState.DiscoveringServices -> "Discovering…"
                             is BleState.Connected -> "Setting up…"
-                            is BleState.Ready -> "Disconnect"
+                            is BleState.Ready, is BleState.WaitingForSensor -> "Disconnect"
                         }
                     )
                 }
@@ -155,18 +172,20 @@ fun GlucoseCard(readings: List<GlucoseReading>, session: SessionInfo?) {
 }
 
 @Composable
-fun StatusCard(state: BleState, mac: String, session: SessionInfo?) {
+fun StatusCard(state: BleState, device: CgmDevice?, session: SessionInfo?, onChangeSensor: () -> Unit) {
     val label = when (state) {
         is BleState.Disconnected -> "Disconnected"
         is BleState.Connecting -> "Connecting…"
         is BleState.Connected -> "Connected"
         is BleState.DiscoveringServices -> "Discovering…"
         is BleState.Ready -> "Ready — polling every minute"
+        is BleState.WaitingForSensor -> "Sensor out of reach — reconnecting…"
         is BleState.Error -> "Error: ${state.message}"
     }
     val color = when (state) {
         is BleState.Disconnected, is BleState.Error -> MaterialTheme.colorScheme.error
-        is BleState.Connecting, is BleState.DiscoveringServices -> MaterialTheme.colorScheme.tertiary
+        is BleState.Connecting, is BleState.DiscoveringServices,
+        is BleState.WaitingForSensor -> MaterialTheme.colorScheme.tertiary
         is BleState.Connected, is BleState.Ready -> MaterialTheme.colorScheme.primary
     }
 
@@ -180,11 +199,17 @@ fun StatusCard(state: BleState, mac: String, session: SessionInfo?) {
                 )
                 Text(label, style = MaterialTheme.typography.bodyLarge)
             }
-            Text(
-                "Device: $mac",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Sensor: ${device?.label ?: "none"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onChangeSensor, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("Change", style = MaterialTheme.typography.bodySmall)
+                }
+            }
             if (session != null) {
                 Text(
                     sessionText(session),

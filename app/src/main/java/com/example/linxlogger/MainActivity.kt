@@ -2,6 +2,7 @@ package com.example.linxlogger
 
 import android.Manifest
 import android.os.Build
+import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -24,6 +25,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Connect automatically on launch if we already have permission;
+        // otherwise ask once (the result callback connects).
+        if (hasPermissions()) viewModel.autoStartOnce()
+        else if (savedInstanceState == null) permissionLauncher.launch(requiredPermissions())
+
         setContent {
             LinxLoggerTheme {
                 MainScreen(
@@ -35,8 +41,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestPermissionsAndConnect() {
-        val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    private fun hasPermissions() = requiredPermissions().all {
+        checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun requestPermissionsAndConnect() = permissionLauncher.launch(requiredPermissions())
+
+    private fun requiredPermissions(): Array<String> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             arrayOf(
                 Manifest.permission.BLUETOOTH_SCAN,
                 Manifest.permission.BLUETOOTH_CONNECT
@@ -47,6 +59,5 @@ class MainActivity : ComponentActivity() {
                 Manifest.permission.ACCESS_FINE_LOCATION
             )
         }
-        permissionLauncher.launch(permissions)
     }
 }

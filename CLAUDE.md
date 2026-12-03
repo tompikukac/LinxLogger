@@ -127,16 +127,22 @@ LinxLogger/
 │       │   ├── AndroidManifest.xml    # BLE permissions
 │       │   └── java/com/example/linxlogger/
 │       │       ├── MainActivity.kt    # permission handling, setContent
-│       │       ├── MainViewModel.kt   # exposes BleManager flows
+│       │       ├── MainViewModel.kt   # exposes BleManager flows, device selection/auto-connect
 │       │       ├── ble/
 │       │       │   ├── BleConstants.kt    # all UUIDs as constants
 │       │       │   ├── BleManager.kt      # GATT op queue, adaptive RACP polling, record store, state flows
 │       │       │   ├── CgmParser.kt       # pure Kotlin: 2AA7/2AAA/2AA9/2AAB parsing, SFLOAT, CRC, status bits, gaps
 │       │       │   └── Trend.kt           # trend arrow from recent readings
+│       │       ├── device/
+│       │       │   ├── DeviceScanner.kt   # bonded + connected + scan → candidates
+│       │       │   ├── DeviceSelection.kt # pure auto-selection logic (unit-tested)
+│       │       │   └── DeviceStore.kt     # DataStore persistence of the chosen sensor
 │       │       └── ui/
+│       │           ├── DevicePicker.kt  # sensor picker screen
 │       │           └── MainScreen.kt  # Compose UI: status + sensor day, glucose card (mmol/L, trend, warnings), history with gaps, event log
 │       └── test/java/com/example/linxlogger/
-│           └── CgmParserTest.kt       # parser + trend tests with real captured bytes
+│           ├── CgmParserTest.kt       # parser + trend tests with real captured bytes
+│           └── DeviceSelectionTest.kt # auto-selection rules
 ```
 
 ## Milestones
@@ -150,9 +156,18 @@ Done 2026-12-03. See **Protocol Reference** above. Key outcome: no live `2AA7` p
 ### ✅ M3 — Data Parsing & Display
 Done 2026-12-03, verified on device. Parser (glucose, time offset, status annunciation, CRC), session start → wall-clock time, session run time → "Sensor day X of 15 · ends …", adaptive RACP polling (~5 s after each record), mmol/L glucose card with computed trend arrow and sensor warnings (severe ⇒ value greyed), history newest-first with "N min missing" gap rows and ⚠ on flagged records, permission-denied error, unit tests.
 
-### M4 — BLE Scanner + Device Persistence
-Replace hardcoded MAC with BLE scan filtered by service UUID.
-Device choice persisted to DataStore. Auto-reconnect on disconnect.
+### M4 — BLE Scanner + Device Persistence (implemented, reconnect untested on device)
+**Finding:** the sensor **does not advertise while the Linx app is connected** — a 10 s scan finds nothing. The sensor shows up as a bonded LE device named `LinX-<serial>` (e.g. `LinX-22222E74MU`); Android has no cached service UUIDs for it. So **bonded devices are the primary source**, the scan is secondary (finds unpaired / advertising sensors, shown greyed out — we never bond ourselves).
+
+Implemented (`device/` package):
+- `DeviceScanner` — bonded LE/DUAL devices + `getConnectedDevices(GATT)` (= "Linx app is connected to it") + 10 s unfiltered scan matched on CGM service `0x181F` or a `LinX…` name.
+- `DeviceSelection.choose()` (pure, unit-tested) — auto-picks without asking: (1) a bonded LinX device connected to the Linx app that differs from the saved one ⇒ **sensor changed, switch**; (2) saved device; (3) the only connected LinX; (4) the only bonded LinX; (5) `BuildConfig.LINX_DEVICE_MAC` if not the placeholder; else open the picker.
+- `DeviceStore` — DataStore (`device` prefs: `mac`, `name`).
+- Auto-connect on launch when permissions are already granted (`MainActivity` → `autoStartOnce()`).
+- Picker screen (`ui/DevicePicker.kt`) via "Change" in the status card; CGM-like devices first, other paired devices behind a toggle. Re-picking the active sensor does not reconnect.
+- Auto-reconnect: on unexpected link loss state → `WaitingForSensor`, the GATT client stays open (autoConnect reconnects), history kept, first poll after reconnect backfills the gap. If not Ready within 30 s ⇒ fresh `connectGatt`. Not retried after a hard `Error`. Exponential backoff is M5.
+
+Remaining: verify auto-reconnect on device (walk out of range), verify sensor-change auto-switch at the next sensor change (current sensor ends 2026-12-10 18:07).
 
 ### M5 — Reliability & Reconnection
 Exponential backoff reconnect, gap detection, BLE stack reset handling.
@@ -249,5 +264,4 @@ Sequence numbers, server-side deduplication, sync status UI. Time offset per ses
 Alert thresholds (mmol/L), debug screen, CSV export. Optional mg/dL toggle (default stays mmol/L).
 
 ## Current Status
-M1–M3 done and verified on device (14 unit tests pass). App works in the foreground only; readings are in memory only.
-Next: **M4** — BLE scan for bonded CGM devices + DataStore persistence (a new sensor has a new MAC, so the hardcoded MAC breaks on every sensor change).
+M1–M3 done. M4 implemented and verified on device (auto-select + auto-connect on launch, saved sensor reused after restart, picker); auto-reconnect after link loss not yet verified. 23 unit tests pass. App works in the foreground only; readings are in memory only.
