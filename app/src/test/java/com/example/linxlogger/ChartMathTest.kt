@@ -1,6 +1,8 @@
 package com.example.linxlogger
 
 import com.example.linxlogger.ui.ChartMath
+import com.example.linxlogger.ui.GlucoseRange
+import com.example.linxlogger.ui.GlucoseRange.*
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.text.SimpleDateFormat
@@ -42,5 +44,37 @@ class ChartMathTest {
         val end = start + 12 * 3_600_000L
         val labels = ChartMath.timeTicks(start, end, 3, budapest).map(::local)
         assertEquals(listOf("2026-03-29 00:00", "2026-03-29 03:00", "2026-03-29 06:00", "2026-03-29 09:00"), labels)
+    }
+
+    private val m = 60_000L
+    private fun runs(vararg v: Double) = ChartMath.rangeRuns(v.mapIndexed { i, x -> i * m to x })
+
+    @Test fun rangeRunsSingleBandIsOneRun() {
+        val r = runs(5.0, 6.0, 7.0)
+        assertEquals(listOf(IN_RANGE), r.map { it.first })
+        assertEquals(3, r[0].second.size)
+    }
+
+    @Test fun rangeRunsSplitAtTheBoundary() {
+        val r = runs(9.05, 11.05)             // crosses 10.05 halfway
+        assertEquals(listOf(IN_RANGE, HIGH), r.map { it.first })
+        val crossing = r[0].second.last()
+        assertEquals(30_000L, crossing.first)
+        assertEquals(10.05, crossing.second, 1e-9)
+        assertEquals(crossing, r[1].second.first())   // runs join without a gap
+    }
+
+    @Test fun rangeRunsBigJumpPassesEveryBand() {
+        assertEquals(listOf(VERY_LOW, LOW, IN_RANGE, HIGH, VERY_HIGH), runs(2.5, 14.0).map { it.first })
+        assertEquals(listOf(VERY_HIGH, HIGH, IN_RANGE, LOW, VERY_LOW), runs(14.0, 2.5).map { it.first })
+    }
+
+    @Test fun rangeRunsSinglePoint() = assertEquals(listOf(LOW to listOf(0L to 3.5)), runs(3.5))
+
+    @Test fun rangeRunsAgreeWithTheCard() {
+        // Every point of a run belongs to that run's band (boundary points sit on the edge).
+        for ((band, run) in runs(6.0, 3.2, 2.7, 4.4, 12.0, 13.6, 9.0)) {
+            for ((_, v) in run.drop(1).dropLast(1)) assertEquals(band, GlucoseRange.of(v))
+        }
     }
 }

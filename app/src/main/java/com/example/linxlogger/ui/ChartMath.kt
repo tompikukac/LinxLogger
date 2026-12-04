@@ -38,6 +38,42 @@ object ChartMath {
         return out
     }
 
+    /**
+     * Raw values where [GlucoseRange] changes (it classifies the value rounded to one decimal,
+     * so "< 3.0 shown" means < 2.95 raw, etc.). Index i separates band i from band i + 1.
+     */
+    private val RANGE_THRESHOLDS = doubleArrayOf(2.95, 3.85, 10.05, 13.05)
+
+    /**
+     * Splits one gap-free run of points into pieces of a single [GlucoseRange] each. Where the
+     * line crosses a band boundary, an interpolated point exactly on the boundary ends one piece
+     * and starts the next, so the colour changes at the boundary, not at the next reading.
+     */
+    fun rangeRuns(segment: List<Pair<Long, Double>>): List<Pair<GlucoseRange, List<Pair<Long, Double>>>> {
+        if (segment.isEmpty()) return emptyList()
+        val runs = mutableListOf<Pair<GlucoseRange, List<Pair<Long, Double>>>>()
+        var band = GlucoseRange.of(segment[0].second)
+        var current = mutableListOf(segment[0])
+        for (k in 1 until segment.size) {
+            val a = segment[k - 1]
+            val b = segment[k]
+            val target = GlucoseRange.of(b.second)
+            while (band != target) {
+                val up = target.ordinal > band.ordinal
+                val threshold = RANGE_THRESHOLDS[if (up) band.ordinal else band.ordinal - 1]
+                val f = (threshold - a.second) / (b.second - a.second)
+                val crossing = (a.first + ((b.first - a.first) * f).toLong()) to threshold
+                current += crossing
+                runs += band to current
+                band = GlucoseRange.entries[band.ordinal + if (up) 1 else -1]
+                current = mutableListOf(crossing)
+            }
+            current += b
+        }
+        runs += band to current
+        return runs
+    }
+
     /** Time-axis labels on whole local hours that are multiples of [stepHours] (e.g. 00, 03, 06 …). */
     fun timeTicks(startMs: Long, endMs: Long, stepHours: Int, zone: TimeZone = TimeZone.getDefault()): List<Long> {
         val step = stepHours * 3_600_000L

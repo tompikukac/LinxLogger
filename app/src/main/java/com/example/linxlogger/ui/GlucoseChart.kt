@@ -22,6 +22,11 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.linxlogger.ble.GlucoseReading
+import com.example.linxlogger.ui.theme.LineHigh
+import com.example.linxlogger.ui.theme.LineInRange
+import com.example.linxlogger.ui.theme.LineLow
+import com.example.linxlogger.ui.theme.LineVeryHigh
+import com.example.linxlogger.ui.theme.LineVeryLow
 import com.example.linxlogger.ui.theme.TargetBand
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -30,15 +35,21 @@ import java.util.Locale
 /** Window shown by the chart — the same 24 h as the list. */
 private const val CHART_WINDOW_MS = 24 * 3_600_000L
 
-/** Glucose line chart (mmol/L) of the last 24 h with the target range shaded. */
+private fun lineColor(range: GlucoseRange) = when (range) {
+    GlucoseRange.VERY_LOW -> LineVeryLow
+    GlucoseRange.LOW -> LineLow
+    GlucoseRange.IN_RANGE -> LineInRange
+    GlucoseRange.HIGH -> LineHigh
+    GlucoseRange.VERY_HIGH -> LineVeryHigh
+}
+
+/** Glucose line chart (mmol/L) of the last 24 h, target range shaded, line coloured by range. */
 @Composable
 fun GlucoseChart(readings: List<GlucoseReading>, modifier: Modifier = Modifier) {
     val textMeasurer = rememberTextMeasurer()
     val labelStyle = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    val lineColor = MaterialTheme.colorScheme.primary
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val bandColor = TargetBand.copy(alpha = 0.14f)
-    val lowColor = MaterialTheme.colorScheme.error
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
     // Recomputed whenever a new reading arrives (once a minute).
@@ -48,7 +59,7 @@ fun GlucoseChart(readings: List<GlucoseReading>, modifier: Modifier = Modifier) 
         readings.filter { it.epochMillis >= startMs }.map { it.epochMillis to it.mmol }
     }
     val (yLo, yHi) = remember(points) { ChartMath.yRange(points.map { it.second }) }
-    val segments = remember(points) { ChartMath.segments(points) }
+    val runs = remember(points) { ChartMath.segments(points).flatMap { ChartMath.rangeRuns(it) } }
 
     Card(modifier = modifier.fillMaxWidth()) {
         Canvas(modifier = Modifier.fillMaxSize().padding(12.dp)) {
@@ -89,24 +100,24 @@ fun GlucoseChart(readings: List<GlucoseReading>, modifier: Modifier = Modifier) 
                 lastLabelRight = lx + label.size.width
             }
 
-            // Glucose line, broken at gaps.
+            // Glucose line, broken at gaps, coloured by range (colour changes exactly at the boundary).
             val stroke = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-            for (seg in segments) {
-                if (seg.size == 1) {
-                    drawCircle(lineColor, radius = 2.dp.toPx(), center = Offset(x(seg[0].first), y(seg[0].second)))
+            for ((range, run) in runs) {
+                val color = lineColor(range)
+                if (run.size == 1) {
+                    drawCircle(color, radius = 2.dp.toPx(), center = Offset(x(run[0].first), y(run[0].second)))
                     continue
                 }
                 val path = Path().apply {
-                    moveTo(x(seg[0].first), y(seg[0].second))
-                    for (p in seg.drop(1)) lineTo(x(p.first), y(p.second))
+                    moveTo(x(run[0].first), y(run[0].second))
+                    for (p in run.drop(1)) lineTo(x(p.first), y(p.second))
                 }
-                drawPath(path, lineColor, style = stroke)
+                drawPath(path, color, style = stroke)
             }
 
-            // Latest reading highlighted (red when below the target range).
+            // Latest reading highlighted in its range colour.
             points.lastOrNull()?.let { (t, v) ->
-                val c = if (v < ChartMath.TARGET_LOW) lowColor else lineColor
-                drawCircle(c, radius = 5.dp.toPx(), center = Offset(x(t), y(v)))
+                drawCircle(lineColor(GlucoseRange.of(v)), radius = 5.dp.toPx(), center = Offset(x(t), y(v)))
             }
         }
     }

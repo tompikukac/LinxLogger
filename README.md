@@ -16,7 +16,7 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - ✅ **Dark "Muted Wine" look** — near-black background, soft pastel accents; the same on every phone (not taken from the wallpaper).
 - ✅ **Title bar in the colour of the current reading** (on every tab) — with the drop icon; burgundy until the first reading arrives.
 - ✅ **Bottom navigation with three tabs:**
-  - **Glucose** (default) — current value on a card coloured by range (blue < 3.0, turquoise 3.0–3.9, green 3.9–10.0, yellow 10.0–13.0, red > 13.0 mmol/L; grey when the reading is old or the sensor reports a fault), trend and age, sensor warnings, and the last 24 hours of readings as a **chart** (target range 3.9–10.0 mmol/L shaded, gaps shown as breaks) or as a **list** — switch with the button in the top-right corner. No connection controls here; a one-line notice appears if readings aren't flowing.
+  - **Glucose** (default) — current value on a card coloured by range (blue < 3.0, turquoise 3.0–3.9, green 3.9–10.0, yellow 10.0–13.0, red > 13.0 mmol/L; grey when the reading is old or the sensor reports a fault), trend and age, sensor warnings, and the last 24 hours of readings as a **chart** (line coloured by range like the card, target range 3.9–10.0 mmol/L shaded, gaps shown as breaks) or as a **list** — switch with the button in the top-right corner. No connection controls here; a one-line notice appears if readings aren't flowing.
   - **Sensor** — connection status, sensor name and day, Connect / Disconnect, Refresh now, and the Bluetooth event log.
   - **Settings** — background-running status with fixes; a red dot on the tab while Android may stop the app.
 

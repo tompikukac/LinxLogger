@@ -49,3 +49,11 @@ val RangeVeryHigh = Color(0xFFB57B7C)   // > 13    red
 val RangeStale = Color(0xFF736C74)      // old or unreliable reading
 val OnRange = Color(0xFF1E1A1C)
 val OnStale = Color(0xFFF4EEF0)
+
+// Chart line by glucose range: the same hues as the card, at full strength (the base colours
+// the card tints were mixed from) so a thin line stays visible on the dark chart.
+val LineVeryLow = Color(0xFF9EB8E8)    // blue
+val LineLow = Color(0xFF94D3CC)        // turquoise
+val LineInRange = Color(0xFF7DBF7A)    // green
+val LineHigh = Color(0xFFE8D58C)       // yellow
+val LineVeryHigh = Color(0xFFE89A9A)   // red
