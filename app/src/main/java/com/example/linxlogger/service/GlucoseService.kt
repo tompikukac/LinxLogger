@@ -1,0 +1,163 @@
+package com.example.linxlogger.service
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.example.linxlogger.LinxApp
+import com.example.linxlogger.MainActivity
+import com.example.linxlogger.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+
+/**
+ * Foreground service (type connectedDevice) that keeps the process — and with it
+ * [com.example.linxlogger.SensorController] — alive while the app is in the
+ * background or the screen is locked. Shows the latest reading in an ongoing,
+ * silent notification.
+ */
+class GlucoseService : Service() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var collecting = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannel(this)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!hasBluetoothPermission(this)) {
+            // A connectedDevice FGS without BLUETOOTH_CONNECT would throw on Android 14+.
+            Log.w(TAG, "Missing Bluetooth permission — not starting")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        val controller = (application as LinxApp).controller
+        val initial = NotificationContentBuilder.build(
+            controller.state.value, controller.readings.value, System.currentTimeMillis()
+        )
+        ServiceCompat.startForeground(
+            this, NOTIFICATION_ID, buildNotification(this, initial),
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
+        )
+
+        controller.ensureStarted()
+
+        if (!collecting) {
+            collecting = true
+            // A 30 s ticker refreshes "last reading N min ago" when no new data arrives.
+            val ticker = flow { while (true) { emit(Unit); delay(30_000) } }
+            scope.launch {
+                combine(controller.state, controller.readings, ticker) { st, rs, _ ->
+                    NotificationContentBuilder.build(st, rs, System.currentTimeMillis())
+                }
+                    // Android drops notification updates above ~5/s per app (a backfill
+                    // produces ~15/s), so the final one could be lost. Post at most one per
+                    // second, always the latest.
+                    .conflate()
+                    .collect { show(it); delay(NOTIFY_MIN_INTERVAL_MS) }
+            }
+        }
+        // If the system kills us, come back (onStartCommand runs again with a null intent).
+        return START_STICKY
+    }
+
+    private var lastShown: NotificationContent? = null
+
+    private fun show(content: NotificationContent) {
+        if (content == lastShown) return
+        val nm = NotificationManagerCompat.from(this)
+        // Not allowed yet: don't remember it as shown, so it posts once the user allows it.
+        if (!nm.areNotificationsEnabled()) return
+        try {
+            nm.notify(NOTIFICATION_ID, buildNotification(this, content))
+            lastShown = content
+        } catch (e: SecurityException) {
+            Log.w(TAG, "No notification permission", e)
+        }
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val TAG = "GlucoseService"
+        private const val CHANNEL_ID = "glucose"
+        private const val NOTIFICATION_ID = 1
+        private const val NOTIFY_MIN_INTERVAL_MS = 1_000L
+
+        fun start(context: Context) {
+            if (!hasBluetoothPermission(context)) return
+            ContextCompat.startForegroundService(context, Intent(context, GlucoseService::class.java))
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, GlucoseService::class.java))
+        }
+
+        fun hasBluetoothPermission(context: Context): Boolean {
+            val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+                Manifest.permission.BLUETOOTH_CONNECT else Manifest.permission.BLUETOOTH
+            return ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+        }
+
+        private fun createChannel(context: Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            val channel = NotificationChannel(CHANNEL_ID, "Glucose", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Latest glucose reading from the Linx sensor"
+                setShowBadge(false)
+            }
+            context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+
+        private fun buildNotification(context: Context, c: NotificationContent) =
+            NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_glucose)
+                .setContentTitle(c.title)
+                .setContentText(c.text.ifEmpty { null })
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC) // value visible on the lock screen
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+                .apply {
+                    if (c.whenMillis != null) setWhen(c.whenMillis).setShowWhen(true) else setShowWhen(false)
+                }
+                .setContentIntent(
+                    PendingIntent.getActivity(
+                        context, 0,
+                        Intent(context, MainActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                    )
+                )
+                .build()
+    }
+}

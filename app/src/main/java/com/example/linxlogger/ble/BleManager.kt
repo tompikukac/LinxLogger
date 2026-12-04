@@ -16,6 +16,7 @@ import android.content.IntentFilter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -148,9 +149,26 @@ class BleManager(private val context: Context) {
     private var racpReceived = 0
 
     private val pollRunnable = Runnable { poll() }
+    private var lastPollStartedAt = 0L
+
+    /**
+     * Held only while a poll round is in flight (≤ [WAKE_LOCK_MAX_MS]). With the screen
+     * off the CPU may sleep between a GATT write and its response; Handler timers
+     * don't advance in deep sleep either, so incoming BLE traffic (the F003 tick,
+     * RACP indications) is what wakes us — and this lock keeps us awake to finish.
+     */
+    private val pollWakeLock: PowerManager.WakeLock =
+        (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LinxLogger:poll")
+            .apply { setReferenceCounted(false) }
+
+    private fun releasePollWakeLock() {
+        if (pollWakeLock.isHeld) pollWakeLock.release()
+    }
     private val racpTimeout = Runnable {
         addLog("RACP: no response in ${RACP_TIMEOUT_MS / 1000}s, giving up on this round")
         racpBusy = false
+        releasePollWakeLock()
         scheduleNextPoll(gotNew = false)
     }
 
@@ -383,6 +401,23 @@ class BleManager(private val context: Context) {
         handler.removeCallbacks(pollRunnable)
         handler.removeCallbacks(racpTimeout)
         racpBusy = false
+        releasePollWakeLock()
+    }
+
+    /**
+     * The Linx app's F003 notification arrives every minute right after the sensor
+     * stores a record. It wakes the CPU even with the screen off, so use it to poll
+     * now instead of waiting for a Handler timer that may be frozen in deep sleep.
+     */
+    private fun onLinxTick() {
+        val skip = _state.value !is BleState.Ready || racpBusy ||
+            System.currentTimeMillis() - lastPollStartedAt < TICK_MIN_GAP_MS
+        if (skip) {
+            if (!racpBusy) releasePollWakeLock()  // a running poll owns the lock otherwise
+            return
+        }
+        Log.d(tag, "F003 tick → poll")
+        poll()
     }
 
     private fun poll() {
@@ -406,6 +441,8 @@ class BleManager(private val context: Context) {
 
         // Opcode 0x01 Report Stored Records, operator 0x03 ≥, filter 0x01 Time Offset, uint16 LE
         val cmd = byteArrayOf(0x01, 0x03, 0x01, (from and 0xFF).toByte(), (from shr 8).toByte())
+        pollWakeLock.acquire(WAKE_LOCK_MAX_MS)
+        lastPollStartedAt = System.currentTimeMillis()
         racpBusy = true
         racpRequestedFrom = from
         racpReceived = 0
@@ -420,6 +457,7 @@ class BleManager(private val context: Context) {
         if (v.size >= 4 && (v[0].toInt() and 0xFF) == 0x06) {
             handler.removeCallbacks(racpTimeout)
             racpBusy = false
+            releasePollWakeLock()
             if ((v[3].toInt() and 0xFF) == 0x01) addLog("RACP: received $racpReceived new record(s)")
             offlineSince?.let { since ->
                 val min = (System.currentTimeMillis() - since) / 60_000
@@ -544,6 +582,10 @@ class BleManager(private val context: Context) {
             char(BleConstants.CGM_SESSION_RUN_TIME)?.let { readCharacteristic(it) }
             char(BleConstants.CGM_STATUS)?.let { readCharacteristic(it) }
 
+            // Local-only registration for the Linx app's F003 tick (its CCCD is already
+            // enabled by the Linx app — we never write it).
+            char(BleConstants.LINX_TICK)?.let { gatt.setCharacteristicNotification(it, true) }
+
             // 2. Subscribe to measurements and the RACP response channel.
             char(BleConstants.CGM_MEASUREMENT)?.let { enableCccd(it) }
                 ?: return updateState(BleState.Error("CGM Measurement (0x2AA7) not found"))
@@ -568,6 +610,12 @@ class BleManager(private val context: Context) {
             when (characteristic.uuid) {
                 UUID.fromString(BleConstants.CGM_MEASUREMENT) -> handler.post { onMeasurement(v) }
                 UUID.fromString(BleConstants.RECORD_ACCESS_CP) -> handler.post { onRacpResponse(v) }
+                UUID.fromString(BleConstants.LINX_TICK) -> {
+                    // Grab the lock on the binder thread, before the hop to main, so the
+                    // CPU can't go back to sleep in between.
+                    pollWakeLock.acquire(WAKE_LOCK_MAX_MS)
+                    handler.post { onLinxTick() }
+                }
                 else -> Log.v(tag, "⇐ ${characteristic.uuid.short()}: ${v.toHex()}")
             }
         }
@@ -631,6 +679,7 @@ class BleManager(private val context: Context) {
                     handler.post {
                         handler.removeCallbacks(racpTimeout)
                         racpBusy = false
+                        releasePollWakeLock()
                         handler.removeCallbacks(pollRunnable)
                         handler.postDelayed(pollRunnable, RACP_RETRY_MS)
                     }
@@ -747,6 +796,10 @@ class BleManager(private val context: Context) {
         const val POLL_MIN_MS = 3_000L
         /** BluetoothGatt.GATT_ERROR — Android's catch-all; the pending connection is dead. */
         const val GATT_ERROR_133 = 133
+        /** Safety cap on the per-poll wake lock. */
+        const val WAKE_LOCK_MAX_MS = 15_000L
+        /** Ignore an F003 tick if we polled less than this long ago. */
+        const val TICK_MIN_GAP_MS = 20_000L
         /** Re-check for session end this long after the scheduled end. */
         const val SESSION_END_GRACE_MS = 90_000L
         const val RACP_RETRY_MS = 5_000L

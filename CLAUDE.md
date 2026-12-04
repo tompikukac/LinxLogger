@@ -126,8 +126,10 @@ LinxLogger/
 │       ├── main/
 │       │   ├── AndroidManifest.xml    # BLE permissions
 │       │   └── java/com/example/linxlogger/
-│       │       ├── MainActivity.kt    # permission handling, setContent
-│       │       ├── MainViewModel.kt   # exposes BleManager flows, device selection/auto-connect
+│       │       ├── LinxApp.kt         # Application; holds SensorController
+│       │       ├── SensorController.kt # process-wide owner: BLE, device selection, sensor-change watch
+│       │       ├── MainActivity.kt    # permissions (BT + notifications), setContent
+│       │       ├── MainViewModel.kt   # thin UI layer over SensorController
 │       │       ├── ble/
 │       │       │   ├── BleConstants.kt    # all UUIDs as constants
 │       │       │   ├── BleManager.kt      # GATT op queue, adaptive RACP polling, record store, state flows
@@ -138,13 +140,18 @@ LinxLogger/
 │       │       │   ├── DeviceScanner.kt   # bonded + connected + scan → candidates
 │       │       │   ├── DeviceSelection.kt # pure auto-selection logic (unit-tested)
 │       │       │   └── DeviceStore.kt     # DataStore persistence of the chosen sensor
+│       │       ├── service/
+│       │       │   ├── GlucoseService.kt      # foreground service + ongoing notification
+│       │       │   ├── NotificationContent.kt # pure notification text builder
+│       │       │   └── BootReceiver.kt        # restart after boot / app update
 │       │       └── ui/
 │       │           ├── DevicePicker.kt  # sensor picker screen
 │       │           └── MainScreen.kt  # Compose UI: status + sensor day, glucose card (mmol/L, trend, warnings), history with gaps, event log
 │       └── test/java/com/example/linxlogger/
 │           ├── CgmParserTest.kt       # parser + trend tests with real captured bytes
 │           ├── DeviceSelectionTest.kt # auto-selection rules
-│           └── ReliabilityTest.kt     # backoff + loss classification
+│           ├── ReliabilityTest.kt     # backoff + loss classification
+│           └── NotificationContentTest.kt # notification text
 ```
 
 ## Milestones
@@ -187,9 +194,16 @@ Pure logic in `ble/Reliability.kt` (unit-tested in `ReliabilityTest.kt`); wiring
 
 Remaining (needs the phone): link loss by distance (≥15 m for a few minutes), Bluetooth off/on (briefly disconnects the Linx app too — only with the user's OK), app restart after session end, sensor change (current sensor ends 2026-12-10 18:07).
 
-### M6 — Background Foreground Service
-Persistent notification showing latest reading + trend.
-Survive backgrounding, screen lock. Boot restart.
+### M6 — Background Foreground Service (implemented, verified on device)
+**Architecture:** `LinxApp` (Application) holds a process-wide `SensorController`, which owns `BleManager`, `DeviceStore`, `DeviceScanner`, sensor selection and the sensor-change watcher (moved out of the ViewModel). `MainViewModel` is a thin UI layer (only picker visibility). `GlucoseService` keeps the process alive.
+- `GlucoseService` — foreground service, type `connectedDevice` (needs `FOREGROUND_SERVICE_CONNECTED_DEVICE` + granted `BLUETOOTH_CONNECT`, otherwise it stops itself). `START_STICKY`. Ongoing, silent notification on channel `glucose` (IMPORTANCE_LOW), **visible on the lock screen** (`VISIBILITY_PUBLIC`); tap opens the app.
+- Notification text is built by the pure `NotificationContentBuilder` (unit-tested): title `5.6 mmol/L →`; when the reading is > 5 min old the arrow is dropped and the text says "last reading N min ago"; otherwise status text ("Sensor out of reach — reconnecting", "Bluetooth is off", "Sensor session ended — insert a new sensor"). A 30 s ticker refreshes the age.
+- **Android drops notification updates above ~5/s per app** — a backfill produced ~18/s and the final state was lost (notification stuck on a 101-min-old value). Updates are now conflated and posted at most once per second.
+- Only mark a notification as shown after a successful `notify()` (otherwise content computed while notifications were blocked is never posted).
+- **Monitoring flag** (`DeviceStore.monitoringEnabled`, tri-state): null = first run, true = Connect, false = user pressed Disconnect. Launch auto-connects unless false. Disconnect stops the service. Opening the app while the service runs only attaches (no reconnect).
+- `BootReceiver` (`BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, non-exported) starts the service only if monitoring is true. Verified: service restarts by itself after `installDebug`.
+- Permissions requested on launch: Bluetooth (required) + `POST_NOTIFICATIONS` (Android 13+, optional — the service runs without it, just no visible notification).
+- **Screen-off polling (M7 groundwork):** `Handler` timers freeze in deep sleep. (1) We register locally (no CCCD write) for the Linx app's proprietary **`F003`** notification, which the sensor sends every minute right after storing a record — its arrival wakes the CPU and triggers our RACP poll (skipped if polled < 20 s ago). (2) A partial wake lock (`LinxLogger:poll`, ≤ 15 s, acquired already on the binder thread) covers each poll round. The timer stays as fallback.
 
 ### M7 — Power Optimization
 Doze mode, manufacturer battery whitelist prompts (Xiaomi, Samsung, Huawei).
@@ -278,4 +292,4 @@ Sequence numbers, server-side deduplication, sync status UI. Time offset per ses
 Alert thresholds (mmol/L), debug screen, CSV export. Optional mg/dL toggle (default stays mmol/L).
 
 ## Current Status
-M1–M3 done. M4 verified on device except reconnect/sensor change. M5 implemented, builds, 32 unit tests pass; **not yet installed/verified on device**. App works in the foreground only; readings are in memory only.
+M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. 37 unit tests pass. Readings are still in memory only (lost when the process dies) — M8.

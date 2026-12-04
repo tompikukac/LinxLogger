@@ -15,11 +15,19 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
 
+    /** Set when the request came from the Connect button (vs. the automatic one on launch). */
+    private var connectAfterPermissions = false
+
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { permissions ->
-        val allGranted = permissions.values.all { it }
-        if (allGranted) viewModel.connect() else viewModel.onPermissionsDenied()
+    ) { _ ->
+        // Only Bluetooth is required; notifications are optional (no ongoing notification without them).
+        if (hasBluetoothPermissions()) {
+            if (connectAfterPermissions) viewModel.connect() else viewModel.autoStartOnce()
+        } else {
+            viewModel.onPermissionsDenied()
+        }
+        connectAfterPermissions = false
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -27,8 +35,9 @@ class MainActivity : ComponentActivity() {
 
         // Connect automatically on launch if we already have permission;
         // otherwise ask once (the result callback connects).
-        if (hasPermissions()) viewModel.autoStartOnce()
-        else if (savedInstanceState == null) permissionLauncher.launch(requiredPermissions())
+        if (hasBluetoothPermissions()) viewModel.autoStartOnce()
+        val missing = missingPermissions()
+        if (missing.isNotEmpty() && savedInstanceState == null) permissionLauncher.launch(missing)
 
         setContent {
             LinxLoggerTheme {
@@ -41,13 +50,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun hasPermissions() = requiredPermissions().all {
-        checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+    private fun granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+
+    private fun hasBluetoothPermissions() = bluetoothPermissions().all(::granted)
+
+    /** Bluetooth (required) + notifications (optional, Android 13+) not granted yet. */
+    private fun missingPermissions(): Array<String> {
+        val wanted = bluetoothPermissions().toMutableList()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) wanted += Manifest.permission.POST_NOTIFICATIONS
+        return wanted.filterNot(::granted).toTypedArray()
     }
 
-    private fun requestPermissionsAndConnect() = permissionLauncher.launch(requiredPermissions())
+    private fun requestPermissionsAndConnect() {
+        if (hasBluetoothPermissions()) return viewModel.connect()
+        connectAfterPermissions = true
+        permissionLauncher.launch(missingPermissions())
+    }
 
-    private fun requiredPermissions(): Array<String> {
+    private fun bluetoothPermissions(): Array<String> {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             arrayOf(
                 Manifest.permission.BLUETOOTH_SCAN,

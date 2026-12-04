@@ -1,6 +1,7 @@
 package com.example.linxlogger.device
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -18,6 +19,8 @@ class DeviceStore(private val context: Context) {
     private val keyName = stringPreferencesKey("name")
     /** Session end of the saved sensor, so we know it's finished even after an app restart. */
     private val keySessionEnd = longPreferencesKey("session_end")
+    /** User wants monitoring on (Connect) vs off (Disconnect). Boot restart only if on. */
+    private val keyMonitoring = booleanPreferencesKey("monitoring")
 
     val saved: Flow<CgmDevice?> = context.deviceDataStore.data.map { prefs ->
         prefs[keyMac]?.let { CgmDevice(it, prefs[keyName]) }
@@ -42,6 +45,13 @@ class DeviceStore(private val context: Context) {
         context.deviceDataStore.edit { prefs ->
             if (mac.equals(prefs[keyMac], ignoreCase = true)) prefs[keySessionEnd] = endMillis
         }
+    }
+
+    /** null = never decided (first run), true = Connect, false = user pressed Disconnect. */
+    suspend fun monitoringEnabled(): Boolean? = context.deviceDataStore.data.first()[keyMonitoring]
+
+    suspend fun setMonitoringEnabled(enabled: Boolean) {
+        context.deviceDataStore.edit { it[keyMonitoring] = enabled }
     }
 
     suspend fun clear() {

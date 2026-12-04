@@ -15,6 +15,11 @@ object BleConstants {
     const val CGM_SPECIFIC_OPS_CP  = "00002aac-0000-1000-8000-00805f9b34fb" // WRITE/INDICATE — never write (would disturb the Linx app's session)
     const val RECORD_ACCESS_CP     = "00002a52-0000-1000-8000-00805f9b34fb" // WRITE/INDICATE
 
+    // Proprietary Linx characteristic in the CGM service. The Linx app has notifications on it
+    // and the sensor sends one every minute right after storing a new record. We only register
+    // locally (no CCCD write) and use its arrival as a wake-up "tick" to poll RACP.
+    const val LINX_TICK            = "0000f003-0000-1000-8000-00805f9b34fb"
+
     // Descriptor
     const val CCCD_UUID = "00002902-0000-1000-8000-00805f9b34fb"
 
