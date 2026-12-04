@@ -50,10 +50,12 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - ✅ **Battery friendly** — no permanent wake locks; the phone is woken only briefly once a minute.
 
 ### Planned
-- 🔜 **Upload to Nightscout** (self-hosted) — every reading, with trend, queued while offline and retried automatically; settings screen with "Test connection" and sync status.
-- 🔜 **Alert thresholds** in mmol/L.
-- 🔜 **CSV export** and a debug screen.
-- 🔜 Optional **mg/dL** display.
+- 🔜 **Bounded storage** — every minute kept for 2 weeks, hourly averages (with min/max) for 2 months, daily averages after that.
+- 🔜 **Upload to your own server** (self-hosted Nightscout) — on the home Wi-Fi first; uploads everything new since the last upload, even after weeks away; status shows what is waiting.
+- 🔜 **Multiple users** — set a user name in the app; each user's data is shown separately on the server.
+- 🔜 **Upload from anywhere** via Tailscale (private network, HTTPS).
+- 🔜 **Redesigned screens** — chart, long-range history, settings, debug screen.
+- 🔜 **Extras** — alert thresholds in mmol/L, CSV export, optional mg/dL display.
 
 ---
 

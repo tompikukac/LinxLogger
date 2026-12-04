@@ -241,13 +241,58 @@ Done 2026-12-04, verified on device (Samsung, One UI 7, Android 15).
 - Verified: force-stop + restart ⇒ "Resuming after stored offset 12556", RACP `≥ 12557`, no re-download; DAO tests pass on device (`ReadingDaoTest`, in-memory DB: `am instrument -w -e class com.example.linxlogger.ReadingDaoTest com.example.linxlogger.test/androidx.test.runner.AndroidJUnitRunner` after installing the androidTest APK). **Running instrumented tests force-stops the app** ("finished inst") — reopen it afterwards (or the watchdog brings it back within ~5–9 min).
 - Not verified: actual phone reboot. No retention/pruning yet (~1 440 rows/day ≈ 0.2 MB/day — negligible).
 
-### M9 — Data Sending Layer (Nightscout)
-Upload every reading to a **self-hosted Nightscout** instance (running in Docker). Depends on **M8** (Room is needed for the retry queue).
+### Roadmap (restructured 2026-12-04)
+Order and dependencies. **Start a milestone only when the user explicitly asks for it.** The test track **T** is independent and runs alongside any milestone.
+
+| # | Milestone | Depends on | Why this order |
+|---|---|---|---|
+| M9 | Data retention & downsampling | M8 | Keeps the DB small; the 14-day raw window is the buffer for infrequent uploads (M10) |
+| M10 | Server upload v1 — local Wi-Fi, multi-user, incremental | M8, M9 | First server integration; upload happens when the phone is home |
+| M11 | Remote server access via Tailscale | M10 | Same upload, reachable from anywhere |
+| M12 | Code refactor | M10 | Refactor once the upload code exists, so it is covered too; makes T4 possible |
+| M13 | UI review & refactor | M9, M12 | Long-range history needs M9 aggregates; built on the cleaned-up state APIs |
+| M14 | Extras: alerts, CSV export, mg/dL toggle | M13 | Lowest priority |
+| T | Testing track (independent) | — | Run any time; items unlock as milestones land |
+
+### M9 — Data Retention & Downsampling
+Keep the database bounded while keeping full detail where it matters.
+
+| Age of reading | Stored as | Rows (approx.) |
+|---|---|---|
+| 0 – 14 days | **raw, 1 per minute** (`readings`, unchanged) | ≤ 20 160 |
+| 14 – 60 days | **hourly** aggregate (`readings_hourly`) | ≤ 1 104 |
+| > 60 days | **daily** aggregate (`readings_daily`), kept forever | 365 / year |
+
+Steady state ≈ 2–3 MB instead of ~0.2 MB/day growing forever.
+- **Aggregate columns:** bucket start, `avgMgdl`, `minMgdl`, `maxMgdl`, `count` (coverage — 60 = full hour), `sensorMac`. Min/max keep highs and lows visible after averaging.
+- **Buckets:** hourly = UTC epoch hour (DST-proof). Daily = **local calendar day** (store the local date, e.g. `2026-12-04`, plus its start millis; DST days have 23/25 h). Daily is built from hourly rows, weighted by `count`.
+- **Excluded from averages:** CRC failures (never stored) and readings flagged **severe** (`SensorStatus.isSevere`).
+- **Job:** WorkManager periodic (daily) + once on app start; idempotent. In one transaction per bucket: write the aggregate, then delete its source rows. Only complete buckets older than the boundary are processed.
+- **Upload guard (added in M10):** raw readings that are **not yet uploaded** are not downsampled at 14 days; they're kept raw until uploaded, hard cap 60 days. ⚠ Open decision: confirm with the user (alternative: strict 14-day rule, older un-uploaded data is then only available as hourly averages, which are not uploaded).
+- **Room migration v1 → v2** (adds the two tables) with a `MigrationTestHelper` test. Never destructive.
+- UI: the 24 h history keeps reading raw rows. Longer ranges come in M13.
+- **Done when:** unit tests cover bucket boundaries, DST days, weighting and severe exclusion; migration test passes on the device; a DB seeded with 90 days of synthetic data ends up with the expected row counts and no raw row older than 14 days.
+
+### M10 — Server Upload v1: Local Wi-Fi, Multi-User, Incremental
+First server integration. The server (**self-hosted Nightscout in Docker**) is on the **local network**, reached by an IP address (e.g. `http://192.168.1.20:1337`). The phone uploads **whatever is new since the last successful upload** whenever it can reach the server — that may be every minute at home, or after weeks away. Replaces the earlier "M10 — Data Integrity & Sync": the time offset is already the sequence number, Room's primary key and Nightscout's `date`+`type` de-duplicate, sync status is part of this milestone.
+
+#### Users
+- **User name** set in Settings (required before uploading; 1–32 chars, letters/digits/space/`_`/`-`). Stored in DataStore, shown in the app (status card) so it's clear whose phone this is.
+- Sent with every entry: `"device": "LinxLogger · <user name>"`.
+- **Server side, users must be displayed separately.** ⚠ Open decision — default plan: **one Nightscout instance (Docker container) per user**, each with its own URL, API secret and site title = user name; the app just points at that user's URL. Alternative: one shared custom server with per-user data (more work, Nightscout UI not usable). Decide before starting M10.
+
+#### Incremental upload ("diff since last upload")
+- **Upload state per reading:** new column `uploadedAt` (nullable) on `readings` (Room migration v2 → v3). Not-uploaded = `uploadedAt IS NULL`. Replaces the earlier `pending_upload` copy table — one source of truth, and a full re-sync is just "set all to NULL".
+- **Batches:** oldest first, 500 per POST (2 weeks ≈ 20 000 readings ≈ 40 requests). Rows are marked uploaded only after a 2xx.
+- **Trend direction per reading** computed at upload time from the stored 15 min *before* that reading (backfilled readings get their own historical trend).
+- **When:** WorkManager unique work, constraint network CONNECTED, triggered (a) when new readings are stored, (b) periodically every 15 min, (c) by an **"Upload now"** button. Server unreachable (away from home) is **not an error**: status shows "Server not reachable · 1 234 waiting since 3 Dec", retry with backoff (WorkManager exponential, start 30 s, max 5 h, plus the 15-min periodic check).
+- **Retention guard:** see M9 — un-uploaded raw readings aren't downsampled (cap 60 days).
+- Readings flagged **severe** are not uploaded (marked as skipped).
 
 #### Nightscout API
 - **Endpoint:** `POST {serverUrl}/api/v1/entries` — body is a JSON **array** of entries (batch upload).
 - **Auth header:** `API-SECRET: <sha1 hex of the plaintext secret>` (lowercase 40-char hex). The plaintext is what the user types in Settings; only the hash goes on the wire.
-- **Units:** `sgv` is **always mg/dL**, integer. Readings are already stored as raw mg/dL (`CgmRecord.mgdl`) — send `round(mgdl)` directly. If only a mmol/L value is at hand: `sgv = round(mmol × 18.0182)`. Never send mmol/L.
+- **Units:** `sgv` is **always mg/dL**, integer. Readings are already stored as raw mg/dL — send `round(mgdl)` directly. If only a mmol/L value is at hand: `sgv = round(mmol × 18.0182)`. Never send mmol/L.
 - **Entry shape:**
   ```json
   {
@@ -256,12 +301,11 @@ Upload every reading to a **self-hosted Nightscout** instance (running in Docker
     "date": 1764799358000,
     "dateString": "2026-12-03T23:42:38.000+01:00",
     "direction": "Flat",
-    "device": "LinxLogger"
+    "device": "LinxLogger · Alice"
   }
   ```
   `date` = reading epoch millis (session start + time offset), `dateString` = same instant in ISO-8601.
-- **Direction values** (exact strings): `None`, `DoubleUp`, `SingleUp`, `FortyFiveUp`, `Flat`, `FortyFiveDown`, `SingleDown`, `DoubleDown`.
-  Mapping from `Trend` (`Trend.kt`):
+- **Direction values** (exact strings) mapped from `Trend` (`Trend.kt`):
 
   | Trend | Nightscout `direction` |
   |---|---|
@@ -273,52 +317,93 @@ Upload every reading to a **self-hosted Nightscout** instance (running in Docker
   | `FALLING` ↓ | `SingleDown` |
   | `FALLING_FAST` ⇊ | `DoubleDown` |
   | `UNKNOWN` ? | `None` |
-
-  Trend is computed per reading from the 15 min of readings *up to that reading* (so backfilled readings get their own historical trend, not the current one).
-- **Duplicates:** Nightscout de-duplicates entries on `date` + `type`, so re-sending a reading (retry, backfill after reconnect) is safe. The natural key on our side is (session start, time offset).
-- Readings flagged **severe** by `SensorStatus` (sensor malfunction, session stopped, …) are **not uploaded**.
+- **Duplicates:** Nightscout de-duplicates on `date` + `type`, so re-sending is safe.
 
 #### Components
 | Component | Responsibility |
 |---|---|
-| `NightscoutConfig` | `serverUrl` + `apiSecret` (plaintext), persisted in **DataStore**. Exposes a `Flow<NightscoutConfig?>`; `null`/blank ⇒ upload disabled. Normalises the URL (trailing slash, `https://` default). |
-| `NightscoutApi` | **Retrofit** interface: `@POST("api/v1/entries") suspend fun postEntries(@Header("API-SECRET") secretSha1: String, @Body entries: List<NightscoutEntry>): Response<Unit>`. Plus `NightscoutEntry` DTO (kotlinx.serialization or Moshi). |
-| `NightscoutRepository` | Converts `GlucoseReading` → `NightscoutEntry` (mg/dL, `Trend` → direction, ISO date), SHA-1 hashes the secret (`MessageDigest.getInstance("SHA-1")`, lowercase hex, cached per secret), performs the POST. Implements `GlucoseUploader`. |
-| `RetryQueue` | **Room** table `pending_upload` (`sessionStartMillis`, `timeOffsetMin` as composite PK, `mgdl`, `epochMillis`, `direction`, `attempts`, `lastError`, `createdAt`). Every new reading is inserted here first; rows are deleted only after a 2xx response. Survives crash/reboot. |
-| `SyncWorker` | **WorkManager** `CoroutineWorker`. Drains `RetryQueue` in batches (oldest first, e.g. 100 per POST). Constraint: `NetworkType.CONNECTED`. On failure returns `Result.retry()` with **exponential backoff** (`BackoffPolicy.EXPONENTIAL`, start 30 s, WorkManager caps at 5 h). Enqueued as unique work (`ExistingWorkPolicy.KEEP`/`APPEND_OR_REPLACE`) whenever new readings are queued. |
-| Settings screen | Compose UI: server URL field, API secret field (password-masked), **"Test connection"** button (e.g. `GET /api/v1/status.json` with the same header → shows ✓ / error), Save. Reached from the main screen top bar. |
-| `SyncStatusFlow` | `StateFlow<SyncStatus>` with `lastSyncedAt: Long?`, `pendingCount: Int` (Room `Flow<Int>` count of `pending_upload`), `lastError: String?`. Main screen shows e.g. "Nightscout: synced 23:42 · 0 pending" or "3 pending · HTTP 401". |
+| `UploadConfig` | `serverUrl`, `apiSecret` (plaintext), `userName` in DataStore; `Flow<UploadConfig?>` (`null`/incomplete ⇒ upload disabled). Normalises the URL (trailing slash). |
+| `NightscoutApi` | Retrofit: `@POST("api/v1/entries") suspend fun postEntries(@Header("API-SECRET") secretSha1: String, @Body entries: List<NightscoutEntry>): Response<Unit>`; `@GET("api/v1/status.json")` for "Test connection". DTO via kotlinx.serialization. |
+| `NightscoutUploader` | Implements `GlucoseUploader`: reading → entry (mg/dL, direction, ISO date, device with user name), SHA-1 of the secret (cached per secret), POST, maps HTTP status to `UploadResult`. |
+| `SyncWorker` | WorkManager `CoroutineWorker`: loops over un-uploaded batches until empty or error; marks rows uploaded. Depends only on `GlucoseUploader`. |
+| Settings screen | Server URL, API secret (masked), user name, **Test connection** (✓ / error text), Save. From the main screen top bar. |
+| `SyncStatus` | `StateFlow`: `lastSyncedAt`, `waitingCount` (Room `Flow<Int>` of `uploadedAt IS NULL`), `oldestWaitingAt`, `lastError`. Main screen: "Server: synced 23:42 · 0 waiting" / "Server not reachable · 1 234 waiting since 3 Dec" / "HTTP 401 — check API secret". |
 
-#### Transport abstraction (backend must be swappable)
-Everything above the transport talks only to an interface; Nightscout is one implementation:
+#### Transport abstraction (backend must stay swappable)
 ```kotlin
 interface GlucoseUploader {
     /** Upload a batch. Must be idempotent: re-sending the same reading is allowed. */
-    suspend fun upload(readings: List<PendingUpload>): UploadResult
+    suspend fun upload(readings: List<UploadItem>): UploadResult
 }
-
 sealed interface UploadResult {
     object Success : UploadResult
-    data class RetryableError(val message: String) : UploadResult   // network, 5xx, timeout → keep in queue, backoff
-    data class PermanentError(val message: String) : UploadResult   // 401/403 bad secret, 400 bad payload → keep in queue, surface in UI, don't hammer
+    data class Unreachable(val message: String) : UploadResult      // no route / timeout / DNS — normal when away from home
+    data class RetryableError(val message: String) : UploadResult   // 5xx → backoff
+    data class PermanentError(val message: String) : UploadResult   // 401/403 bad secret, 400 bad payload → stop until config changes
 }
 ```
-`SyncWorker` and `RetryQueue` depend only on `GlucoseUploader` (provided via a small factory/DI). Future backends (custom HTTP, MQTT, WebSocket) implement the same interface; no changes to queueing, worker or UI.
 
 #### Rules & gotchas
-- **Never log the API secret or its hash.** Log only the HTTP status/error text.
-- HTTP status handling: 2xx ⇒ delete rows; 401/403 ⇒ `PermanentError` ("check API secret"), stop retrying until config changes; 4xx other ⇒ `PermanentError`; 5xx / IOException ⇒ `RetryableError`.
-- Self-hosted on a LAN over plain `http://` needs a `network_security_config.xml` allowing cleartext for that host only — prefer HTTPS (reverse proxy) and don't enable global cleartext.
-- Upload is decoupled from BLE: `BleManager` only inserts into `RetryQueue` and enqueues `SyncWorker`; it never waits for the network.
-- New dependencies: Retrofit + OkHttp (+ logging interceptor in debug, with the `API-SECRET` header redacted), kotlinx.serialization or Moshi converter, Room, WorkManager, DataStore.
+- **Never log the API secret or its hash.** Log only HTTP status / error text. OkHttp logging (debug only) must redact `API-SECRET`.
+- HTTP: 2xx ⇒ mark uploaded; 401/403 ⇒ `PermanentError` ("check API secret"); other 4xx ⇒ `PermanentError`; 5xx ⇒ `RetryableError`; connect failure/timeout ⇒ `Unreachable`.
+- **Plain `http://` on the LAN:** the server IP is entered at runtime, so `network_security_config.xml` can't list it — cleartext must be permitted by the config, and the **app itself only accepts `http://` for private addresses** (10.x, 172.16–31.x, 192.168.x, `*.local`, `*.lan`); anything else must be `https://`. M11 moves to HTTPS.
+- Upload is decoupled from BLE: the BLE side only stores readings and nudges the worker.
+- New dependencies: Retrofit + OkHttp, kotlinx.serialization, WorkManager.
 
-**Done when:** readings appear in Nightscout within ~1 min of the CGM storing them; turning Wi-Fi/mobile data off queues readings (pending count grows) and they all arrive, without duplicates, once the network is back; a wrong API secret shows a clear error in the UI.
+**Done when:** at home, readings appear in Nightscout within ~1 min; with the phone away from the server (or Wi-Fi off) the waiting count grows, and once back all readings arrive without duplicates, in batches; two users (two phones or two user names) show up separately on the server; a wrong API secret shows a clear error.
 
-### M10 — Data Integrity & Sync
-Sequence numbers, server-side deduplication, sync status UI. Time offset per session is already a monotonic sequence number.
+### M11 — Remote Server Access via Tailscale
+Upload from anywhere, not only at home: the server joins a **Tailscale** tailnet, the phone runs the **Tailscale Android app** (VPN).
+- Server: Tailscale on the Docker host; **`tailscale serve`** exposes Nightscout as `https://<machine>.<tailnet>.ts.net` with a real certificate (no self-signed certs, no open ports).
+- App: no Tailscale code — the user just enters the `ts.net` URL. With HTTPS, the cleartext exception from M10 is only needed for LAN fallback.
+- Optional: a second "LAN URL" fallback (try Tailscale, then LAN), and a "Wi-Fi only" switch to save mobile data.
+- Notes: Android allows **one VPN at a time** (conflicts with other VPN apps); Tailscale must stay allowed in the background; MagicDNS must be on for `ts.net` names.
+- **Done when:** away from home on mobile data, readings arrive within ~1 min; with Tailscale off, readings wait and arrive after it's turned on again.
 
-### Mβ — Settings & Observability
-Alert thresholds (mmol/L), debug screen, CSV export. Optional mg/dL toggle (default stays mmol/L).
+### M12 — Code Refactor
+No behaviour change; verified by unit tests + a device run before/after.
+- **Split `BleManager`** (≈ 900 lines): GATT operation queue · connection/reconnect (backoff, Bluetooth receiver, watchdog entry) · CGM session + RACP polling · record hand-off.
+- **Abstract the GATT layer** behind an interface so connection logic can be unit-tested with a fake (enables T4).
+- Small manual DI container (`AppContainer` in `LinxApp`) instead of construction scattered across classes.
+- Consistent threading model (main-thread `Handler` vs coroutines).
+- Package structure review, naming, dead code, lint warnings.
+- Keep pure logic pure (`CgmParser`, `Trend`, `Reliability`, `Backfill`, retention) and tested.
+
+### M13 — UI Review & Refactor
+- **Review first:** screenshots of every screen and state (connected, waiting, Bluetooth off, session ended, picker, battery card, settings, sync status); list problems; agree the changes with the user before implementing.
+- Likely topics: navigation (e.g. Now · History · Settings), a clearer main screen, **glucose chart**, **long-range history** (14 days raw, 60 days hourly, daily beyond — from M9), event log moved to a **debug screen**, user name visible, empty/error states, dark mode, large-font/accessibility, Compose previews.
+- Split `MainScreen.kt` into per-screen files with a view-state per screen.
+
+### M14 — Extras
+Alert thresholds (mmol/L) — strictly secondary to the Linx app's alarms; CSV export (raw + aggregates); optional mg/dL display (default stays mmol/L).
+
+### T — Testing Track (independent, run any time)
+Goal: prove the app copes with failures. Record every run in the **test log** below (date, result, notes). Tests that disturb the Linx app (Bluetooth toggle, forced Doze) need the user's OK first.
+
+**T1 — Device reliability (manual, available now)**
+| Test | How |
+|---|---|
+| Sensor out of range | walk ≥ 15 m away for a few minutes (phone can stay on USB); expect reconnect + backfill |
+| Bluetooth off/on | ⚠ ask first — also disconnects the Linx app briefly |
+| Phone reboot | reboot; expect service restart, history visible, backfill |
+| Real overnight Doze | unplugged, stationary night; check the log for gaps next morning |
+| Linx app force-stopped | no F003 ticks; expect timer/watchdog-driven polling |
+| App killed | `run-as … kill`; expect sticky restart or watchdog restart |
+| Session end / sensor change | at the end of a sensor session; expect "session ended", then auto-switch |
+| Permissions revoked | Bluetooth / notifications revoked while running |
+
+**T2 — Upload & server (after M10/M11)**: server down, Wi-Fi off, wrong URL, wrong secret, weeks-long backlog (synthetic data), duplicates after re-sync, two users, DST/timezone change, Tailscale off.
+
+**T3 — Data (after M9)**: retention boundaries, DST days, Room migrations (`MigrationTestHelper`), large DB performance.
+
+**T4 — Automated BLE failure tests (after M12)**: with a fake GATT layer — GATT 133, disconnect mid-poll, RACP busy (`0xFE`), RACP timeout, CRC failures, session change, Bluetooth off during setup.
+
+#### Test log
+| Date | Test | Result |
+|---|---|---|
+| 2026-12-04 | Forced deep Doze, 6 min | ✅ 6/6 readings |
+| 2026-12-04 | App killed (repeatedly) | ✅ watchdog restarted in 0.3 s |
+| 2026-12-04 | Force-stop (instrumented test run) | ✅ watchdog restart after 7½ min, 8 readings backfilled |
 
 ## Current Status
-M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. 48 unit tests + 4 on-device DAO tests pass. Next: M9 (Nightscout).
+M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. 47 unit tests + 4 on-device DAO tests pass. Next milestone: M9 (data retention) — **only when the user asks**. Open decisions before M9/M10: retention of un-uploaded readings, server-side multi-user setup.
