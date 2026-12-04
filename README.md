@@ -1,0 +1,73 @@
+# LinxLogger
+
+An Android app that reads glucose data from a **Linx CGM** sensor **in parallel with the official Linx app**, stores it on the phone and (planned) uploads it to your own Nightscout server.
+
+The official Linx app keeps working exactly as before: LinxLogger only reads, never starts or stops a sensor session, and relies on the pairing the Linx app already made.
+
+> ⚠️ **Not a medical device.** LinxLogger is a personal hobby project. Do not use it for treatment decisions — the official Linx app remains the primary source for readings and alarms.
+
+---
+
+## Features
+
+✅ = working, verified on a phone · 🧪 = implemented, not yet verified on a phone · 🔜 = planned
+
+### Sensor connection
+- ✅ **Runs alongside the Linx app** — both apps are connected to the sensor at the same time; the Linx app is not disturbed.
+- ✅ **No pairing of its own** — uses the bond the Linx app created (the sensor accepts only paired phones).
+- ✅ **Finds the sensor automatically** — picks the Linx sensor the Linx app is connected to, or the saved one; asks only if it can't decide.
+- ✅ **Sensor picker** — choose a sensor manually from paired and nearby devices.
+- ✅ **Remembers the sensor** and connects on app start.
+- 🧪 **Switches to a new sensor automatically** when the Linx app starts using a different one.
+
+### Glucose readings
+- ✅ **One reading per minute**, about 5 seconds after the sensor stores it.
+- ✅ **Same values as the Linx app** — decoded from the standard Bluetooth CGM profile, every record checksum-verified.
+- ✅ **Displayed in mmol/L** (one decimal); raw mg/dL kept internally.
+- ✅ **Trend arrow** (⇈ ↑ ↗ → ↘ ↓ ⇊) computed from the last 15 minutes.
+- ✅ **Sensor warnings** — low/high, rapid change, out of range, battery low, sensor malfunction; values from a faulty sensor are greyed out.
+- ✅ **Sensor day** — "Sensor day X of 15 · ends …".
+
+### History & storage
+- ✅ **Readings saved on the phone** (local database) — survive app restarts and crashes.
+- ✅ **Gaps are filled automatically** — after an outage the missed readings (up to 24 h) are fetched from the sensor's own memory.
+- ✅ **History list** — last 24 hours, newest first, with "N min missing" rows for gaps and ⚠ on flagged readings.
+- ✅ **Private** — readings and settings are excluded from Google backup and phone-to-phone transfer.
+
+### Reliability
+- ✅ **Runs in the background** — foreground service with a silent, ongoing notification.
+- ✅ **Lock-screen notification** — e.g. `5.6 mmol/L →`, or "last reading 12 min ago" when data is stale.
+- ✅ **Works with the screen off and in Doze** (deep sleep) — verified with forced Doze: no missed readings.
+- ✅ **Watchdog** — wakes the app every ~5 minutes; restarts monitoring if Android killed the app.
+- ✅ **Starts after an app update**; 🧪 after a phone reboot.
+- 🧪 **Reconnects automatically** after the sensor was out of range (retries with increasing delays, up to every 5 minutes).
+- 🧪 **Bluetooth off/on** — waits and reconnects when Bluetooth comes back.
+- 🧪 **Sensor end detection** — recognises an expired or stopped session and asks for a new sensor instead of retrying forever.
+
+### Battery
+- ✅ **Battery check card** — warns if Android may stop the app in the background, with one-tap fixes.
+- ✅ **Phone-specific tips** for Samsung, Xiaomi and Huawei.
+- ✅ **Battery friendly** — no permanent wake locks; the phone is woken only briefly once a minute.
+
+### Planned
+- 🔜 **Upload to Nightscout** (self-hosted) — every reading, with trend, queued while offline and retried automatically; settings screen with "Test connection" and sync status.
+- 🔜 **Alert thresholds** in mmol/L.
+- 🔜 **CSV export** and a debug screen.
+- 🔜 Optional **mg/dL** display.
+
+---
+
+## Requirements
+- Android 8.0 (API 26) or newer.
+- The official **Linx app installed and paired** with the sensor.
+- Permissions: Nearby devices (Bluetooth) — required; Notifications — recommended.
+- Recommended: allow the app to run in the background without battery restrictions (the app shows how).
+
+## Building
+1. Copy `local.properties.example` to `local.properties` and set `sdk.dir`. `LINX_DEVICE_MAC` is optional (only a last-resort fallback — the app finds the sensor itself). `local.properties` is git-ignored; never commit it.
+2. Build and install: `./gradlew :app:installDebug`
+3. Unit tests: `./gradlew :app:testDebugUnitTest`
+
+## Tech
+Kotlin · Jetpack Compose · Android BLE (GATT) · Room · DataStore · foreground service · AlarmManager watchdog.
+Protocol details and design notes are in [`CLAUDE.md`](CLAUDE.md).

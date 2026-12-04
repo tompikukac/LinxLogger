@@ -15,3 +15,8 @@
 .externalNativeBuild
 .cxx
 local.properties
+# Secrets: signing keys and service configs
+*.keystore
+*.jks
+!debug.keystore
+google-services.json

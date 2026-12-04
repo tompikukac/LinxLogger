@@ -10,6 +10,7 @@ Build an Android app that reads glucose data from a Linx CGM in **parallel** wit
 - Package: `com.example.linxlogger`
 
 ## Conventions
+- **Keep `README.md` up to date.** It is the user-facing feature list (✅ verified on a phone / 🧪 implemented, not verified / 🔜 planned). Whenever a feature is added, changed, removed or verified on device, update its line in the same change — before committing. Plain language, no protocol details (those belong here in CLAUDE.md), and never the real MAC or sensor serial.
 - **Units: always display mmol/L** (1 decimal). The CGM reports mg/dL; convert with `mg/dL ÷ 18.0182` (`MGDL_PER_MMOL` in `CgmParser.kt`). Store/transmit raw mg/dL internally, convert only for display.
 - **Never write to the CGM Specific Ops Control Point (`0x2AAC`)** — start/stop session commands would disrupt the Linx app's sensor session. Reads, CCCD writes and RACP *report* requests are safe.
 - Unit tests for protocol code use real captured bytes (`app/src/test/.../CgmParserTest.kt`). Run with `./gradlew :app:testDebugUnitTest`.
@@ -118,6 +119,7 @@ Response `06 00 <req op> <code>`: 01 success, 02 op not supported, 03 invalid op
 ## Project Structure
 ```
 LinxLogger/
+├── README.md                      # user-facing feature list — keep current
 ├── local.properties.example       # committed template
 ├── local.properties               # git-ignored, contains real MAC
 ├── build.gradle.kts               # root, plugin declarations only
