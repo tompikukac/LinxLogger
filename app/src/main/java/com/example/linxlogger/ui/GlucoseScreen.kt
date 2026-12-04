@@ -5,8 +5,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.res.painterResource
+import com.example.linxlogger.R
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
@@ -24,7 +29,7 @@ import java.util.*
 
 internal fun Double.mmolText() = String.format(Locale.US, "%.1f", this)
 
-/** Tab 1 (default): current value + the readings log. No connection controls here. */
+/** Tab 1 (default): current value + readings as a chart or a list (toggle). No connection controls here. */
 @Composable
 fun GlucoseScreen(
     state: BleState,
@@ -36,18 +41,29 @@ fun GlucoseScreen(
     Column(modifier = modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GlucoseCard(readings = readings, session = session)
         ConnectionHint(state)
-        Text(
-            "Readings — last 24 h (${readings.size}) · $storedCount stored",
-            style = MaterialTheme.typography.titleSmall
-        )
+        // Chart by default; the top-right button switches to the list and back.
+        var showList by rememberSaveable { mutableStateOf(false) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Readings — last 24 h (${readings.size}) · $storedCount stored",
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(onClick = { showList = !showList }) {
+                if (showList) Icon(painterResource(R.drawable.ic_show_chart), contentDescription = "Show chart")
+                else Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Show list")
+            }
+        }
         if (readings.isEmpty()) {
             Text(
                 "No readings yet",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        } else {
+        } else if (showList) {
             HistoryList(readings = readings, modifier = Modifier.weight(1f))
+        } else {
+            GlucoseChart(readings = readings, modifier = Modifier.weight(1f))
         }
     }
 }

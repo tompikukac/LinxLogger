@@ -158,7 +158,9 @@ LinxLogger/
 │       │       │   └── BootReceiver.kt        # restart after boot / app update
 │       │       └── ui/
 │       │           ├── MainScreen.kt    # shell: bottom navigation Glucose (default) · Sensor · Settings, picker overlay, Back → Glucose
-│       │           ├── GlucoseScreen.kt # tab 1: glucose card (mmol/L, trend, warnings), connection hint, 24 h readings with gaps
+│       │           ├── GlucoseScreen.kt # tab 1: glucose card (mmol/L, trend, warnings), connection hint, 24 h readings as chart ⇄ list (top-right toggle, chart default)
+│       │           ├── GlucoseChart.kt  # Canvas line chart, 24 h, target band 3.9–10.0, breaks at gaps, 3-h time labels (overlapping ones dropped)
+│       │           ├── ChartMath.kt     # pure: y range (≥ 3–12), y ticks, gap segments, local-hour time ticks (DST-safe)
 │       │           ├── SensorScreen.kt  # tab 2: status card + sensor day, Connect/Disconnect, Refresh, event log
 │       │           ├── SettingsScreen.kt # tab 3: background running (PowerCard), version
 │       │           ├── DevicePicker.kt  # sensor picker screen (full-screen overlay)
@@ -167,6 +169,7 @@ LinxLogger/
 │           ├── CgmParserTest.kt       # parser + trend tests with real captured bytes
 │           ├── DeviceSelectionTest.kt # auto-selection rules
 │           ├── ReliabilityTest.kt     # backoff + loss classification
+│           ├── ChartMathTest.kt       # chart axes, gaps, DST ticks
 │           ├── NotificationContentTest.kt # notification text
 │           ├── PowerAdviceTest.kt     # vendor detection + battery steps
 │           └── PersistenceTest.kt     # backfill offsets + entity mapping
@@ -410,4 +413,4 @@ Goal: prove the app copes with failures. Record every run in the **test log** be
 | 2026-12-04 | Force-stop (instrumented test run) | ✅ watchdog restart after 7½ min, 8 readings backfilled |
 
 ## Current Status
-M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. 47 unit tests + 4 on-device DAO tests pass. Next milestone: M9 (data retention) — **only when the user asks**. Open decisions before M9/M10: retention of un-uploaded readings, server-side multi-user setup.
+M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. 55 unit tests + 4 on-device DAO tests pass. Next milestone: M9 (data retention) — **only when the user asks**. Open decisions before M9/M10: retention of un-uploaded readings, server-side multi-user setup.
