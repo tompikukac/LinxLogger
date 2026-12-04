@@ -12,6 +12,8 @@ Build an Android app that reads glucose data from a Linx CGM in **parallel** wit
 ## Conventions
 - **Keep `README.md` up to date.** It is the user-facing feature list (✅ verified on a phone / 🧪 implemented, not verified / 🔜 planned). Whenever a feature is added, changed, removed or verified on device, update its line in the same change — before committing. Plain language, no protocol details (those belong here in CLAUDE.md), and never the real MAC or sensor serial.
 - **Units: always display mmol/L** (1 decimal). The CGM reports mg/dL; convert with `mg/dL ÷ 18.0182` (`MGDL_PER_MMOL` in `CgmParser.kt`). Store/transmit raw mg/dL internally, convert only for display.
+- **Colours: fixed dark "Muted Wine" scheme** (`ui/theme/Color.kt`, chosen 2026-12-04 from 4 mock-ups): title bar `#5E1A2C` with the drop icon (`LinxTopBar`), background `#121013`, cards `#252126`, mauve accent `#D7B4C4`, pastel coral `#E2A6A6` for warnings/Disconnect, pastel amber `#E3C9A0` for in-progress, target band `#A9C4B0` at 14 %. Always dark, no dynamic (wallpaper) colour. Use theme colours (`MaterialTheme.colorScheme.*`) or the named constants — no ad-hoc hex values in screens.
+- **Measurement card colour by range** (`GlucoseRange`, chosen 2026-12-04): < 3.0 blue `#7F91B6` · 3.0–< 3.9 turquoise `#77A5A1` · 3.9–10.0 green `#669664` · > 10.0–13.0 yellow `#B5A671` · > 13.0 red `#B57B7C` (pastel family, 74 % over the card; green from the "clear" family), dark text `#1E1A1C`. **Grey `#736C74` + light text** when the reading is > 5 min old or the sensor reports a severe fault. Classified on the **displayed** value (1 decimal) so colour and number always agree. **The top bar uses the same colour on all tabs** (`MeasurementStyle`, computed once in `MainScreen`, re-evaluated every 15 s; 600 ms fade); burgundy `#5E1A2C` only without a reading and on the picker. `LinxTopBar` switches the status-bar icons to dark when its text colour is dark. The notification keeps the stronger `#800020`.
 - **Never write to the CGM Specific Ops Control Point (`0x2AAC`)** — start/stop session commands would disrupt the Linx app's sensor session. Reads, CCCD writes and RACP *report* requests are safe.
 - Unit tests for protocol code use real captured bytes (`app/src/test/.../CgmParserTest.kt`). Run with `./gradlew :app:testDebugUnitTest`.
 - adb is at `~/Library/Android/sdk/platform-tools/adb` (not on PATH). Test phone: Samsung; its USB connection drops occasionally — check `adb devices` before installing (an `adb` command without a device blocks on "waiting for device"). The user often handles the phone while tests run; avoid automated taps unless needed, and `adb shell input tap` can double-fire.
@@ -157,10 +159,14 @@ LinxLogger/
 │       │       │   ├── NotificationContent.kt # pure notification text builder
 │       │       │   └── BootReceiver.kt        # restart after boot / app update
 │       │       └── ui/
+│       │           ├── theme/           # Color.kt ("Muted Wine" palette), Theme.kt (fixed dark scheme), Type.kt
+│       │           ├── LinxTopBar.kt    # top bar with the drop icon (all screens); colour passed in, status-bar icon contrast
+│       │           ├── MeasurementStyle.kt # current reading → range colour / stale grey, shared by value card + top bar
 │       │           ├── MainScreen.kt    # shell: bottom navigation Glucose (default) · Sensor · Settings, picker overlay, Back → Glucose
 │       │           ├── GlucoseScreen.kt # tab 1: glucose card (mmol/L, trend, warnings), connection hint, 24 h readings as chart ⇄ list (top-right toggle, chart default)
 │       │           ├── GlucoseChart.kt  # Canvas line chart, 24 h, target band 3.9–10.0, breaks at gaps, 3-h time labels (overlapping ones dropped)
 │       │           ├── ChartMath.kt     # pure: y range (≥ 3–12), y ticks, gap segments, local-hour time ticks (DST-safe)
+│       │           ├── GlucoseRange.kt  # pure: 5 bands for the measurement-card colour (on the displayed value)
 │       │           ├── SensorScreen.kt  # tab 2: status card + sensor day, Connect/Disconnect, Refresh, event log
 │       │           ├── SettingsScreen.kt # tab 3: background running (PowerCard), version
 │       │           ├── DevicePicker.kt  # sensor picker screen (full-screen overlay)
@@ -170,6 +176,7 @@ LinxLogger/
 │           ├── DeviceSelectionTest.kt # auto-selection rules
 │           ├── ReliabilityTest.kt     # backoff + loss classification
 │           ├── ChartMathTest.kt       # chart axes, gaps, DST ticks
+│           ├── GlucoseRangeTest.kt    # range boundaries on the displayed value
 │           ├── NotificationContentTest.kt # notification text
 │           ├── PowerAdviceTest.kt     # vendor detection + battery steps
 │           └── PersistenceTest.kt     # backfill offsets + entity mapping
@@ -413,4 +420,4 @@ Goal: prove the app copes with failures. Record every run in the **test log** be
 | 2026-12-04 | Force-stop (instrumented test run) | ✅ watchdog restart after 7½ min, 8 readings backfilled |
 
 ## Current Status
-M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. 55 unit tests + 4 on-device DAO tests pass. Next milestone: M9 (data retention) — **only when the user asks**. Open decisions before M9/M10: retention of un-uploaded readings, server-side multi-user setup.
+M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. 61 unit tests + 4 on-device DAO tests pass. Next milestone: M9 (data retention) — **only when the user asks**. Open decisions before M9/M10: retention of un-uploaded readings, server-side multi-user setup.

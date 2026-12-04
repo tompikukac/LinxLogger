@@ -12,6 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import com.example.linxlogger.MainViewModel
 import com.example.linxlogger.R
+import com.example.linxlogger.ui.theme.OnTitleBar
+import com.example.linxlogger.ui.theme.TitleBar
 
 private enum class Tab(val label: String) { GLUCOSE("Glucose"), SENSOR("Sensor"), SETTINGS("Settings") }
 
@@ -33,6 +35,8 @@ fun MainScreen(
     val candidates by viewModel.candidates.collectAsState()
     val scanning by viewModel.scanning.collectAsState()
     val powerStatus = rememberPowerStatus()
+    // Current measurement colour: value card and top bar (all tabs) share it.
+    val measurement = rememberMeasurementStyle(readings, session)
 
     if (showPicker) {
         DevicePickerScreen(
@@ -51,7 +55,13 @@ fun MainScreen(
     BackHandler(enabled = tab != Tab.GLUCOSE) { tab = Tab.GLUCOSE }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text(if (tab == Tab.GLUCOSE) "Linx Logger" else tab.label) }) },
+        topBar = {
+            LinxTopBar(
+                title = if (tab == Tab.GLUCOSE) "Linx Logger" else tab.label,
+                containerColor = measurement.container ?: TitleBar,
+                contentColor = measurement.content ?: OnTitleBar,
+            )
+        },
         bottomBar = {
             NavigationBar {
                 for (t in Tab.entries) {
@@ -78,7 +88,7 @@ fun MainScreen(
     ) { padding ->
         val modifier = Modifier.fillMaxSize().padding(padding)
         when (tab) {
-            Tab.GLUCOSE -> GlucoseScreen(state, readings, session, storedCount, modifier)
+            Tab.GLUCOSE -> GlucoseScreen(state, readings, session, storedCount, measurement, modifier)
             Tab.SENSOR -> SensorScreen(
                 state = state,
                 device = device,

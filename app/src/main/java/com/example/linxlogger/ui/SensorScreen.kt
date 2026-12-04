@@ -45,9 +45,10 @@ fun SensorScreen(
                     else -> onDisconnect
                 },
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (active) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                )
+                colors = if (active) ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ) else ButtonDefaults.buttonColors()
             ) {
                 Text(
                     when (state) {

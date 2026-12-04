@@ -22,6 +22,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.linxlogger.ble.GlucoseReading
+import com.example.linxlogger.ui.theme.TargetBand
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -36,7 +37,7 @@ fun GlucoseChart(readings: List<GlucoseReading>, modifier: Modifier = Modifier) 
     val labelStyle = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     val lineColor = MaterialTheme.colorScheme.primary
     val gridColor = MaterialTheme.colorScheme.outlineVariant
-    val bandColor = Color(0xFF4CAF50).copy(alpha = 0.18f)
+    val bandColor = TargetBand.copy(alpha = 0.14f)
     val lowColor = MaterialTheme.colorScheme.error
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 

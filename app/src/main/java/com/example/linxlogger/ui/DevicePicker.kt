@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.linxlogger.device.CgmDevice
+import com.example.linxlogger.ui.theme.OnTitleBar
 import com.example.linxlogger.device.DeviceCandidate
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -28,9 +29,14 @@ fun DevicePickerScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Choose sensor") },
-                navigationIcon = { TextButton(onClick = onClose) { Text("Back") } },
+            LinxTopBar(
+                title = "Choose sensor",
+                navigationIcon = {
+                    TextButton(
+                        onClick = onClose,
+                        colors = ButtonDefaults.textButtonColors(contentColor = OnTitleBar)
+                    ) { Text("Back") }
+                },
             )
         }
     ) { padding ->

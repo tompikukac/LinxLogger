@@ -7,6 +7,8 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+    <!-- App window background ("Muted Wine", same as Theme Background) -->
+    <color name="window_background">#FF121013</color>
     <!-- Ongoing glucose notification background -->
     <color name="notification_burgundy">#FF800020</color>
 </resources>

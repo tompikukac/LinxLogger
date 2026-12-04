@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.res.painterResource
 import com.example.linxlogger.R
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
@@ -23,7 +24,6 @@ import com.example.linxlogger.ble.CgmParser
 import com.example.linxlogger.ble.GlucoseReading
 import com.example.linxlogger.ble.SessionInfo
 import com.example.linxlogger.ble.Trend
-import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -36,10 +36,11 @@ fun GlucoseScreen(
     readings: List<GlucoseReading>,
     session: SessionInfo?,
     storedCount: Int,
+    style: MeasurementStyle,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        GlucoseCard(readings = readings, session = session)
+        GlucoseCard(readings = readings, session = session, style = style)
         ConnectionHint(state)
         // Chart by default; the top-right button switches to the list and back.
         var showList by rememberSaveable { mutableStateOf(false) }
@@ -84,24 +85,25 @@ private fun ConnectionHint(state: BleState) {
 }
 
 @Composable
-fun GlucoseCard(readings: List<GlucoseReading>, session: SessionInfo?) {
+fun GlucoseCard(readings: List<GlucoseReading>, session: SessionInfo?, style: MeasurementStyle) {
     val latest = readings.lastOrNull()
     // Conditions from the latest record and from the live CGM Status, deduplicated
     val warnings = remember(latest, session) {
         ((latest?.record?.annunciation?.messages ?: emptyList()) +
             (session?.status?.messages ?: emptyList())).distinct()
     }
-    val severe = latest?.record?.annunciation?.isSevere == true || session?.status?.isSevere == true
     val trend = remember(readings) {
         Trend.from(readings.takeLast(Trend.WINDOW_MIN).map { it.record.timeOffsetMin to it.mmol })
     }
-    // Tick every 15 s so "x min ago" stays current
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) { delay(15_000); now = System.currentTimeMillis() }
-    }
+    // Card colour by glucose range; grey when the value is old or the sensor reports a fault.
+    val cardColor = style.container ?: MaterialTheme.colorScheme.surfaceContainerHighest
+    val textColor = style.content ?: MaterialTheme.colorScheme.onSurface
+    val secondaryText = lerp(cardColor, textColor, 0.72f)
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = cardColor, contentColor = textColor)
+    ) {
       Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -111,32 +113,24 @@ fun GlucoseCard(readings: List<GlucoseReading>, session: SessionInfo?) {
             if (latest == null) {
                 Text("— mmol/L", style = MaterialTheme.typography.headlineMedium)
             } else {
-                Text(
-                    latest.mmol.mmolText(),
-                    fontSize = 48.sp,
-                    fontWeight = FontWeight.Bold,
-                    // A severe sensor condition makes the value unreliable: grey it out
-                    color = if (severe) MaterialTheme.colorScheme.outline
-                    else MaterialTheme.colorScheme.onSurface
-                )
+                Text(latest.mmol.mmolText(), fontSize = 48.sp, fontWeight = FontWeight.Bold, color = textColor)
                 Column {
-                    Text("mmol/L  ${trend.arrow}", style = MaterialTheme.typography.titleMedium)
-                    val ageMin = ((now - latest.epochMillis) / 60_000).coerceAtLeast(0)
+                    // No arrow on old data: the trend would be stale too.
                     Text(
-                        if (ageMin == 0L) "just now" else "$ageMin min ago",
+                        if (style.stale) "mmol/L" else "mmol/L  ${trend.arrow}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = textColor
+                    )
+                    Text(
+                        if (style.ageMin == 0L) "just now" else "${style.ageMin} min ago",
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (ageMin > 5) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = secondaryText
                     )
                 }
             }
         }
         for (w in warnings) {
-            Text(
-                "⚠ $w",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error
-            )
+            Text("⚠ $w", style = MaterialTheme.typography.bodyMedium, color = textColor)
         }
       }
     }
