@@ -70,6 +70,7 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - 🔜 **Always-on server** on a Synology NAS at home.
 - 🔜 **Upload from anywhere** via Tailscale (private network, HTTPS).
 - 🔜 **Redesigned screens** — long-range history, settings, debug screen.
+- 🔜 **Glucose statistics** — time-in-range graph (very low / low / in range / high / very high) for 1 to 90 days, and an estimated HbA1c (GMI) with average and variability.
 - 🔜 **Extras** — CSV export, optional mg/dL display.
 
 ---

@@ -483,6 +483,12 @@ No behaviour change; verified by unit tests + a device run before/after.
 - Likely topics: navigation (e.g. Now · History · Settings), a clearer main screen, **glucose chart**, **long-range history** (14 days raw, 60 days hourly, daily beyond — from M9), event log moved to a **debug screen**, user name visible, empty/error states, dark mode, large-font/accessibility, Compose previews.
 - Split `MainScreen.kt` into per-screen files with a view-state per screen.
 
+#### Glucose statistics (requested 2026-12-04)
+- **TIR graph:** stacked bar per period — very low < 3.0 · low 3.0–3.9 · **in range 3.9–10.0** · high 10.0–13.9 · very high > 13.9 mmol/L (international consensus, same bands as the server's reports; app colours from `GlucoseRange`). Periods: 24 h, 7, 14, 30, 90 days, plus a per-day bar chart to see trends. Show % and hours/day; targets as reference (TIR > 70 %, TBR < 4 %, < 3.0 below 1 %, TAR < 25 %).
+- **Long-term value — estimated HbA1c as GMI** (Glucose Management Indicator, from the mean glucose): `GMI % = 3.31 + 0.02392 × mean mg/dL`; in mmol/mol = `12.71 + 4.70587 × mean mmol/L`. Show both units, the period (default 14 and 90 days), plus mean, SD and CV (target CV ≤ 36 %). Only show GMI with **≥ 14 days and ≥ 70 % coverage** ("not enough data yet" otherwise). Label it clearly as an estimate, not a lab HbA1c.
+- **Data gap to fix first:** the M9 aggregates store only avg/min/max/count, so TIR can't be computed for readings older than 14 days. Add per-band counts (`veryLowCount`, `lowCount`, `inRangeCount`, `highCount`, `veryHighCount`) to `readings_hourly`/`readings_daily` (Room migration v3 → v4, existing aggregates get NULL = "unknown", new ones are filled by the retention job). GMI/mean/coverage already work from `avgMgdl` × `count`.
+- Pure `GlucoseStats` (bands, %, mean, SD, CV, GMI, coverage) over raw rows + aggregates, unit-tested (band boundaries on the displayed value like `GlucoseRange`, weighting, coverage, period edges, DST days).
+
 ### M16 — Extras
 CSV export (raw + aggregates); optional mg/dL display (default stays mmol/L). (Alarms moved to M11.)
 
