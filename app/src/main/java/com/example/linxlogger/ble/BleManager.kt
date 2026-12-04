@@ -147,6 +147,17 @@ class BleManager(private val context: Context) {
     private var cgmStatus: SensorStatus = SensorStatus.NONE
     /** Newest time offset we have for the current session (memory or database). */
     private var lastKnownOffset: Int? = null
+
+    /**
+     * Looks up the newest stored offset of a session (database) and calls back with it
+     * (any thread). Polling waits for the answer — otherwise the first poll could fetch
+     * only the last 3 h and leave an older gap unfilled for good.
+     */
+    var storedOffsetLookup: ((sessionStartMillis: Long, done: (Int?) -> Unit) -> Unit)? = null
+
+    /** When the stored-offset lookup started (0 = none pending). */
+    private var lookupStartedAt = 0L
+    private var pollDeferred = false
     private var racpBusy = false
     private var racpRequestedFrom = 0
     private var racpReceived = 0
@@ -416,6 +427,8 @@ class BleManager(private val context: Context) {
 
     private fun resetSessionData() {
         lastKnownOffset = null
+        lookupStartedAt = 0L
+        pollDeferred = false
         sessionStart = null
         currentOffset = null
         runTimeHours = null
@@ -471,6 +484,15 @@ class BleManager(private val context: Context) {
         handler.postDelayed(pollRunnable, POLL_INTERVAL_MS)
 
         if (racpBusy) return addLog("RACP: previous request still running, skipping")
+        if (lookupStartedAt != 0L) {
+            if (System.currentTimeMillis() - lookupStartedAt < LOOKUP_TIMEOUT_MS) {
+                Log.d(tag, "Poll deferred — waiting for stored history lookup")
+                pollDeferred = true
+                return
+            }
+            addLog("Stored history lookup timed out — polling without it")
+            lookupStartedAt = 0L
+        }
         val g = gatt ?: return
         val service = g.getService(UUID.fromString(BleConstants.CGM_SERVICE))
         val racp = service?.getCharacteristic(UUID.fromString(BleConstants.RECORD_ACCESS_CP))
@@ -590,6 +612,24 @@ class BleManager(private val context: Context) {
         sessionStart = s
         addLog("Session start: ${java.util.Date(s.epochMillis)}")
         publishSession()
+        if (lastKnownOffset == null) lookUpStoredOffset(s)
+    }
+
+    /** Ask the database where this session's history ends; polling waits for the answer. */
+    private fun lookUpStoredOffset(s: SessionStart) {
+        val lookup = storedOffsetLookup ?: return
+        lookupStartedAt = System.currentTimeMillis()
+        lookup(s.epochMillis) { offset ->
+            handler.post {
+                if (sessionStart != s || lookupStartedAt == 0L) return@post  // stale or timed out
+                lookupStartedAt = 0L
+                if (offset != null) seedLastOffset(s.epochMillis, offset)
+                if (pollDeferred) {
+                    pollDeferred = false
+                    startPolling()
+                }
+            }
+        }
     }
 
     // ── GATT callbacks (binder threads → hop to main for data state) ─────
@@ -854,6 +894,8 @@ class BleManager(private val context: Context) {
         /** Ignore an F003 tick if we polled less than this long ago. */
         const val TICK_MIN_GAP_MS = 20_000L
         const val CONNECT_WAKE_LOCK_MAX_MS = 20_000L
+        /** Poll without the stored offset if the database hasn't answered by then. */
+        const val LOOKUP_TIMEOUT_MS = 10_000L
         /** Watchdog polls if the last poll is older than this (normal cadence is 1/min). */
         const val WATCHDOG_STALE_MS = 150_000L
         /** Re-check for session end this long after the scheduled end. */

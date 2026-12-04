@@ -1,6 +1,7 @@
 package com.example.linxlogger
 
 import android.content.Context
+import android.util.Log
 import com.example.linxlogger.ble.BleManager
 import com.example.linxlogger.ble.BleState
 import com.example.linxlogger.ble.GlucoseReading
@@ -91,11 +92,17 @@ class SensorController(context: Context) {
             val rows = records.map { ReadingEntity.from(it, session, mac, now) }
             scope.launch { readingDao.insertAll(rows) }
         }
-        // When a session becomes known, resume polling after the newest stored record
-        // instead of re-downloading (and so that gaps of any length up to 24 h are filled).
-        scope.launch {
-            session.mapNotNull { it?.start?.epochMillis }.distinctUntilChanged().collect { start ->
-                readingDao.maxOffset(start)?.let { bleManager.seedLastOffset(start, it) }
+        // Resume polling after the newest stored record instead of re-downloading, so
+        // gaps of any length (up to 24 h) are filled. BleManager waits for this answer.
+        bleManager.storedOffsetLookup = { start, done ->
+            scope.launch {
+                val offset = try {
+                    readingDao.maxOffset(start)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Stored offset lookup failed", e)
+                    null
+                }
+                done(offset)
             }
         }
         // Persist the session end so a finished sensor is recognised after a restart.
@@ -210,6 +217,7 @@ class SensorController(context: Context) {
     }
 
     private companion object {
+        const val TAG = "SensorController"
         const val SENSOR_CHANGE_CHECK_MS = 30_000L
         const val DISPLAY_WINDOW_MS = 24 * 3_600_000L
         const val WINDOW_SLIDE_MS = 10 * 60_000L

@@ -8,6 +8,9 @@ import android.content.Intent
 import android.os.SystemClock
 import android.util.Log
 import com.example.linxlogger.LinxApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * Safety net for deep sleep / Doze. Handler timers (poll fallback, reconnect backoff)
@@ -43,10 +46,35 @@ object WatchdogAlarm {
     class Receiver : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val controller = (context.applicationContext as LinxApp).controller
-            if (!controller.isStarted) return  // user pressed Disconnect — let it lapse
-            Log.d("WatchdogAlarm", "Watchdog fired")
-            controller.onWatchdog()
-            schedule(context)
+            if (controller.isStarted) {
+                Log.d(TAG, "Watchdog fired")
+                controller.onWatchdog()
+                schedule(context)
+                return
+            }
+            // Fresh process: Android killed the app and didn't restart the service.
+            // The persisted monitoring flag (not the in-memory state) decides.
+            val pending = goAsync()
+            CoroutineScope(Dispatchers.Main).launch {
+                try {
+                    if (controller.isMonitoringEnabled() == true) {
+                        Log.i(TAG, "Watchdog: app was not running — restarting monitoring")
+                        try {
+                            GlucoseService.start(context)
+                        } catch (e: IllegalStateException) {
+                            // Background foreground-service start refused (should not happen
+                            // while on the battery allowlist). Keep trying every interval.
+                            Log.w(TAG, "Could not restart the service", e)
+                        }
+                        schedule(context)
+                    }
+                    // false = user pressed Disconnect, null = never set up: let it lapse.
+                } finally {
+                    pending.finish()
+                }
+            }
         }
+
+        private companion object { const val TAG = "WatchdogAlarm" }
     }
 }

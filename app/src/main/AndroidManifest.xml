@@ -27,7 +27,7 @@
 
     <application
         android:name=".LinxApp"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:label="LinxLogger"
         android:theme="@style/Theme.LinxLogger">
 
