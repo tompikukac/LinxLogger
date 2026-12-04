@@ -165,6 +165,46 @@ class BleManager(private val context: Context) {
     private fun releasePollWakeLock() {
         if (pollWakeLock.isHeld) pollWakeLock.release()
     }
+
+    /** Held from link-up until Ready (≤ [CONNECT_WAKE_LOCK_MAX_MS]) so setup can't stall mid-way. */
+    private val connectWakeLock: PowerManager.WakeLock =
+        (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LinxLogger:connect")
+            .apply { setReferenceCounted(false) }
+
+    private fun releaseConnectWakeLock() {
+        if (connectWakeLock.isHeld) connectWakeLock.release()
+    }
+
+    /**
+     * Called by the Doze-safe watchdog alarm (~every 5 min). Handler timers may be
+     * frozen in deep sleep, so check whether polling/reconnecting has stalled and kick it.
+     * Main thread.
+     */
+    fun onWatchdog() {
+        pollWakeLock.acquire(WAKE_LOCK_MAX_MS)
+        val now = System.currentTimeMillis()
+        when (_state.value) {
+            is BleState.Ready -> {
+                if (racpBusy && now - lastPollStartedAt > RACP_TIMEOUT_MS) {
+                    addLog("Watchdog: RACP round stuck — resetting")
+                    handler.removeCallbacks(racpTimeout)
+                    racpBusy = false
+                }
+                if (!racpBusy && now - lastPollStartedAt > WATCHDOG_STALE_MS) {
+                    addLog("Watchdog: no poll for ${(now - lastPollStartedAt) / 60_000} min — polling")
+                    return poll()  // poll owns the wake lock now
+                }
+            }
+            is BleState.WaitingForSensor, is BleState.Connecting,
+            is BleState.DiscoveringServices, is BleState.Connected -> {
+                addLog("Watchdog: still not connected — fresh attempt")
+                attemptReconnect()
+            }
+            else -> Unit
+        }
+        if (!racpBusy) releasePollWakeLock()
+    }
     private val racpTimeout = Runnable {
         addLog("RACP: no response in ${RACP_TIMEOUT_MS / 1000}s, giving up on this round")
         racpBusy = false
@@ -272,6 +312,7 @@ class BleManager(private val context: Context) {
     }
 
     private fun onReady() {
+        releaseConnectWakeLock()
         handler.removeCallbacks(reconnectAttempt)
         backoff.reset()
         updateState(BleState.Ready)
@@ -280,6 +321,7 @@ class BleManager(private val context: Context) {
 
     /** Main thread. Link dropped without the user asking. */
     private fun onLinkLost(status: Int) {
+        releaseConnectWakeLock()
         stopPolling()
         clearQueue()
         if (userDisconnected) {
@@ -357,6 +399,7 @@ class BleManager(private val context: Context) {
 
     fun disconnect() {
         addLog("Disconnecting…")
+        releaseConnectWakeLock()
         userDisconnected = true
         handler.removeCallbacks(reconnectAttempt)
         handler.removeCallbacks(sessionEndCheck)
@@ -549,6 +592,7 @@ class BleManager(private val context: Context) {
             if (gatt !== this@BleManager.gatt) return
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
+                    connectWakeLock.acquire(CONNECT_WAKE_LOCK_MAX_MS)
                     addLog("Connected — discovering services…")
                     updateState(BleState.DiscoveringServices)
                     gatt.discoverServices()
@@ -800,6 +844,9 @@ class BleManager(private val context: Context) {
         const val WAKE_LOCK_MAX_MS = 15_000L
         /** Ignore an F003 tick if we polled less than this long ago. */
         const val TICK_MIN_GAP_MS = 20_000L
+        const val CONNECT_WAKE_LOCK_MAX_MS = 20_000L
+        /** Watchdog polls if the last poll is older than this (normal cadence is 1/min). */
+        const val WATCHDOG_STALE_MS = 150_000L
         /** Re-check for session end this long after the scheduled end. */
         const val SESSION_END_GRACE_MS = 90_000L
         const val RACP_RETRY_MS = 5_000L

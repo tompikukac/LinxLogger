@@ -127,6 +127,9 @@ class SensorController(context: Context) {
 
     fun refreshNow() = bleManager.refreshNow()
 
+    /** Doze-safe watchdog alarm fired (see WatchdogAlarm). */
+    fun onWatchdog() = bleManager.onWatchdog()
+
     fun startScan() = scanner.startScan()
     fun stopScan() = scanner.stopScan()
 

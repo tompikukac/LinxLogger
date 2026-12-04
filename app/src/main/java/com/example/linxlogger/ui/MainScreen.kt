@@ -68,6 +68,8 @@ fun MainScreen(
         ) {
             StatusCard(state = state, device = device, session = session, onChangeSensor = viewModel::openPicker)
 
+            PowerCard()
+
             GlucoseCard(readings = readings, session = session)
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

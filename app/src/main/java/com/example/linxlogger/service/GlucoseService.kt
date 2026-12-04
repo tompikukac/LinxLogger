@@ -66,6 +66,7 @@ class GlucoseService : Service() {
         )
 
         controller.ensureStarted()
+        WatchdogAlarm.schedule(this)
 
         if (!collecting) {
             collecting = true
@@ -118,6 +119,7 @@ class GlucoseService : Service() {
         }
 
         fun stop(context: Context) {
+            WatchdogAlarm.cancel(context)
             context.stopService(Intent(context, GlucoseService::class.java))
         }
 

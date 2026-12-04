@@ -140,18 +140,24 @@ LinxLogger/
 │       │       │   ├── DeviceScanner.kt   # bonded + connected + scan → candidates
 │       │       │   ├── DeviceSelection.kt # pure auto-selection logic (unit-tested)
 │       │       │   └── DeviceStore.kt     # DataStore persistence of the chosen sensor
+│       │       ├── power/
+│       │       │   ├── PowerAdvice.kt         # pure: vendor detection + steps
+│       │       │   └── PowerSettings.kt       # status + intents to fix it
 │       │       ├── service/
 │       │       │   ├── GlucoseService.kt      # foreground service + ongoing notification
+│       │       │   ├── WatchdogAlarm.kt       # Doze-safe 5-min watchdog alarm + receiver
 │       │       │   ├── NotificationContent.kt # pure notification text builder
 │       │       │   └── BootReceiver.kt        # restart after boot / app update
 │       │       └── ui/
 │       │           ├── DevicePicker.kt  # sensor picker screen
+│       │           ├── PowerCard.kt     # background-running status + fixes
 │       │           └── MainScreen.kt  # Compose UI: status + sensor day, glucose card (mmol/L, trend, warnings), history with gaps, event log
 │       └── test/java/com/example/linxlogger/
 │           ├── CgmParserTest.kt       # parser + trend tests with real captured bytes
 │           ├── DeviceSelectionTest.kt # auto-selection rules
 │           ├── ReliabilityTest.kt     # backoff + loss classification
-│           └── NotificationContentTest.kt # notification text
+│           ├── NotificationContentTest.kt # notification text
+│           └── PowerAdviceTest.kt     # vendor detection + battery steps
 ```
 
 ## Milestones
@@ -205,9 +211,16 @@ Remaining (needs the phone): link loss by distance (≥15 m for a few minutes), 
 - Permissions requested on launch: Bluetooth (required) + `POST_NOTIFICATIONS` (Android 13+, optional — the service runs without it, just no visible notification).
 - **Screen-off polling (M7 groundwork):** `Handler` timers freeze in deep sleep. (1) We register locally (no CCCD write) for the Linx app's proprietary **`F003`** notification, which the sensor sends every minute right after storing a record — its arrival wakes the CPU and triggers our RACP poll (skipped if polled < 20 s ago). (2) A partial wake lock (`LinxLogger:poll`, ≤ 15 s, acquired already on the binder thread) covers each poll round. The timer stays as fallback.
 
-### M7 — Power Optimization
-Doze mode, manufacturer battery whitelist prompts (Xiaomi, Samsung, Huawei).
-Wake lock strategy.
+### ✅ M7 — Power Optimization
+Done 2026-12-04, verified on device (Samsung, One UI 7, Android 15).
+**Finding:** the Linx app (`com.microtech.aidexx.mgdl`) is on the battery-optimisation allowlist (standby bucket 5 = EXEMPT). Ours wasn't until the user allowed it.
+- **Battery status card** (`ui/PowerCard.kt`): red "Readings may stop when the screen is off" while not allowlisted or background-restricted, with buttons; collapses to "Background running: allowed ✓" + optional "Phone tips". Re-checked on every resume.
+- `power/PowerAdvice.kt` (pure, unit-tested): vendor detection (`Build.MANUFACTURER`) + steps. Samsung: App info › Battery › **Unrestricted** (also keeps it off "Sleeping apps"); Xiaomi: Autostart + Battery saver "No restrictions"; Huawei: App launch › manage manually.
+- `power/PowerSettings.kt`: `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` (permission `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`; fallback: allowlist screen), App info, vendor autostart activities with fallback to App info.
+- **Wake lock strategy:** no long-held locks. `LinxLogger:poll` (≤ 15 s) per RACP round, acquired already on the binder thread when the F003 tick arrives; `LinxLogger:connect` (≤ 20 s) from link-up to Ready.
+- **Doze-safe watchdog** (`service/WatchdogAlarm.kt`): `setAndAllowWhileIdle` ~every 5 min (no exact-alarm permission). If Ready but no poll for 2.5 min ⇒ poll (also resets a stuck RACP round); if not connected ⇒ fresh connect attempt. Armed by `GlucoseService`, cancelled on Disconnect.
+- **Doze test** (forced deep idle, simulated unplug, 6 min): 6/6 readings, each ~1 s after the F003 tick; watchdog alarm delivered in Doze. Commands: `adb shell dumpsys battery unplug; adb shell dumpsys deviceidle force-idle` … `adb shell dumpsys deviceidle unforce; adb shell dumpsys battery reset`. Forcing Doze also affects the Linx app — ask the user first.
+- Not verified: real overnight Doze (unplugged, stationary), and behaviour if the Linx app is force-stopped (no F003 ticks ⇒ the Handler timer and the 5-min watchdog are the only drivers).
 
 ### M8 — Local Database (Room)
 Persist all readings. Survive app crash and phone reboot. Natural key: (session start, time offset).
@@ -292,4 +305,4 @@ Sequence numbers, server-side deduplication, sync status UI. Time offset per ses
 Alert thresholds (mmol/L), debug screen, CSV export. Optional mg/dL toggle (default stays mmol/L).
 
 ## Current Status
-M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. 37 unit tests pass. Readings are still in memory only (lost when the process dies) — M8.
+M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. 42 unit tests pass. Readings are still in memory only (lost when the process dies) — M8.
