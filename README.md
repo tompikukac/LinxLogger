@@ -59,10 +59,11 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 
 ### Planned
 - 🔜 **Bounded storage** — every minute kept for 2 weeks, hourly averages (with min/max) for 2 months, daily averages after that.
-- 🔜 **Upload to your own server** (self-hosted Nightscout) — on the home Wi-Fi first; uploads everything new since the last upload, even after weeks away; status shows what is waiting.
-- 🔜 **Multiple users** — set a user name in the app; each user's data is shown separately on the server.
-- 🔜 **Upload from anywhere** via Tailscale (private network, HTTPS).
+- 🔜 **Upload to your own server** (self-hosted Nightscout in Docker) — on the home Wi-Fi first; uploads everything new since the last upload, even after weeks away; status shows what is waiting.
+- 🔜 **Multiple users** — set a user name in the app; each user gets their own Nightscout site on the server.
 - 🔜 **Low / high glucose alarms** — urgent low, low and high thresholds in mmol/L, optional signal-loss alarm; snooze, works with the screen off. Secondary to the Linx app's own alarms.
+- 🔜 **Always-on server** on a Synology NAS at home.
+- 🔜 **Upload from anywhere** via Tailscale (private network, HTTPS).
 - 🔜 **Redesigned screens** — long-range history, settings, debug screen.
 - 🔜 **Extras** — CSV export, optional mg/dL display.
 
