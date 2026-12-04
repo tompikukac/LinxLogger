@@ -127,12 +127,12 @@ fun StatusCard(state: BleState, device: CgmDevice?, session: SessionInfo?, onCha
     }
 }
 
-/** "Sensor out of reach — reconnecting (retry #3 at 00:12)" */
+/** "Waiting for the Linx app to reconnect (next check 00:12:05)" */
 private fun waitingText(state: BleState.WaitingForSensor): String {
-    val base = "Sensor out of reach — reconnecting"
+    val base = "Waiting for the Linx app to reconnect"
     val next = state.nextRetryAtMillis ?: return "$base…"
     val at = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(next))
-    return "$base (fresh attempt #${state.attempt} at $at)"
+    return "$base (next check $at)"
 }
 
 /** "Sensor day 9 of 15 · ends Thu 10 Dec 18:07" */

@@ -75,7 +75,7 @@ private fun ConnectionHint(state: BleState) {
     val text = when (state) {
         is BleState.Ready -> return
         is BleState.Connecting, is BleState.DiscoveringServices, is BleState.Connected -> "Connecting to the sensor…"
-        is BleState.WaitingForSensor -> "Sensor out of reach — reconnecting"
+        is BleState.WaitingForSensor -> "Waiting for the Linx app to reconnect to the sensor"
         is BleState.BluetoothOff -> "Bluetooth is off"
         is BleState.SessionEnded -> "Sensor session ended — see the Sensor tab"
         is BleState.Disconnected -> "Not connected — connect on the Sensor tab"

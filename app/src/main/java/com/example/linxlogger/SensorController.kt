@@ -111,7 +111,7 @@ class SensorController(context: Context) {
                 device.value?.let { deviceStore.saveSessionEnd(it.mac, end) }
             }
         }
-        // While the sensor is gone (session over or out of reach), watch for the Linx app
+        // While the sensor is gone (session over or link lost), watch for the Linx app
         // connecting a different LinX sensor — i.e. the user changed sensors — and follow it.
         scope.launch {
             while (true) {

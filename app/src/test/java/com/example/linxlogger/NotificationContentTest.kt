@@ -40,7 +40,7 @@ class NotificationContentTest {
     @Test fun outOfReachKeepsLastValue() {
         val c = NotificationContentBuilder.build(BleState.WaitingForSensor(2, null), readings(ageMin = 1), now)
         assertEquals("5.6 mmol/L →", c.title)
-        assertEquals("Sensor out of reach — reconnecting", c.text)
+        assertEquals("Waiting for the Linx app to reconnect", c.text)
         assertTrue(c.stale)
     }
 

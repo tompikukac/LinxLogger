@@ -28,6 +28,7 @@ Build an Android app that reads glucose data from a Linx CGM in **parallel** wit
   - Standard SIG **RACP (`0x2A52`) works**: requesting records makes the CGM send them as `0x2AA7` notifications. This is how we get data.
   - The CGM stores **one record per minute for the whole session** (11 816 records at day 8).
   - Glucose values match the Linx app exactly.
+- **Never make the link ourselves — only join the Linx app's link** (incident 2026-12-04): the sensor **stops advertising while any client is connected**, and the Linx app reconnects by **scanning** (30 s on / 2 s off, then a direct connect). After a radio drop (HCI reason `0x08`, supervision timeout — happens a few times a day) our pending `autoConnect` won the race and re-made the link; the Linx app then never saw the sensor and showed "signal lost" for 16 min while we kept reading. Stopping our app freed the sensor and the Linx app reconnected within 1 s. Fix: on link loss we close our GATT client (nothing pending) and wait; `ACTION_ACL_CONNECTED` for the sensor (= the Linx app made the link) ⇒ after 2 s join with `connectGatt(autoConnect=false)` (direct, attaches to the existing link in ~30 ms). We only connect while `getConnectedDevices(GATT)` lists the sensor. Trade-off: without the Linx app running we get no data — intended.
 
 ### GATT table (as discovered)
 | Service | Characteristics (props: R=read W=write WnR=write-no-resp N=notify I=indicate) |
@@ -104,7 +105,7 @@ u16 hours + CRC → **360 h (15-day sensor)**. Session end = start + run time.
 Response `06 00 <req op> <code>`: 01 success, 02 op not supported, 03 invalid operator, 04 operator not supported, 05 invalid operand, 06 no records, 08 procedure not completed. A write failure with GATT status `0xFE` means "procedure already in progress" (e.g. the Linx app is using RACP) — retry after a few seconds.
 
 ### How the app reads data
-1. Connect (autoConnect) → discover services.
+1. Join the Linx app's link (direct connect, only while the link is up — see "Never make the link ourselves") → discover services.
 2. Read `2AAA` (session start), `2AAB` (run time) and `2AA9` (current offset + status).
 3. Enable notifications on `2AA7`, indications on `2A52`.
 4. First poll: RACP `≥ currentOffset − 179` (backfill 3 h). Then each poll: read `2AA9`, RACP `≥ lastOffset + 1`.
@@ -203,7 +204,7 @@ Implemented (`device/` package):
 - `DeviceStore` — DataStore (`device` prefs: `mac`, `name`).
 - Auto-connect on launch when permissions are already granted (`MainActivity` → `autoStartOnce()`).
 - Picker screen (`ui/DevicePicker.kt`) via "Change" in the status card; CGM-like devices first, other paired devices behind a toggle. Re-picking the active sensor does not reconnect.
-- Auto-reconnect: on unexpected link loss state → `WaitingForSensor`, the GATT client stays open (autoConnect reconnects), history kept, first poll after reconnect backfills the gap. Fresh-connect fallback with backoff — see M5.
+- Auto-reconnect: on unexpected link loss state → `WaitingForSensor`, our GATT client is closed and we wait for the Linx app to re-make the link, then join it (ACL broadcast); history kept, first poll after rejoining backfills the gap. Fallback checks with backoff — see M5.
 
 Remaining: verify auto-reconnect on device (walk out of range), verify sensor-change auto-switch at the next sensor change (current sensor ends 2026-12-10 18:07).
 
@@ -212,8 +213,8 @@ Pure logic in `ble/Reliability.kt` (unit-tested in `ReliabilityTest.kt`); wiring
 
 **Connection states** (`BleState`): `Connecting → DiscoveringServices → Connected → Ready`; on trouble `WaitingForSensor(attempt, nextRetryAt)`, `BluetoothOff`, `SessionEnded(stoppedEarly, endedAt)`, `Error` (permanent only, e.g. CGM service missing — never auto-retried), `Disconnected` (user).
 
-- **Exponential backoff** (`ReconnectBackoff`): every `openGatt` arms a watchdog; if not `Ready` by then ⇒ close + fresh `connectGatt(autoConnect=true)`. Delays 15 s, 30 s, 1 min, 2 min, 4 min, then 5 min cap, ±20 % jitter. Reset on `Ready`. autoConnect stays pending between attempts, so a sensor coming back in range reconnects immediately regardless of the backoff.
-- **GATT error 133** on disconnect ⇒ the pending connection is dead: close and reopen after 1 s.
+- **Exponential backoff** (`ReconnectBackoff`): every `joinOrWait` arms a fallback check; if not `Ready` by then ⇒ close and, **only if the sensor link is up**, a fresh direct `connectGatt(autoConnect=false)`; otherwise keep waiting. Delays 15 s, 30 s, 1 min, 2 min, 4 min, then 5 min cap, ±20 % jitter. Reset on `Ready`. The primary trigger is `ACTION_ACL_CONNECTED` (the Linx app reconnected), independent of the backoff. (Until 2026-12-04 this used a pending `autoConnect=true`, which locked the Linx app out — never go back to that.)
+- **GATT error 133** on disconnect ⇒ close and re-check after 1 s (join if the link is up, else wait).
 - **Service discovery failure** ⇒ treated as transient (watchdog retries), not `Error`.
 - **Bluetooth adapter off/on** (`ACTION_STATE_CHANGED` receiver, `RECEIVER_NOT_EXPORTED`): off ⇒ close GATT, state `BluetoothOff`; on ⇒ reset backoff, reopen after 1.5 s. `connect()` while BT is off ⇒ `BluetoothOff` (connects when it comes on).
 - **Temporary loss vs session over** (`LinkDiagnosis.classify`): on link loss, if status octet bit 0 "session stopped" ⇒ `SESSION_STOPPED`; else if now ≥ session start + run time ⇒ `SESSION_EXPIRED`; else `TEMPORARY`. Session over ⇒ `SessionEnded`: stop polling, close GATT, no reconnects. Also checked on every CGM Status read while connected, and by a timer at session end + 90 s.
@@ -451,6 +452,9 @@ Goal: prove the app copes with failures. Record every run in the **test log** be
 | 2026-12-04 | Forced deep Doze, 6 min | ✅ 6/6 readings |
 | 2026-12-04 | App killed (repeatedly) | ✅ watchdog restarted in 0.3 s |
 | 2026-12-04 | Force-stop (instrumented test run) | ✅ watchdog restart after 7½ min, 8 readings backfilled |
+| 2026-12-04 | Real signal drop (reason 0x08), old autoConnect | ❌ our app re-made the link first, Linx app "signal lost" 16 min ⇒ fixed: join-only |
+| 2026-12-04 | Join-only: app start while the Linx app is connected | ✅ joined the existing link in 30 ms, 4 readings backfilled |
+| — | Join-only: next real signal drop | ⏳ expect: Linx app reconnects first, we join ~2 s later |
 
 ## Current Status
 M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. 66 unit tests + 4 on-device DAO tests pass. Next milestone: M9 (data retention) — **only when the user asks**. Open decisions before M9/M10: retention of un-uploaded readings, server-side multi-user setup.

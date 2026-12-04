@@ -30,9 +30,9 @@ sealed class BleState {
     object DiscoveringServices : BleState()
     object Ready : BleState()
     /**
-     * Link lost (not by the user). autoConnect is pending, so the sensor reconnects
-     * as soon as it's back; [attempt]/[nextRetryAtMillis] describe the fallback
-     * fresh-connect backoff.
+     * Link lost (not by the user), or no link yet. We never make the link ourselves:
+     * we wait for the Linx app to reconnect and then join its link (ACL broadcast).
+     * [attempt]/[nextRetryAtMillis] describe the fallback "is the link up?" checks.
      */
     data class WaitingForSensor(val attempt: Int = 0, val nextRetryAtMillis: Long? = null) : BleState()
     /** Phone Bluetooth is off; we reconnect automatically when it's turned back on. */
@@ -92,10 +92,13 @@ class BleManager(private val context: Context) {
     private var userDisconnected = false
 
     /**
-     * autoConnect=true makes Android reconnect by itself when the sensor comes back,
-     * but after some errors (e.g. status 133) the pending connection silently dies.
-     * Every [openGatt] arms [reconnectAttempt]: if we're not Ready by then, a fresh
-     * connection is opened, with exponential backoff between attempts.
+     * **Join only, never lead.** The sensor stops advertising once any phone client is
+     * connected, and the Linx app finds it by scanning. If we made the link ourselves
+     * (e.g. a pending autoConnect after a signal drop), the Linx app would never see the
+     * sensor again and show "signal lost" while we keep reading (seen 2026-12-04, 16 min).
+     * So we only connect (direct, autoConnect=false) while the link is already up, i.e.
+     * the Linx app holds it; [aclReceiver] tells us when it comes up. Every [joinOrWait]
+     * arms [reconnectAttempt] as a fallback check, with exponential backoff.
      */
     private val backoff = ReconnectBackoff()
     private val reconnectAttempt = Runnable { attemptReconnect() }
@@ -117,10 +120,35 @@ class BleManager(private val context: Context) {
         }
     }
 
+    /** The phone's link to our sensor came up (made by the Linx app) — join it. */
+    private val aclReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= 33)
+                intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+            else @Suppress("DEPRECATION") intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+            val mac = currentMac ?: return
+            if (!device?.address.equals(mac, ignoreCase = true)) return
+            // Keep the CPU awake until we've joined; let the Linx app finish its own setup first.
+            connectWakeLock.acquire(CONNECT_WAKE_LOCK_MAX_MS)
+            handler.postDelayed({
+                val st = _state.value
+                if (!userDisconnected && gatt == null && (st is BleState.WaitingForSensor || st is BleState.Connecting)) {
+                    addLog("Linx app reconnected to the sensor — joining")
+                    joinOrWait(mac)
+                } else if (gatt == null) releaseConnectWakeLock()
+            }, JOIN_DELAY_MS)
+        }
+    }
+
     init {
         ContextCompat.registerReceiver(
             context, bluetoothStateReceiver,
             IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        ContextCompat.registerReceiver(
+            context, aclReceiver,
+            IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
     }
@@ -211,10 +239,7 @@ class BleManager(private val context: Context) {
                 }
             }
             is BleState.WaitingForSensor, is BleState.Connecting,
-            is BleState.DiscoveringServices, is BleState.Connected -> {
-                addLog("Watchdog: still not connected — fresh attempt")
-                attemptReconnect()
-            }
+            is BleState.DiscoveringServices, is BleState.Connected -> attemptReconnect()
             else -> Unit
         }
         if (!racpBusy) releasePollWakeLock()
@@ -279,7 +304,7 @@ class BleManager(private val context: Context) {
         }
         addLog("Connecting to $macAddress …")
         updateState(BleState.Connecting)
-        openGatt(macAddress)
+        joinOrWait(macAddress)
     }
 
     /**
@@ -293,13 +318,31 @@ class BleManager(private val context: Context) {
         updateState(BleState.SessionEnded(stoppedEarly = false, endedAtMillis = endedAtMillis))
     }
 
-    /** (Re)open the GATT client, closing any previous one first. Main thread only. */
-    private fun openGatt(mac: String) {
+    /** True while the phone has a link to the sensor (normally held by the Linx app). */
+    private fun sensorLinkUp(mac: String): Boolean =
+        bluetoothManager.getConnectedDevices(BluetoothProfile.GATT).any { it.address.equals(mac, ignoreCase = true) }
+
+    /**
+     * Close any previous GATT client; then join the sensor link if it's up, otherwise
+     * wait for the Linx app to make it (see [aclReceiver]). Main thread only.
+     */
+    private fun joinOrWait(mac: String) {
         stopPolling()
         clearQueue()
         gatt?.close()
-        val device = bluetoothAdapter.getRemoteDevice(mac)
-        gatt = device.connectGatt(context, true, gattCallback, BluetoothDevice.TRANSPORT_LE)
+        gatt = null
+        if (sensorLinkUp(mac)) {
+            if (_state.value is BleState.WaitingForSensor) updateState(BleState.Connecting)
+            val device = bluetoothAdapter.getRemoteDevice(mac)
+            // Direct connect onto the existing link — never a pending background connect.
+            gatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+        } else {
+            releaseConnectWakeLock()
+            if (_state.value !is BleState.WaitingForSensor) {
+                addLog("Waiting for the Linx app to connect to the sensor…")
+                updateState(BleState.WaitingForSensor(backoff.attempt))
+            }
+        }
         scheduleReconnect()
     }
 
@@ -321,8 +364,8 @@ class BleManager(private val context: Context) {
             st is BleState.BluetoothOff || st is BleState.Error
         ) return
         if (sessionOver()) return endSession(LinkDiagnosis.classify(System.currentTimeMillis(), sessionEndMillis(), cgmStatus))
-        addLog("Not connected — fresh connection attempt #${backoff.attempt}")
-        openGatt(mac)
+        if (sensorLinkUp(mac)) addLog("Not connected — joining the sensor link (attempt #${backoff.attempt})")
+        joinOrWait(mac)
     }
 
     private fun onReady() {
@@ -347,15 +390,16 @@ class BleManager(private val context: Context) {
         val kind = LinkDiagnosis.classify(System.currentTimeMillis(), sessionEndMillis(), cgmStatus)
         if (kind != LossKind.TEMPORARY) return endSession(kind)
 
+        // Close our client so nothing of ours is pending: the Linx app must make the new
+        // link (see [aclReceiver]). History is kept; the first poll after rejoining backfills.
+        gatt?.close()
+        gatt = null
         updateState(BleState.WaitingForSensor(backoff.attempt))
         if (status == GATT_ERROR_133) {
-            // The pending autoConnect is dead after 133 — reopen right away.
-            addLog("Link lost (GATT error 133) — reopening")
-            handler.postDelayed({ currentMac?.let { if (_state.value is BleState.WaitingForSensor) openGatt(it) } }, 1_000)
+            addLog("Link lost (GATT error 133) — retrying shortly")
+            handler.postDelayed({ currentMac?.let { if (_state.value is BleState.WaitingForSensor) joinOrWait(it) } }, 1_000)
         } else {
-            // Keep the GATT client open: autoConnect reconnects when the sensor is back.
-            // History is kept; the first poll after reconnect backfills the gap.
-            addLog("Link lost (status=$status) — waiting for sensor…")
+            addLog("Link lost (status=$status) — waiting for the Linx app to reconnect")
             scheduleReconnect()
         }
     }
@@ -400,7 +444,7 @@ class BleManager(private val context: Context) {
         backoff.reset()
         updateState(BleState.Connecting)
         // Give the stack a moment to finish coming up.
-        handler.postDelayed({ if (_state.value is BleState.Connecting && gatt == null) openGatt(mac) }, 1_500)
+        handler.postDelayed({ if (_state.value is BleState.Connecting && gatt == null) joinOrWait(mac) }, 1_500)
     }
 
     /** Call when the owner goes away (ViewModel.onCleared). */
@@ -408,6 +452,7 @@ class BleManager(private val context: Context) {
         disconnect()
         try {
             context.unregisterReceiver(bluetoothStateReceiver)
+            context.unregisterReceiver(aclReceiver)
         } catch (_: IllegalArgumentException) { /* not registered */ }
     }
 
@@ -891,6 +936,8 @@ class BleManager(private val context: Context) {
         const val POLL_MIN_MS = 3_000L
         /** BluetoothGatt.GATT_ERROR — Android's catch-all; the pending connection is dead. */
         const val GATT_ERROR_133 = 133
+        /** Wait after the Linx app's link comes up before we join it. */
+        const val JOIN_DELAY_MS = 2_000L
         /** Safety cap on the per-poll wake lock. */
         const val WAKE_LOCK_MAX_MS = 15_000L
         /** Ignore an F003 tick if we polled less than this long ago. */

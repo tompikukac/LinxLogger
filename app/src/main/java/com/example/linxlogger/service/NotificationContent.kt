@@ -35,7 +35,7 @@ object NotificationContentBuilder {
 
         val status: String? = when (state) {
             is BleState.Ready -> null
-            is BleState.WaitingForSensor -> "Sensor out of reach — reconnecting"
+            is BleState.WaitingForSensor -> "Waiting for the Linx app to reconnect"
             is BleState.BluetoothOff -> "Bluetooth is off"
             is BleState.SessionEnded -> "Sensor session ended — insert a new sensor"
             is BleState.Connecting, is BleState.DiscoveringServices, is BleState.Connected -> "Connecting…"
