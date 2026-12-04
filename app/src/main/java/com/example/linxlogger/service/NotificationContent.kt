@@ -7,12 +7,15 @@ import java.util.Locale
 
 /** What the ongoing notification shows. Pure, so it can be unit-tested. */
 data class NotificationContent(
+    /** Plain-text title (accessibility, Wear OS, fallback): e.g. "5.6 mmol/L →". */
     val title: String,
     val text: String,
     /** Time shown by the notification ("5m" etc.); the latest reading's time if any. */
     val whenMillis: Long?,
     /** Data is old or the link is down — rendered as a warning. */
     val stale: Boolean,
+    /** Large value for the custom layout, e.g. "5.6 →" (no arrow when stale); null = no reading. */
+    val bigValue: String? = null,
 )
 
 object NotificationContentBuilder {
@@ -26,10 +29,9 @@ object NotificationContentBuilder {
         val stale = ageMs == null || ageMs > STALE_AFTER_MS
 
         val trend = Trend.from(readings.takeLast(Trend.WINDOW_MIN).map { it.record.timeOffsetMin to it.mmol })
-        val value = latest?.let {
-            val v = String.format(Locale.US, "%.1f", it.mmol)
-            if (stale) "$v mmol/L" else "$v mmol/L ${trend.arrow}"
-        }
+        val number = latest?.let { String.format(Locale.US, "%.1f", it.mmol) }
+        val bigValue = number?.let { if (stale) it else "$it ${trend.arrow}" }
+        val value = number?.let { if (stale) "$it mmol/L" else "$it mmol/L ${trend.arrow}" }
 
         val status: String? = when (state) {
             is BleState.Ready -> null
@@ -50,8 +52,8 @@ object NotificationContentBuilder {
         val text = listOfNotNull(
             if (value != null) status else null,
             if (value != null && stale) "last reading $ageText" else null,
-        ).joinToString(" · ").ifEmpty { if (value != null) "Linx sensor" else "" }
+        ).joinToString(" · ")
 
-        return NotificationContent(title, text, latest?.epochMillis, stale || state !is BleState.Ready)
+        return NotificationContent(title, text, latest?.epochMillis, stale || state !is BleState.Ready, bigValue)
     }
 }

@@ -23,7 +23,8 @@ class NotificationContentTest {
     @Test fun freshReadingShowsValueAndTrend() {
         val c = NotificationContentBuilder.build(BleState.Ready, readings(), now)
         assertEquals("5.6 mmol/L →", c.title)
-        assertEquals("Linx sensor", c.text)
+        assertEquals("5.6 →", c.bigValue)
+        assertEquals("", c.text)  // no filler text when all is well
         assertFalse(c.stale)
         assertEquals(now, c.whenMillis)
     }
@@ -31,6 +32,7 @@ class NotificationContentTest {
     @Test fun staleReadingDropsTrendAndSaysHowOld() {
         val c = NotificationContentBuilder.build(BleState.Ready, readings(ageMin = 7), now)
         assertEquals("5.6 mmol/L", c.title)
+        assertEquals("5.6", c.bigValue)  // no arrow on stale data
         assertEquals("last reading 7 min ago", c.text)
         assertTrue(c.stale)
     }
@@ -51,5 +53,6 @@ class NotificationContentTest {
     @Test fun firstConnectWithoutData() {
         val c = NotificationContentBuilder.build(BleState.Ready, emptyList(), now)
         assertEquals("Waiting for first reading", c.title)
+        assertEquals(null, c.bigValue)
     }
 }

@@ -49,7 +49,7 @@ Build an Android app that reads glucose data from a Linx CGM in **parallel** wit
 | Record Access Control Point (WRITE/INDICATE) | `00002a52-0000-1000-8000-00805f9b34fb` |
 | CCCD Descriptor | `00002902-0000-1000-8000-00805f9b34fb` |
 
-### BLE chip
+### BLE chipin
 Nordic Semiconductor (company ID `0x0059`) — BLE 4.1
 
 ## Protocol Reference (decoded)
@@ -213,7 +213,8 @@ Remaining (needs the phone): link loss by distance (≥15 m for a few minutes), 
 ### M6 — Background Foreground Service (implemented, verified on device)
 **Architecture:** `LinxApp` (Application) holds a process-wide `SensorController`, which owns `BleManager`, `DeviceStore`, `DeviceScanner`, sensor selection and the sensor-change watcher (moved out of the ViewModel). `MainViewModel` is a thin UI layer (only picker visibility). `GlucoseService` keeps the process alive.
 - `GlucoseService` — foreground service, type `connectedDevice` (needs `FOREGROUND_SERVICE_CONNECTED_DEVICE` + granted `BLUETOOTH_CONNECT`, otherwise it stops itself). `START_STICKY`. Ongoing, silent notification on channel `glucose` (IMPORTANCE_LOW), **visible on the lock screen** (`VISIBILITY_PUBLIC`); tap opens the app.
-- Notification text is built by the pure `NotificationContentBuilder` (unit-tested): title `5.6 mmol/L →`; when the reading is > 5 min old the arrow is dropped and the text says "last reading N min ago"; otherwise status text ("Sensor out of reach — reconnecting", "Bluetooth is off", "Sensor session ended — insert a new sensor"). A 30 s ticker refreshes the age.
+- **Look:** custom `RemoteViews` layout (`res/layout/notification_glucose.xml`) in `DecoratedCustomViewStyle`: value + arrow 34 sp bold white, "mmol/L" + status beside it (collapsed custom views are ~48 dp tall on Android 12+ ⇒ one row). **Burgundy** `#800020` via `setColorized(true)` (allowed for foreground-service notifications — Samsung honours it, whole card is burgundy) plus the same colour as layout background as fallback. No filler text when all is well. Plain title/text are still set (accessibility, Wear OS).
+- Notification text is built by the pure `NotificationContentBuilder` (unit-tested): title `5.6 mmol/L →`, `bigValue` `5.6 →`; when the reading is > 5 min old the arrow is dropped and the text says "last reading N min ago"; otherwise status text ("Sensor out of reach — reconnecting", "Bluetooth is off", "Sensor session ended — insert a new sensor"). A 30 s ticker refreshes the age.
 - **Android drops notification updates above ~5/s per app** — a backfill produced ~18/s and the final state was lost (notification stuck on a 101-min-old value). Updates are now conflated and posted at most once per second.
 - Only mark a notification as shown after a successful `notify()` (otherwise content computed while notifications were blocked is never posted).
 - **Monitoring flag** (`DeviceStore.monitoringEnabled`, tri-state): null = first run, true = Connect, false = user pressed Disconnect. Launch auto-connects unless false. Disconnect stops the service. Opening the app while the service runs only attaches (no reconnect).

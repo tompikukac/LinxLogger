@@ -12,6 +12,9 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
+import android.util.TypedValue
+import android.view.View
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -138,11 +141,35 @@ class GlucoseService : Service() {
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
 
+        private fun glucoseView(context: Context, c: NotificationContent) =
+            RemoteViews(context.packageName, R.layout.notification_glucose).apply {
+                if (c.bigValue != null) {
+                    setTextViewText(R.id.value, c.bigValue)
+                    setTextViewTextSize(R.id.value, TypedValue.COMPLEX_UNIT_SP, 34f)
+                    setViewVisibility(R.id.unit, View.VISIBLE)
+                } else {
+                    // No reading yet: the status ("Connecting…", "Bluetooth is off") in place of the value.
+                    setTextViewText(R.id.value, c.title)
+                    setTextViewTextSize(R.id.value, TypedValue.COMPLEX_UNIT_SP, 16f)
+                    setViewVisibility(R.id.unit, View.GONE)
+                }
+                setTextViewText(R.id.status, c.text)
+                setViewVisibility(R.id.status, if (c.text.isEmpty()) View.GONE else View.VISIBLE)
+            }
+
         private fun buildNotification(context: Context, c: NotificationContent) =
             NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_glucose)
+                // Plain title/text stay set: used for accessibility, Wear OS and as fallback.
                 .setContentTitle(c.title)
                 .setContentText(c.text.ifEmpty { null })
+                // Big value on burgundy. Colorized backgrounds are allowed for foreground-service
+                // notifications; the layout's own background covers launchers that ignore it.
+                .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                .setCustomContentView(glucoseView(context, c))
+                .setCustomBigContentView(glucoseView(context, c))
+                .setColor(ContextCompat.getColor(context, R.color.notification_burgundy))
+                .setColorized(true)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setSilent(true)
