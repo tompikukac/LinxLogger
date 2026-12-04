@@ -31,4 +31,32 @@ interface ReadingDao {
 
     @Query("SELECT COUNT(*) FROM readings")
     fun observeCount(): Flow<Int>
+
+    // ── upload state (M10b) ──────────────────────────────────────────────
+    /** Oldest readings not uploaded yet. */
+    @Query("SELECT * FROM readings WHERE uploadedAt IS NULL ORDER BY epochMillis LIMIT :limit")
+    suspend fun pendingUpload(limit: Int): List<ReadingEntity>
+
+    /** Readings of one session in an offset range (trend context for uploads). */
+    @Query(
+        """SELECT * FROM readings WHERE sessionStartMillis = :sessionStartMillis
+           AND timeOffsetMin BETWEEN :fromOffset AND :toOffset ORDER BY timeOffsetMin"""
+    )
+    suspend fun sessionRange(sessionStartMillis: Long, fromOffset: Int, toOffset: Int): List<ReadingEntity>
+
+    @Query(
+        """UPDATE readings SET uploadedAt = :at
+           WHERE sessionStartMillis = :sessionStartMillis AND timeOffsetMin IN (:offsets)"""
+    )
+    suspend fun markUploaded(sessionStartMillis: Long, offsets: List<Int>, at: Long): Int
+
+    @Query("SELECT COUNT(*) FROM readings WHERE uploadedAt IS NULL")
+    fun observePendingCount(): Flow<Int>
+
+    @Query("SELECT MIN(epochMillis) FROM readings WHERE uploadedAt IS NULL")
+    fun observeOldestPending(): Flow<Long?>
+
+    /** Upload everything again (new server) — the server de-duplicates. */
+    @Query("UPDATE readings SET uploadedAt = NULL")
+    suspend fun resetUploads(): Int
 }

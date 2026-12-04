@@ -14,7 +14,7 @@ import com.example.linxlogger.ble.SessionStart
 @Entity(
     tableName = "readings",
     primaryKeys = ["sessionStartMillis", "timeOffsetMin"],
-    indices = [Index("epochMillis")],
+    indices = [Index("epochMillis"), Index("uploadedAt")],
 )
 data class ReadingEntity(
     val sessionStartMillis: Long,
@@ -29,6 +29,11 @@ data class ReadingEntity(
     val sensorMac: String,
     /** When we received it (diagnostics: backfill vs live). */
     val receivedAtMillis: Long,
+    /**
+     * M10b upload state: null = waiting for upload, [SKIPPED] = never uploaded (severe
+     * sensor fault), otherwise when the server accepted it. Re-sync = set back to null.
+     */
+    val uploadedAt: Long? = null,
 ) {
     fun toReading() = GlucoseReading(
         CgmRecord(timeOffsetMin, mgdl, status, calTemp, warning, crcOk = true),
@@ -36,6 +41,9 @@ data class ReadingEntity(
     )
 
     companion object {
+        /** [uploadedAt] marker for readings that are deliberately not uploaded. */
+        const val SKIPPED = 0L
+
         fun from(record: CgmRecord, session: SessionStart, sensorMac: String, receivedAtMillis: Long) =
             ReadingEntity(
                 sessionStartMillis = session.epochMillis,

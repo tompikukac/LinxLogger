@@ -9,6 +9,8 @@ import com.example.linxlogger.ble.SessionInfo
 import com.example.linxlogger.device.CgmDevice
 import com.example.linxlogger.device.DeviceCandidate
 import com.example.linxlogger.service.GlucoseService
+import com.example.linxlogger.upload.SyncStatus
+import com.example.linxlogger.upload.UploadConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -20,6 +22,7 @@ import kotlinx.coroutines.launch
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val controller = (application as LinxApp).controller
+    private val upload = (application as LinxApp).upload
 
     val state: StateFlow<BleState> = controller.state
     val readings: StateFlow<List<GlucoseReading>> = controller.readings
@@ -30,6 +33,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val device: StateFlow<CgmDevice?> = controller.device
     val candidates: StateFlow<List<DeviceCandidate>> = controller.candidates
     val scanning: StateFlow<Boolean> = controller.scanning
+    val sync: StateFlow<SyncStatus> = upload.status
+
+    fun saveUpload(config: UploadConfig) = viewModelScope.launch { upload.save(config) }
+    fun disableUpload() = viewModelScope.launch { upload.disable() }
+    suspend fun testConnection(config: UploadConfig) = upload.testConnection(config)
+    fun uploadNow() = upload.uploadNow()
 
     private val _showPicker = MutableStateFlow(false)
     val showPicker: StateFlow<Boolean> = _showPicker

@@ -14,6 +14,7 @@ import com.example.linxlogger.device.DeviceScanner
 import com.example.linxlogger.device.DeviceSelection
 import com.example.linxlogger.device.DeviceStore
 import com.example.linxlogger.device.SelectionReason
+import com.example.linxlogger.upload.UploadRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
@@ -42,7 +43,7 @@ import kotlinx.coroutines.launch
 data class StorageStats(val raw: Int, val hourly: Int, val daily: Int)
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class SensorController(context: Context) {
+class SensorController(context: Context, private val upload: UploadRepository) {
 
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -102,7 +103,10 @@ class SensorController(context: Context) {
         bleManager.recordSink = { session, mac, records ->
             val now = System.currentTimeMillis()
             val rows = records.map { ReadingEntity.from(it, session, mac, now) }
-            scope.launch { readingDao.insertAll(rows) }
+            scope.launch {
+                // -1 = already stored (backfill overlap); upload only when something is new.
+                if (readingDao.insertAll(rows).any { it != -1L }) upload.onNewReadings()
+            }
         }
         // Resume polling after the newest stored record instead of re-downloading, so
         // gaps of any length (up to 24 h) are filled. BleManager waits for this answer.

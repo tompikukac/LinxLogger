@@ -31,6 +31,7 @@ fun MainScreen(
     val session by viewModel.session.collectAsState()
     val storedCount by viewModel.storedCount.collectAsState()
     val storage by viewModel.storage.collectAsState()
+    val sync by viewModel.sync.collectAsState()
     val device by viewModel.device.collectAsState()
     val showPicker by viewModel.showPicker.collectAsState()
     val candidates by viewModel.candidates.collectAsState()
@@ -89,7 +90,7 @@ fun MainScreen(
     ) { padding ->
         val modifier = Modifier.fillMaxSize().padding(padding)
         when (tab) {
-            Tab.GLUCOSE -> GlucoseScreen(state, readings, session, storedCount, measurement, modifier)
+            Tab.GLUCOSE -> GlucoseScreen(state, readings, session, storedCount, measurement, sync, modifier)
             Tab.SENSOR -> SensorScreen(
                 state = state,
                 device = device,
@@ -101,7 +102,14 @@ fun MainScreen(
                 onRefresh = viewModel::refreshNow,
                 modifier = modifier,
             )
-            Tab.SETTINGS -> SettingsScreen(powerStatus, storage, modifier)
+            Tab.SETTINGS -> SettingsScreen(
+                powerStatus, storage, sync,
+                onSaveUpload = { viewModel.saveUpload(it) },
+                onDisableUpload = { viewModel.disableUpload() },
+                onTestUpload = viewModel::testConnection,
+                onUploadNow = viewModel::uploadNow,
+                modifier = modifier,
+            )
         }
     }
 }

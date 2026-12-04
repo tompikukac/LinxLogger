@@ -11,12 +11,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * Version history (schemas exported to app/schemas/, committed):
  *  1 — readings (M8)
  *  2 — readings_hourly + readings_daily (M9 retention)
+ *  3 — readings.uploadedAt + index (M10b upload state; existing rows = waiting)
  * Every version bump needs a Migration (+ a MigrationTestHelper test); never use
  * fallbackToDestructiveMigration (it would delete the user's glucose history).
  */
 @Database(
     entities = [ReadingEntity::class, HourlyEntity::class, DailyEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -34,7 +35,13 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL(SQL_DAILY_INDEX)
             }
         }
-        val MIGRATIONS = arrayOf(MIGRATION_1_2)
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `readings` ADD COLUMN `uploadedAt` INTEGER")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_readings_uploadedAt` ON `readings` (`uploadedAt`)")
+            }
+        }
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 
         @Volatile private var instance: AppDatabase? = null
 

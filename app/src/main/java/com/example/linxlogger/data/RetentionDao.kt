@@ -10,8 +10,13 @@ import kotlinx.coroutines.flow.Flow
 abstract class RetentionDao {
 
     // ── raw → hourly ─────────────────────────────────────────────────────
-    @Query("SELECT MIN(epochMillis) FROM readings WHERE epochMillis < :before")
-    abstract suspend fun oldestRawBefore(before: Long): Long?
+    /** Oldest raw reading in [from, before) — the job walks forward with [from]. */
+    @Query("SELECT MIN(epochMillis) FROM readings WHERE epochMillis >= :from AND epochMillis < :before")
+    abstract suspend fun oldestRawBetween(from: Long, before: Long): Long?
+
+    /** Readings in [from, to) not uploaded yet (M10b upload guard). */
+    @Query("SELECT COUNT(*) FROM readings WHERE uploadedAt IS NULL AND epochMillis >= :from AND epochMillis < :to")
+    abstract suspend fun pendingUploadCount(from: Long, to: Long): Int
 
     @Query("SELECT epochMillis, mgdl, status, sensorMac FROM readings WHERE epochMillis >= :from AND epochMillis < :to")
     abstract suspend fun rawPoints(from: Long, to: Long): List<RawPoint>

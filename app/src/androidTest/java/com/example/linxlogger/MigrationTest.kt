@@ -37,4 +37,25 @@ class MigrationTest {
         db.query("SELECT COUNT(*) FROM readings_hourly").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
         db.query("SELECT COUNT(*) FROM readings_daily").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
     }
+
+    @Test fun v2ToV3AddsUploadStateAndExistingReadingsWait() {
+        helper.createDatabase(dbName, 2).apply {
+            execSQL(
+                """INSERT INTO readings (sessionStartMillis, timeOffsetMin, epochMillis, mgdl, status, calTemp, warning, sensorMac, receivedAtMillis)
+                   VALUES (1000, 7, 421000, 88.0, 0, 0, 0, 'DE:AD:BE:EF:00:01', 0)"""
+            )
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(dbName, 3, true, *AppDatabase.MIGRATIONS)
+        db.query("SELECT mgdl, uploadedAt IS NULL FROM readings WHERE timeOffsetMin = 7").use {
+            it.moveToFirst()
+            assertEquals(88.0, it.getDouble(0), 0.0)
+            assertEquals(1, it.getInt(1))   // existing readings are waiting for upload
+        }
+    }
+
+    @Test fun v1ToV3InOneGo() {
+        helper.createDatabase(dbName, 1).close()
+        helper.runMigrationsAndValidate(dbName, 3, true, *AppDatabase.MIGRATIONS).close()
+    }
 }

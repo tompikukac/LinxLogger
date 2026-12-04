@@ -9,13 +9,16 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.example.linxlogger.upload.UploadStore
 import java.util.concurrent.TimeUnit
 
 /** Runs [RetentionJob]: daily, and once at app start (see [schedule]). */
 class RetentionWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = try {
-        val r = RetentionJob(AppDatabase.get(applicationContext).retentionDao()).run()
+        // Upload set up (M10b) ⇒ keep readings that haven't reached the server raw (≤ 60 days).
+        val keepUnuploaded = UploadStore(applicationContext).config() != null
+        val r = RetentionJob(AppDatabase.get(applicationContext).retentionDao(), keepUnuploaded = keepUnuploaded).run()
         if (r.hoursRolledUp > 0 || r.daysRolledUp > 0) {
             Log.i(TAG, "Retention: ${r.rawDeleted} readings → ${r.hoursRolledUp} hourly, " +
                 "${r.hourlyDeleted} hourly → ${r.daysRolledUp} daily")

@@ -150,7 +150,7 @@ LinxLogger/
 │       │       │   ├── Backfill.kt        # pure: RACP start offset (resume / initial 3 h / 24 h cap)
 │       │       │   └── Trend.kt           # trend arrow from recent readings
 │       │       ├── data/
-│       │       │   ├── AppDatabase.kt     # Room DB v2 (singleton, MIGRATION_1_2), schemas exported to app/schemas/
+│       │       │   ├── AppDatabase.kt     # Room DB v3 (singleton, MIGRATION_1_2, MIGRATION_2_3), schemas exported to app/schemas/
 │       │       │   ├── ReadingEntity.kt   # readings table, PK (session start, time offset)
 │       │       │   ├── ReadingDao.kt      # insert-ignore, observe session, max offset
 │       │       │   ├── Retention.kt       # pure: 14 d raw / 60 d hourly / daily boundaries, aggregation (M9)
@@ -162,6 +162,8 @@ LinxLogger/
 │       │       │   ├── DeviceScanner.kt   # bonded + connected + scan → candidates
 │       │       │   ├── DeviceSelection.kt # pure auto-selection logic (unit-tested)
 │       │       │   └── DeviceStore.kt     # DataStore persistence of the chosen sensor
+│       │       ├── upload/            # M10b: UploadConfig/Settings, UploadStore, Nightscout (pure), NightscoutUploader,
+│       │       │                      #        UploadBatch (pure), SyncWorker, SyncStatus(Text), UploadRepository
 │       │       ├── power/
 │       │       │   ├── PowerAdvice.kt         # pure: vendor detection + steps
 │       │       │   └── PowerSettings.kt       # status + intents to fix it
@@ -192,8 +194,9 @@ LinxLogger/
 │           ├── NotificationContentTest.kt # notification text
 │           ├── PowerAdviceTest.kt     # vendor detection + battery steps
 │           ├── PersistenceTest.kt     # backfill offsets + entity mapping
-│           └── RetentionTest.kt       # retention boundaries, DST days, weighting, severe exclusion
-│       └── androidTest/…/             # on device: ReadingDaoTest, MigrationTest (v1→v2), RetentionJobTest (90 days synthetic)
+│           ├── RetentionTest.kt       # retention boundaries, DST days, weighting, severe exclusion
+│           └── UploadTest.kt          # URL/secret/name rules, Nightscout mapping, HTTP results, batches + trend, status text, upload guard
+│       └── androidTest/…/             # on device: ReadingDaoTest, MigrationTest (v1→v2→v3), RetentionJobTest (90 days synthetic), UploadSyncTest (fake server)
 ```
 
 ## Milestones
@@ -301,7 +304,7 @@ Steady state ≈ 2–3 MB instead of ~0.2 MB/day growing forever.
 - **Buckets:** hourly = UTC epoch hour (DST-proof). Daily = **local calendar day** (store the local date, e.g. `2026-12-04`, plus its start millis; DST days have 23/25 h). Daily is built from hourly rows, weighted by `count`.
 - **Excluded from averages:** CRC failures (never stored) and readings flagged **severe** (`SensorStatus.isSevere`).
 - **Job:** WorkManager periodic (daily) + once on app start; idempotent. In one transaction per bucket: write the aggregate, then delete its source rows. Only complete buckets older than the boundary are processed.
-- **Upload guard (added in M10b, not in M9):** raw readings that are **not yet uploaded** are not downsampled at 14 days; they're kept raw until uploaded, hard cap 60 days. ⚠ Open decision for M10b: confirm with the user (alternative: strict 14-day rule, older un-uploaded data is then only available as hourly averages, which are not uploaded). M9 applies the strict 14-day rule (there is no upload yet); M10b adds the `uploadedAt` condition to `RetentionDao.oldestRawBefore`/`rollUpHour`.
+- **Upload guard (added in M10b, ✅ implemented):** raw readings that are **not yet uploaded** are not downsampled at 14 days; they're kept raw until uploaded, hard cap 60 days. **Decided 2026-12-04: keep raw until uploaded** (strict 14-day rule rejected); only while upload is configured. M9 applies the strict 14-day rule (there is no upload yet); M10b adds the `uploadedAt` condition to `RetentionDao.oldestRawBefore`/`rollUpHour`.
 - **Room migration v1 → v2** (adds the two tables) with a `MigrationTestHelper` test. Never destructive.
 - UI: the 24 h history keeps reading raw rows. Longer ranges come in M15.
 - **Done when:** unit tests cover bucket boundaries, DST days, weighting and severe exclusion; migration test passes on the device; a DB seeded with 90 days of synthetic data ends up with the expected row counts and no raw row older than 14 days.
@@ -336,7 +339,10 @@ Optional `server/seed.sh`: post a few days of synthetic readings to look at the 
 
 **Done when:** `docker compose up -d` brings up Mongo + two user instances on the notebook (arm64); the smoke test passes for both users; the Nightscout site opens in the notebook's browser **and in the phone's browser** at `http://<notebook LAN IP>:1337` and shows mmol/L; data survives `docker compose down && docker compose up -d`; a wrong secret is rejected. No app changes in this milestone.
 
-### M10b — App → Server Upload: Local Wi-Fi, Multi-User, Incremental
+### M10b — App → Server Upload: Local Wi-Fi, Multi-User, Incremental (implemented 2026-12-04, end-to-end verified on the phone)
+**Implementation:** package `upload/` — `UploadConfig` + `UploadSettings` (pure validation: user name, secret ≥ 12, URL normalisation; `http://` only for private hosts incl. Tailscale 100.64/10, `*.local`, `*.lan`), `UploadStore` (DataStore `upload`: config + last sync/error + `blockedConfig` fingerprint after a permanent error), `Nightscout` (pure: SHA-1, direction, entry with `yyyy-MM-dd'T'HH:mm:ss.SSSXXX`, HTTP/exception → `UploadResult`), `NightscoutUploader` (Retrofit 2.11 + kotlinx.serialization, OkHttp **without any logging interceptor**), `UploadBatch` (pure: per-reading trend from the 15 min before it in the same session; severe ⇒ skipped), `SyncWorker` (batches of 500 oldest first, mark after 2xx, in-process `Mutex`; `nudge` = expedited unique KEEP on new rows, `runNow` = REPLACE + force, periodic 15 min; backoff exponential from 30 s), `SyncStatus`/`SyncStatusText` (pure status line), `UploadRepository` (held by `LinxApp`; changing the server URL resets `uploadedAt` so everything still on the phone is re-sent). DB **v3**: `readings.uploadedAt` (null = waiting, 0 = skipped) + index; existing rows start as waiting. **Retention guard (user decision 2026-12-04: keep raw until uploaded):** with upload configured, an hour holding waiting readings is not rolled up until uploaded, hard cap 60 days (`Retention.canRollUpHour`). UI: Settings → "Server upload" card (user name, address, secret with Show/Hide, Test connection, Save, Upload now, Turn off) + status line; Glucose tab shows "<user> · Server: synced 23:42 · 0 waiting". Manifest: `INTERNET`, `ACCESS_NETWORK_STATE`, `network_security_config.xml` (cleartext allowed; the app restricts it).
+**Verified:** 112 unit tests; 15 on-device tests (`MigrationTest` 1→2, 2→3, 1→3; `UploadSyncTest` with a fake server: batching 500/500/234, unreachable resumes without repeats, permanent error marks nothing, severe skipped, reset, retention guard on/off); real DB migrated to v3 on the phone (735 readings waiting). **End-to-end (2026-12-04):** after Save, the whole history (771 readings, 08:23 → now) was on the notebook server within a minute — one entry per timestamp (no duplicates), single `device` "LinxLogger · <user>", directions Flat/FortyFiveUp, `None` only for the first minutes (< 5 points). Live readings then arrive ~20 s after the sensor stores them (record :38, on the server before the next :58). Pending: Doze behaviour of the expedited upload (screen off for a long time), away-from-home backlog (T2), wrong-secret error on the phone.
+
 The app side, against the server from **M10a**. The server (**self-hosted Nightscout in Docker**) is on the **local network**, reached by an IP address (e.g. `http://192.168.1.20:1337`). The phone uploads **whatever is new since the last successful upload** whenever it can reach the server — that may be every minute at home, or after weeks away. Replaces the earlier "M10 — Data Integrity & Sync": the time offset is already the sequence number, Room's primary key and Nightscout's `date`+`type` de-duplicate, sync status is part of this milestone.
 
 #### Users
@@ -514,4 +520,4 @@ Goal: prove the app copes with failures. Record every run in the **test log** be
 | — | Join-only: next real signal drop | ⏳ expect: Linx app reconnects first, we join ~2 s later |
 
 ## Current Status
-M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. M9: retention implemented (14 d raw → hourly → daily), DB v2 migrated on the phone. 82 unit tests + 6 on-device tests pass. M10a: home server (Nightscout per user in Docker on the notebook) running and smoke-tested. Next milestone: M10b (app upload) — **only when the user asks**. Open decision before M10b: retention of un-uploaded readings. Decided: M10a server = Docker on the dev notebook, one Nightscout per user; later moved to a Synology NAS (M12), then Tailscale (M13).
+M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. M9: retention implemented (14 d raw → hourly → daily), DB v2 migrated on the phone. M10a: home server (Nightscout per user in Docker on the notebook) running and smoke-tested. M10b: upload implemented and verified end to end (history + live readings on the notebook server), DB v3; 112 unit tests + 15 on-device tests pass. Next milestone: M11 (alarms) — **only when the user asks**. Decided: M10a server = Docker on the dev notebook, one Nightscout per user; later moved to a Synology NAS (M12), then Tailscale (M13).

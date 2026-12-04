@@ -23,11 +23,16 @@
     <!-- M7: direct "let app always run in background" dialog -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!-- M10b: upload to the user's Nightscout server -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
 
     <application
         android:name=".LinxApp"
         android:allowBackup="false"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:label="LinxLogger"
         android:theme="@style/Theme.LinxLogger">
 

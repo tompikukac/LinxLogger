@@ -18,7 +18,7 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - ✅ **Bottom navigation with three tabs:**
   - **Glucose** (default) — current value on a card coloured by range (blue < 3.0, turquoise 3.0–3.9, green 3.9–10.0, yellow 10.0–13.0, red > 13.0 mmol/L; grey when the reading is old or the sensor reports a fault), trend and age, sensor warnings, and the last 24 hours of readings as a **chart** (line coloured by range like the card, target range 3.9–10.0 mmol/L shaded, gaps shown as breaks) or as a **list** — switch with the button in the top-right corner. No connection controls here; a one-line notice appears if readings aren't flowing.
   - **Sensor** — connection status, sensor name and day, Connect / Disconnect, Refresh now, and the Bluetooth event log.
-  - **Settings** — background-running status with fixes (a red dot on the tab while Android may stop the app), and how many readings are stored.
+  - **Settings** — server upload, background-running status with fixes (a red dot on the tab while Android may stop the app), and how many readings are stored.
 
 ### Sensor connection
 - ✅ **Runs alongside the Linx app** — both apps are connected to the sensor at the same time; the Linx app is not disturbed.
@@ -61,9 +61,11 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 ### Server
 - ✅ **Home server** — self-hosted Nightscout in Docker (`server/`), one private site per user, shown in mmol/L; a test script checks it without the app. See [`server/README.md`](server/README.md).
 
+- ✅ **Upload to your own server** — set the server address, API secret and your user name in Settings (with "Test connection"). Every new reading is uploaded within about a minute when the server is reachable; away from home readings wait and everything is sent once back (oldest first, no duplicates). Trend arrows included. The status shows "synced 23:42 · 0 waiting" or "Server not reachable · 1 234 waiting since 3 Dec".
+- 🧪 **Multiple users** — each phone uploads under its own user name to its own Nightscout site.
+- 🧪 **Nothing lost while away** — readings that haven't reached the server are kept in full detail (up to 2 months) instead of being averaged after 2 weeks.
+
 ### Planned
-- 🔜 **Upload to your own server** — on the home Wi-Fi first; uploads everything new since the last upload, even after weeks away; status shows what is waiting.
-- 🔜 **Multiple users** — set a user name in the app; each user gets their own Nightscout site on the server.
 - 🔜 **Low / high glucose alarms** — urgent low, low and high thresholds in mmol/L, optional signal-loss alarm; snooze, works with the screen off. Secondary to the Linx app's own alarms.
 - 🔜 **Always-on server** on a Synology NAS at home.
 - 🔜 **Upload from anywhere** via Tailscale (private network, HTTPS).
@@ -84,5 +86,5 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 3. Unit tests: `./gradlew :app:testDebugUnitTest`
 
 ## Tech
-Kotlin · Jetpack Compose · Android BLE (GATT) · Room · DataStore · WorkManager · foreground service · AlarmManager watchdog.
+Kotlin · Jetpack Compose · Android BLE (GATT) · Room · DataStore · WorkManager · Retrofit/OkHttp · foreground service · AlarmManager watchdog.
 Protocol details and design notes are in [`CLAUDE.md`](CLAUDE.md).

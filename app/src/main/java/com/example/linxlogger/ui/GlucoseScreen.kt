@@ -24,6 +24,8 @@ import com.example.linxlogger.ble.CgmParser
 import com.example.linxlogger.ble.GlucoseReading
 import com.example.linxlogger.ble.SessionInfo
 import com.example.linxlogger.ble.Trend
+import com.example.linxlogger.upload.SyncStatus
+import com.example.linxlogger.upload.SyncStatusText
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -37,11 +39,13 @@ fun GlucoseScreen(
     session: SessionInfo?,
     storedCount: Int,
     style: MeasurementStyle,
+    sync: SyncStatus,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GlucoseCard(readings = readings, session = session, style = style)
         ConnectionHint(state)
+        SyncLine(sync)
         // Chart by default; the top-right button switches to the list and back.
         var showList by rememberSaveable { mutableStateOf(false) }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -67,6 +71,20 @@ fun GlucoseScreen(
             GlucoseChart(readings = readings, modifier = Modifier.weight(1f))
         }
     }
+}
+
+/** "Alice · Server: synced 23:42 · 0 waiting" — only when upload is set up. */
+@Composable
+private fun SyncLine(sync: SyncStatus) {
+    val config = sync.config ?: return
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); now = System.currentTimeMillis() } }
+    Text(
+        "${config.userName} · ${SyncStatusText.line(sync, now)}",
+        style = MaterialTheme.typography.bodySmall,
+        color = if (SyncStatusText.isProblem(sync)) MaterialTheme.colorScheme.error
+        else MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }
 
 /** One line under the value when readings aren't flowing — details live on the Sensor tab. */

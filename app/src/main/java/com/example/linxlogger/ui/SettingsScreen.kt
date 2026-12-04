@@ -10,16 +10,30 @@ import androidx.compose.ui.unit.dp
 import com.example.linxlogger.BuildConfig
 import com.example.linxlogger.StorageStats
 import com.example.linxlogger.power.PowerStatus
+import com.example.linxlogger.upload.SyncStatus
+import com.example.linxlogger.upload.UploadConfig
 
-/** Tab 3: general settings — background running, storage; more settings land here later. */
+/** Tab 3: general settings — server upload, background running, storage. */
 @Composable
-fun SettingsScreen(powerStatus: PowerStatus, storage: StorageStats, modifier: Modifier = Modifier) {
+fun SettingsScreen(
+    powerStatus: PowerStatus,
+    storage: StorageStats,
+    sync: SyncStatus,
+    onSaveUpload: (UploadConfig) -> Unit,
+    onDisableUpload: () -> Unit,
+    onTestUpload: suspend (UploadConfig) -> Result<String>,
+    onUploadNow: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        Text("Server upload", style = MaterialTheme.typography.titleSmall)
+        UploadCard(sync, onSaveUpload, onDisableUpload, onTestUpload, onUploadNow)
+
         Text("Background running", style = MaterialTheme.typography.titleSmall)
         PowerCard(powerStatus)
 
