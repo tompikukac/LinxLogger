@@ -1,0 +1,190 @@
+package com.example.linxlogger.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.linxlogger.ble.BleState
+import com.example.linxlogger.ble.CgmParser
+import com.example.linxlogger.ble.GlucoseReading
+import com.example.linxlogger.ble.SessionInfo
+import com.example.linxlogger.ble.Trend
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.*
+
+internal fun Double.mmolText() = String.format(Locale.US, "%.1f", this)
+
+/** Tab 1 (default): current value + the readings log. No connection controls here. */
+@Composable
+fun GlucoseScreen(
+    state: BleState,
+    readings: List<GlucoseReading>,
+    session: SessionInfo?,
+    storedCount: Int,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        GlucoseCard(readings = readings, session = session)
+        ConnectionHint(state)
+        Text(
+            "Readings — last 24 h (${readings.size}) · $storedCount stored",
+            style = MaterialTheme.typography.titleSmall
+        )
+        if (readings.isEmpty()) {
+            Text(
+                "No readings yet",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            HistoryList(readings = readings, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+/** One line under the value when readings aren't flowing — details live on the Sensor tab. */
+@Composable
+private fun ConnectionHint(state: BleState) {
+    val text = when (state) {
+        is BleState.Ready -> return
+        is BleState.Connecting, is BleState.DiscoveringServices, is BleState.Connected -> "Connecting to the sensor…"
+        is BleState.WaitingForSensor -> "Sensor out of reach — reconnecting"
+        is BleState.BluetoothOff -> "Bluetooth is off"
+        is BleState.SessionEnded -> "Sensor session ended — see the Sensor tab"
+        is BleState.Disconnected -> "Not connected — connect on the Sensor tab"
+        is BleState.Error -> "Error: ${state.message}"
+    }
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+}
+
+@Composable
+fun GlucoseCard(readings: List<GlucoseReading>, session: SessionInfo?) {
+    val latest = readings.lastOrNull()
+    // Conditions from the latest record and from the live CGM Status, deduplicated
+    val warnings = remember(latest, session) {
+        ((latest?.record?.annunciation?.messages ?: emptyList()) +
+            (session?.status?.messages ?: emptyList())).distinct()
+    }
+    val severe = latest?.record?.annunciation?.isSevere == true || session?.status?.isSevere == true
+    val trend = remember(readings) {
+        Trend.from(readings.takeLast(Trend.WINDOW_MIN).map { it.record.timeOffsetMin to it.mmol })
+    }
+    // Tick every 15 s so "x min ago" stays current
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) { delay(15_000); now = System.currentTimeMillis() }
+    }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+      Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (latest == null) {
+                Text("— mmol/L", style = MaterialTheme.typography.headlineMedium)
+            } else {
+                Text(
+                    latest.mmol.mmolText(),
+                    fontSize = 48.sp,
+                    fontWeight = FontWeight.Bold,
+                    // A severe sensor condition makes the value unreliable: grey it out
+                    color = if (severe) MaterialTheme.colorScheme.outline
+                    else MaterialTheme.colorScheme.onSurface
+                )
+                Column {
+                    Text("mmol/L  ${trend.arrow}", style = MaterialTheme.typography.titleMedium)
+                    val ageMin = ((now - latest.epochMillis) / 60_000).coerceAtLeast(0)
+                    Text(
+                        if (ageMin == 0L) "just now" else "$ageMin min ago",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (ageMin > 5) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        for (w in warnings) {
+            Text(
+                "⚠ $w",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+      }
+    }
+}
+
+private sealed interface HistoryRow {
+    val key: String
+    data class Reading(val r: GlucoseReading) : HistoryRow {
+        override val key get() = "r${r.record.timeOffsetMin}"
+    }
+    data class Gap(val missingMin: Int, val afterOffset: Int) : HistoryRow {
+        override val key get() = "g$afterOffset"
+    }
+}
+
+/** Newest first, with a marker row wherever minutes are missing. */
+@Composable
+fun HistoryList(readings: List<GlucoseReading>, modifier: Modifier = Modifier) {
+    val fmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val rows = remember(readings) {
+        val gaps = CgmParser.findGaps(readings.map { it.record.timeOffsetMin })
+            .associateBy { it.afterOffset }
+        buildList {
+            for (r in readings.asReversed()) {
+                // A gap "after" offset X sits just above X in a newest-first list
+                gaps[r.record.timeOffsetMin]?.let { add(HistoryRow.Gap(it.missingMin, it.afterOffset)) }
+                add(HistoryRow.Reading(r))
+            }
+        }
+    }
+    val listState = rememberLazyListState()
+
+    // Lazy lists keep the first visible item anchored, so items inserted above it
+    // (newer readings) would stay off-screen. Jump to the newest when it changes.
+    val newestKey = readings.lastOrNull()?.record?.timeOffsetMin
+    LaunchedEffect(newestKey) {
+        if (newestKey != null) listState.scrollToItem(0)
+    }
+
+    Card(modifier = modifier.fillMaxWidth()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            items(rows, key = { it.key }) { row ->
+                when (row) {
+                    is HistoryRow.Reading -> {
+                        val r = row.r
+                        val flag = if (r.record.annunciation.isEmpty) "" else "  ⚠"
+                        Text(
+                            "${fmt.format(Date(r.epochMillis))}   ${r.mmol.mmolText().padStart(4)} mmol/L$flag",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp
+                        )
+                    }
+                    is HistoryRow.Gap -> Text(
+                        "   ┄ ${row.missingMin} min missing ┄",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
+    }
+}

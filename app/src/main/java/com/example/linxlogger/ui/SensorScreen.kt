@@ -1,0 +1,172 @@
+package com.example.linxlogger.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.linxlogger.ble.BleState
+import com.example.linxlogger.ble.SessionInfo
+import com.example.linxlogger.device.CgmDevice
+import java.text.SimpleDateFormat
+import java.util.*
+
+/** Tab 2: everything Bluetooth — connection state, sensor, connect/disconnect, event log. */
+@Composable
+fun SensorScreen(
+    state: BleState,
+    device: CgmDevice?,
+    session: SessionInfo?,
+    log: List<String>,
+    onConnect: () -> Unit,
+    onDisconnect: () -> Unit,
+    onChangeSensor: () -> Unit,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        StatusCard(state = state, device = device, session = session, onChangeSensor = onChangeSensor)
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val active = state is BleState.Ready || state is BleState.Connected ||
+                state is BleState.WaitingForSensor || state is BleState.BluetoothOff
+            Button(
+                onClick = when (state) {
+                    is BleState.Disconnected, is BleState.Error -> onConnect
+                    is BleState.SessionEnded -> onChangeSensor
+                    else -> onDisconnect
+                },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (active) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                )
+            ) {
+                Text(
+                    when (state) {
+                        is BleState.Disconnected, is BleState.Error -> "Connect"
+                        is BleState.Connecting -> "Connecting…"
+                        is BleState.DiscoveringServices -> "Discovering…"
+                        is BleState.Connected -> "Setting up…"
+                        is BleState.Ready, is BleState.WaitingForSensor,
+                        is BleState.BluetoothOff -> "Disconnect"
+                        is BleState.SessionEnded -> "Choose sensor"
+                    }
+                )
+            }
+            if (state is BleState.Ready) {
+                OutlinedButton(onClick = onRefresh, modifier = Modifier.weight(1f)) { Text("Refresh now") }
+            }
+        }
+
+        Text("Event log", style = MaterialTheme.typography.titleSmall)
+        EventLog(log = log, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+fun StatusCard(state: BleState, device: CgmDevice?, session: SessionInfo?, onChangeSensor: () -> Unit) {
+    val label = when (state) {
+        is BleState.Disconnected -> "Disconnected"
+        is BleState.Connecting -> "Connecting…"
+        is BleState.Connected -> "Connected"
+        is BleState.DiscoveringServices -> "Discovering…"
+        is BleState.Ready -> "Ready — polling every minute"
+        is BleState.WaitingForSensor -> waitingText(state)
+        is BleState.BluetoothOff -> "Bluetooth is off — reconnects when it's turned on"
+        is BleState.SessionEnded ->
+            (if (state.stoppedEarly) "Sensor session stopped" else "Sensor session ended") +
+                " — switches automatically once the Linx app connects a new sensor"
+        is BleState.Error -> "Error: ${state.message}"
+    }
+    val color = when (state) {
+        is BleState.Disconnected, is BleState.Error, is BleState.BluetoothOff,
+        is BleState.SessionEnded -> MaterialTheme.colorScheme.error
+        is BleState.Connecting, is BleState.DiscoveringServices,
+        is BleState.WaitingForSensor -> MaterialTheme.colorScheme.tertiary
+        is BleState.Connected, is BleState.Ready -> MaterialTheme.colorScheme.primary
+    }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .background(color, shape = MaterialTheme.shapes.small)
+                )
+                Text(label, style = MaterialTheme.typography.bodyLarge)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Sensor: ${device?.label ?: "none"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onChangeSensor, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("Change", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            if (session != null) {
+                Text(
+                    sessionText(session),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+/** "Sensor out of reach — reconnecting (retry #3 at 00:12)" */
+private fun waitingText(state: BleState.WaitingForSensor): String {
+    val base = "Sensor out of reach — reconnecting"
+    val next = state.nextRetryAtMillis ?: return "$base…"
+    val at = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(next))
+    return "$base (fresh attempt #${state.attempt} at $at)"
+}
+
+/** "Sensor day 9 of 15 · ends Thu 10 Dec 18:07" */
+private fun sessionText(session: SessionInfo): String {
+    val now = System.currentTimeMillis()
+    val day = ((now - session.start.epochMillis) / 86_400_000L) + 1
+    val end = session.endsAtMillis ?: return "Sensor day $day"
+    val totalDays = (session.runTimeHours ?: 0) / 24
+    val fmt = SimpleDateFormat("EEE d MMM HH:mm", Locale.getDefault())
+    return if (now >= end) "Sensor session ended ${fmt.format(Date(end))}"
+    else "Sensor day $day of $totalDays · ends ${fmt.format(Date(end))}"
+}
+
+@Composable
+fun EventLog(log: List<String>, modifier: Modifier = Modifier) {
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(log.size) {
+        if (log.isNotEmpty()) listState.animateScrollToItem(log.size - 1)
+    }
+
+    Card(modifier = modifier.fillMaxWidth()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            items(log) { entry ->
+                Text(
+                    entry,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}

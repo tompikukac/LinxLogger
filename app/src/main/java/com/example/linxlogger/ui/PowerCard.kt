@@ -19,13 +19,12 @@ import com.example.linxlogger.power.PowerStep
 /**
  * Background-running status. Prominent (error colours) while Android can still
  * throttle the app; collapses to one line with optional phone-specific tips once OK.
- * Re-reads the status on every resume (e.g. returning from the settings screen).
  */
+/** Current background-running status, re-read on every resume (e.g. back from Settings). */
 @Composable
-fun PowerCard() {
+fun rememberPowerStatus(): PowerStatus {
     val context = LocalContext.current
     var status by remember { mutableStateOf(PowerSettings.status(context)) }
-
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -34,7 +33,11 @@ fun PowerCard() {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
+    return status
+}
 
+@Composable
+fun PowerCard(status: PowerStatus) {
     val steps = remember(status) { PowerAdvice.steps(status) }
     var expanded by remember { mutableStateOf(false) }
 
@@ -42,7 +45,7 @@ fun PowerCard() {
         // Fine at the Android level; vendor tips on demand.
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "Background running: allowed ✓",
+                "Allowed ✓",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f)

@@ -157,9 +157,12 @@ LinxLogger/
 │       │       │   ├── NotificationContent.kt # pure notification text builder
 │       │       │   └── BootReceiver.kt        # restart after boot / app update
 │       │       └── ui/
-│       │           ├── DevicePicker.kt  # sensor picker screen
-│       │           ├── PowerCard.kt     # background-running status + fixes
-│       │           └── MainScreen.kt  # Compose UI: status + sensor day, glucose card (mmol/L, trend, warnings), history with gaps, event log
+│       │           ├── MainScreen.kt    # shell: bottom navigation Glucose (default) · Sensor · Settings, picker overlay, Back → Glucose
+│       │           ├── GlucoseScreen.kt # tab 1: glucose card (mmol/L, trend, warnings), connection hint, 24 h readings with gaps
+│       │           ├── SensorScreen.kt  # tab 2: status card + sensor day, Connect/Disconnect, Refresh, event log
+│       │           ├── SettingsScreen.kt # tab 3: background running (PowerCard), version
+│       │           ├── DevicePicker.kt  # sensor picker screen (full-screen overlay)
+│       │           └── PowerCard.kt     # rememberPowerStatus() + background-running card (red badge on Settings tab when not OK)
 │       └── test/java/com/example/linxlogger/
 │           ├── CgmParserTest.kt       # parser + trend tests with real captured bytes
 │           ├── DeviceSelectionTest.kt # auto-selection rules

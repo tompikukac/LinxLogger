@@ -12,6 +12,12 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 
 ✅ = working, verified on a phone · 🧪 = implemented, not yet verified on a phone · 🔜 = planned
 
+### Screens
+- ✅ **Bottom navigation with three tabs:**
+  - **Glucose** (default) — current value, trend and age, sensor warnings, and the list of readings of the last 24 hours. No connection controls here; a one-line notice appears if readings aren't flowing.
+  - **Sensor** — connection status, sensor name and day, Connect / Disconnect, Refresh now, and the Bluetooth event log.
+  - **Settings** — background-running status with fixes; a red dot on the tab while Android may stop the app.
+
 ### Sensor connection
 - ✅ **Runs alongside the Linx app** — both apps are connected to the sensor at the same time; the Linx app is not disturbed.
 - ✅ **No pairing of its own** — uses the bond the Linx app created (the sensor accepts only paired phones).
