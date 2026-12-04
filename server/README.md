@@ -5,6 +5,8 @@ Self-hosted [Nightscout](https://nightscout.github.io/) in Docker, **one site pe
 - One MongoDB 4.4 container (not reachable from outside the Docker network) and one Nightscout 15.0.9 container per user, each on its own port with its own database, API secret and title.
 - Plain HTTP on the home network; **nobody can read the data without the user's API secret.**
 - Display in **mmol/L**. Uploads are always mg/dL (Nightscout's storage unit).
+- **Range 3.9–10.0 mmol/L** (very low < 3.0, very high > 13.9) — the international consensus, same as the app. Used by the chart lines and the reports: ☰ → **Reports** → *Distribution* shows time in range / above / below (TIR, TAR, TBR).
+- **Silent:** every Nightscout alarm and sound is off (glucose, stale-data, predictive, announcement and error-code alarms; the plugins that could still alarm are disabled). The Linx app stays the alarm source.
 
 ## Start
 

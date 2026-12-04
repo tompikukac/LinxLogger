@@ -20,6 +20,26 @@ x-nightscout-env: &nightscout-env
   # Minimal plugin set: we only store CGM readings.
   ENABLE: careportal dbsize
   SHOW_PLUGINS: dbsize
+  # No sound at all: the Linx app is the alarm source (LinxLogger's own alarms come in M11).
+  # Glucose alarms, "data is old" alarms, CGM error-code alarms off; the plugins that can
+  # still alarm (ar2 = predictive, simplealarms, treatmentnotify = announcements, errorcodes) disabled.
+  ALARM_TYPES: simple
+  ALARM_URGENT_HIGH: "off"
+  ALARM_HIGH: "off"
+  ALARM_LOW: "off"
+  ALARM_URGENT_LOW: "off"
+  ALARM_TIMEAGO_WARN: "off"
+  ALARM_TIMEAGO_URGENT: "off"
+  ERRORCODES_INFO: "off"
+  ERRORCODES_WARN: "off"
+  ERRORCODES_URGENT: "off"
+  DISABLE: ar2 simplealarms treatmentnotify errorcodes
+  # Range for reports (TIR/TAR/TBR) and chart lines — international consensus, same as the app.
+  # Always in mg/dL: 70 = 3.9, 180 = 10.0, 54 = 3.0, 250 = 13.9 mmol/L.
+  BG_TARGET_BOTTOM: "70"
+  BG_TARGET_TOP: "180"
+  BG_LOW: "54"
+  BG_HIGH: "250"
   THEME: colors
   NODE_ENV: production
   TZ: ${TZ:-Europe/Budapest}
