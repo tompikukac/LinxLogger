@@ -23,6 +23,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val state: StateFlow<BleState> = controller.state
     val readings: StateFlow<List<GlucoseReading>> = controller.readings
+    val storedCount: StateFlow<Int> = controller.storedCount
     val log: StateFlow<List<String>> = controller.log
     val session: StateFlow<SessionInfo?> = controller.session
     val device: StateFlow<CgmDevice?> = controller.device

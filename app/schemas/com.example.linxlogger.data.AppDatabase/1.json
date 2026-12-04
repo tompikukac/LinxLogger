@@ -1,0 +1,93 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "e2713dcbb09547eaa73a4d56923ff60e",
+    "entities": [
+      {
+        "tableName": "readings",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`sessionStartMillis` INTEGER NOT NULL, `timeOffsetMin` INTEGER NOT NULL, `epochMillis` INTEGER NOT NULL, `mgdl` REAL NOT NULL, `status` INTEGER NOT NULL, `calTemp` INTEGER NOT NULL, `warning` INTEGER NOT NULL, `sensorMac` TEXT NOT NULL, `receivedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`sessionStartMillis`, `timeOffsetMin`))",
+        "fields": [
+          {
+            "fieldPath": "sessionStartMillis",
+            "columnName": "sessionStartMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timeOffsetMin",
+            "columnName": "timeOffsetMin",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "epochMillis",
+            "columnName": "epochMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mgdl",
+            "columnName": "mgdl",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "calTemp",
+            "columnName": "calTemp",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "warning",
+            "columnName": "warning",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sensorMac",
+            "columnName": "sensorMac",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "receivedAtMillis",
+            "columnName": "receivedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "sessionStartMillis",
+            "timeOffsetMin"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_readings_epochMillis",
+            "unique": false,
+            "columnNames": [
+              "epochMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_readings_epochMillis` ON `${TABLE_NAME}` (`epochMillis`)"
+          }
+        ],
+        "foreignKeys": []
+      }
+    ],
+    "views": [],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e2713dcbb09547eaa73a4d56923ff60e')"
+    ]
+  }
+}

@@ -106,7 +106,7 @@ Response `06 00 <req op> <code>`: 01 success, 02 op not supported, 03 invalid op
 3. Enable notifications on `2AA7`, indications on `2A52`.
 4. First poll: RACP `≥ currentOffset − 179` (backfill 3 h). Then each poll: read `2AA9`, RACP `≥ lastOffset + 1`.
 5. **Adaptive timing:** records are stamped at session start + N min, i.e. always at the same second of the minute (`:38` for the current sensor). Next poll = next record's due time + 5 s (clamped 3–60 s); if a poll returned nothing, retry in 15 s. Latency ≈ 5 s after the CGM stores the record. A 60 s watchdog keeps polling alive if a round never completes.
-6. Records keyed by time offset (dedup), CRC-checked, max 1440 kept in memory. New session start ⇒ history cleared.
+6. Records CRC-checked and stored in Room keyed by (session start, time offset) — dedup by primary key (M8).
 
 ## Secrets handling
 - Device MAC address lives in `local.properties` (git-ignored)
@@ -132,10 +132,15 @@ LinxLogger/
 │       │       ├── MainViewModel.kt   # thin UI layer over SensorController
 │       │       ├── ble/
 │       │       │   ├── BleConstants.kt    # all UUIDs as constants
-│       │       │   ├── BleManager.kt      # GATT op queue, adaptive RACP polling, record store, state flows
+│       │       │   ├── BleManager.kt      # GATT op queue, adaptive RACP polling, record sink, state flows
 │       │       │   ├── CgmParser.kt       # pure Kotlin: 2AA7/2AAA/2AA9/2AAB parsing, SFLOAT, CRC, status bits, gaps
 │       │       │   ├── Reliability.kt     # pure: ReconnectBackoff, LinkDiagnosis (temporary loss vs session over)
+│       │       │   ├── Backfill.kt        # pure: RACP start offset (resume / initial 3 h / 24 h cap)
 │       │       │   └── Trend.kt           # trend arrow from recent readings
+│       │       ├── data/
+│       │       │   ├── AppDatabase.kt     # Room DB v1, schema exported to app/schemas/
+│       │       │   ├── ReadingEntity.kt   # readings table, PK (session start, time offset)
+│       │       │   └── ReadingDao.kt      # insert-ignore, observe session, max offset
 │       │       ├── device/
 │       │       │   ├── DeviceScanner.kt   # bonded + connected + scan → candidates
 │       │       │   ├── DeviceSelection.kt # pure auto-selection logic (unit-tested)
@@ -157,7 +162,9 @@ LinxLogger/
 │           ├── DeviceSelectionTest.kt # auto-selection rules
 │           ├── ReliabilityTest.kt     # backoff + loss classification
 │           ├── NotificationContentTest.kt # notification text
-│           └── PowerAdviceTest.kt     # vendor detection + battery steps
+│           ├── PowerAdviceTest.kt     # vendor detection + battery steps
+│           └── PersistenceTest.kt     # backfill offsets + entity mapping
+│       └── androidTest/…/ReadingDaoTest.kt # Room DAO on device (in-memory DB)
 ```
 
 ## Milestones
@@ -222,8 +229,14 @@ Done 2026-12-04, verified on device (Samsung, One UI 7, Android 15).
 - **Doze test** (forced deep idle, simulated unplug, 6 min): 6/6 readings, each ~1 s after the F003 tick; watchdog alarm delivered in Doze. Commands: `adb shell dumpsys battery unplug; adb shell dumpsys deviceidle force-idle` … `adb shell dumpsys deviceidle unforce; adb shell dumpsys battery reset`. Forcing Doze also affects the Linx app — ask the user first.
 - Not verified: real overnight Doze (unplugged, stationary), and behaviour if the Linx app is force-stopped (no F003 ticks ⇒ the Handler timer and the 5-min watchdog are the only drivers).
 
-### M8 — Local Database (Room)
-Persist all readings. Survive app crash and phone reboot. Natural key: (session start, time offset).
+### M8 — Local Database (Room) (implemented, verified on device except reboot)
+- **Room** (`data/`): `AppDatabase` v1 (`linxlogger.db`), table `readings`, **composite PK (sessionStartMillis, timeOffsetMin)**, index on `epochMillis`. Columns: raw `mgdl`, status/calTemp/warning octets, `epochMillis`, `sensorMac`, `receivedAtMillis`. Insert = `OnConflictStrategy.IGNORE` (records are immutable; backfill overlap is a no-op). KSP `2.0.21-1.0.28`, Room 2.6.1.
+- **Schemas exported** to `app/schemas/` (committed). M9 adds a table ⇒ bump version + write a `Migration`. **Never `fallbackToDestructiveMigration`** — it would wipe the glucose history.
+- **Data flow:** `BleManager` keeps no history any more. It passes CRC-valid records to `recordSink` → `SensorController` inserts them. The UI and the notification read `SensorController.readings` back from Room (last 24 h of the displayed session, window slides every 10 min). History is visible before the sensor reconnects (the newest stored session is shown at once).
+- **Resume instead of re-download:** when the session start is known, `SensorController` seeds `BleManager.seedLastOffset(maxOffset)` from the database; `Backfill.from()` (pure, tested) requests `≥ lastKnown + 1`, capped at 24 h (`MAX_MIN = 1440`); with no history `≥ current − 179`.
+- New session ⇒ no clearing; old readings stay in the DB under their own session key.
+- Verified: force-stop + restart ⇒ "Resuming after stored offset 12556", RACP `≥ 12557`, no re-download; DAO tests pass on device (`ReadingDaoTest`, in-memory DB: `am instrument -w -e class com.example.linxlogger.ReadingDaoTest com.example.linxlogger.test/androidx.test.runner.AndroidJUnitRunner` after installing the androidTest APK).
+- Not verified: actual phone reboot. No retention/pruning yet (~1 440 rows/day ≈ 0.2 MB/day — negligible).
 
 ### M9 — Data Sending Layer (Nightscout)
 Upload every reading to a **self-hosted Nightscout** instance (running in Docker). Depends on **M8** (Room is needed for the retry queue).
@@ -305,4 +318,4 @@ Sequence numbers, server-side deduplication, sync status UI. Time offset per ses
 Alert thresholds (mmol/L), debug screen, CSV export. Optional mg/dL toggle (default stays mmol/L).
 
 ## Current Status
-M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. 42 unit tests pass. Readings are still in memory only (lost when the process dies) — M8.
+M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. 48 unit tests + 4 on-device DAO tests pass. Next: M9 (Nightscout).

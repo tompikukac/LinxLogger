@@ -37,6 +37,7 @@ fun MainScreen(
     val readings by viewModel.readings.collectAsState()
     val log by viewModel.log.collectAsState()
     val session by viewModel.session.collectAsState()
+    val storedCount by viewModel.storedCount.collectAsState()
     val device by viewModel.device.collectAsState()
     val showPicker by viewModel.showPicker.collectAsState()
     val candidates by viewModel.candidates.collectAsState()
@@ -109,7 +110,10 @@ fun MainScreen(
             }
 
             if (readings.isNotEmpty()) {
-                Text("History (${readings.size})", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "History — last 24 h (${readings.size}) · $storedCount stored",
+                    style = MaterialTheme.typography.titleSmall
+                )
                 HistoryList(readings = readings)
             }
 

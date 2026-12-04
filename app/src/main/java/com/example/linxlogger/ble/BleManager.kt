@@ -128,9 +128,11 @@ class BleManager(private val context: Context) {
     private val _state = MutableStateFlow<BleState>(BleState.Disconnected)
     val state: StateFlow<BleState> = _state
 
-    /** Decoded readings, oldest first, one per minute, max [HISTORY_KEEP]. */
-    private val _readings = MutableStateFlow<List<GlucoseReading>>(emptyList())
-    val readings: StateFlow<List<GlucoseReading>> = _readings
+    /**
+     * Receives every new CRC-valid record (main thread) together with its session and
+     * sensor. The owner persists them (M8: Room); the UI reads them back from there.
+     */
+    var recordSink: ((session: SessionStart, sensorMac: String, records: List<CgmRecord>) -> Unit)? = null
 
     private val _log = MutableStateFlow<List<String>>(emptyList())
     val log: StateFlow<List<String>> = _log
@@ -143,7 +145,8 @@ class BleManager(private val context: Context) {
     private var currentOffset: Int? = null          // from CGM Status
     private var runTimeHours: Int? = null
     private var cgmStatus: SensorStatus = SensorStatus.NONE
-    private val records = sortedMapOf<Int, CgmRecord>() // keyed by time offset
+    /** Newest time offset we have for the current session (memory or database). */
+    private var lastKnownOffset: Int? = null
     private var racpBusy = false
     private var racpRequestedFrom = 0
     private var racpReceived = 0
@@ -412,12 +415,11 @@ class BleManager(private val context: Context) {
     }
 
     private fun resetSessionData() {
-        records.clear()
+        lastKnownOffset = null
         sessionStart = null
         currentOffset = null
         runTimeHours = null
         cgmStatus = SensorStatus.NONE
-        _readings.value = emptyList()
         _session.value = null
     }
 
@@ -477,10 +479,9 @@ class BleManager(private val context: Context) {
         // Refresh sensor status (battery low, malfunction, …) alongside the data.
         service.getCharacteristic(UUID.fromString(BleConstants.CGM_STATUS))?.let { readCharacteristic(it) }
 
-        // First fetch after (re)connect: backfill the last HISTORY_FETCH minutes.
-        // Afterwards: only records newer than the newest one we have.
-        val from = records.lastKeyOrNull()?.plus(1)
-            ?: ((currentOffset ?: 0) - HISTORY_FETCH_MIN + 1).coerceAtLeast(0)
+        // Resume after the newest record we have (seeded from the database on connect);
+        // with no history, backfill the last few hours. Capped at 24 h per request.
+        val from = Backfill.from(lastKnownOffset, currentOffset)
 
         // Opcode 0x01 Report Stored Records, operator 0x03 ≥, filter 0x01 Time Offset, uint16 LE
         val cmd = byteArrayOf(0x01, 0x03, 0x01, (from and 0xFF).toByte(), (from shr 8).toByte())
@@ -493,7 +494,18 @@ class BleManager(private val context: Context) {
         writeCharacteristic(racp, cmd, "RACP: records ≥ $from")
     }
 
-    private fun java.util.SortedMap<Int, CgmRecord>.lastKeyOrNull(): Int? = if (isEmpty()) null else lastKey()
+    /**
+     * The newest offset already stored for [sessionStartMillis] (from the database).
+     * Ignored if it belongs to a different session. Main thread.
+     */
+    fun seedLastOffset(sessionStartMillis: Long, offset: Int) {
+        if (sessionStart?.epochMillis != sessionStartMillis) return
+        val known = lastKnownOffset
+        if (known == null || offset > known) {
+            Log.d(tag, "Resuming after stored offset $offset")
+            lastKnownOffset = offset
+        }
+    }
 
     private fun onRacpResponse(v: ByteArray) {
         addLog("RACP: ${describeRacp(v)}")
@@ -519,7 +531,7 @@ class BleManager(private val context: Context) {
      */
     private fun scheduleNextPoll(gotNew: Boolean) {
         val start = sessionStart
-        val latest = records.lastKeyOrNull()
+        val latest = lastKnownOffset
         val delay = if (!gotNew || start == null || latest == null) {
             POLL_RETRY_EMPTY_MS
         } else {
@@ -561,25 +573,22 @@ class BleManager(private val context: Context) {
         if (parsed.isEmpty()) return addLog("⇐ 2AA7: unparsed ${value.toHex()}")
         val bad = parsed.count { !it.crcOk }
         if (bad > 0) addLog("✗ 2AA7: $bad record(s) failed CRC, dropped")
-        for (r in parsed) if (r.crcOk) records[r.timeOffsetMin] = r
-        racpReceived += parsed.size - bad
-        while (records.size > HISTORY_KEEP) records.remove(records.firstKey())
-        publishReadings()
-    }
-
-    private fun publishReadings() {
-        val start = sessionStart ?: return
-        _readings.value = records.values.map { GlucoseReading(it, it.epochMillis(start)) }
+        val good = parsed.filter { it.crcOk }
+        racpReceived += good.size
+        if (good.isEmpty()) return
+        lastKnownOffset = maxOf(lastKnownOffset ?: -1, good.maxOf { it.timeOffsetMin })
+        val session = sessionStart ?: return addLog("✗ 2AA7: records before session start is known, dropped")
+        val mac = currentMac ?: return
+        recordSink?.invoke(session, mac, good)
     }
 
     private fun onSessionStart(s: SessionStart) {
         if (sessionStart != null && sessionStart != s) {
-            addLog("New sensor session detected — clearing history")
-            records.clear()
+            addLog("New sensor session detected")
+            lastKnownOffset = null
         }
         sessionStart = s
         addLog("Session start: ${java.util.Date(s.epochMillis)}")
-        publishReadings()
         publishSession()
     }
 
@@ -851,9 +860,5 @@ class BleManager(private val context: Context) {
         const val SESSION_END_GRACE_MS = 90_000L
         const val RACP_RETRY_MS = 5_000L
         const val RACP_TIMEOUT_MS = 30_000L
-        /** Minutes of history to backfill on first connect. */
-        const val HISTORY_FETCH_MIN = 180
-        /** Max readings kept in memory (24 h at 1/min). Room persistence comes in M8. */
-        const val HISTORY_KEEP = 1440
     }
 }

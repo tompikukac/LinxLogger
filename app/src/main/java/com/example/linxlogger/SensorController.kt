@@ -5,6 +5,8 @@ import com.example.linxlogger.ble.BleManager
 import com.example.linxlogger.ble.BleState
 import com.example.linxlogger.ble.GlucoseReading
 import com.example.linxlogger.ble.SessionInfo
+import com.example.linxlogger.data.AppDatabase
+import com.example.linxlogger.data.ReadingEntity
 import com.example.linxlogger.device.CgmDevice
 import com.example.linxlogger.device.DeviceCandidate
 import com.example.linxlogger.device.DeviceScanner
@@ -12,10 +14,17 @@ import com.example.linxlogger.device.DeviceSelection
 import com.example.linxlogger.device.DeviceStore
 import com.example.linxlogger.device.SelectionReason
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.mapNotNull
@@ -27,6 +36,7 @@ import kotlinx.coroutines.launch
  * activities; [GlucoseService] keeps the process alive in the background.
  * Everything runs on the main thread.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class SensorController(context: Context) {
 
     private val appContext = context.applicationContext
@@ -35,11 +45,34 @@ class SensorController(context: Context) {
     private val bleManager = BleManager(appContext)
     private val deviceStore = DeviceStore(appContext)
     private val scanner = DeviceScanner(appContext)
+    private val readingDao = AppDatabase.build(appContext).readingDao()
 
     val state: StateFlow<BleState> = bleManager.state
-    val readings: StateFlow<List<GlucoseReading>> = bleManager.readings
     val log: StateFlow<List<String>> = bleManager.log
     val session: StateFlow<SessionInfo?> = bleManager.session
+
+    /**
+     * Session to show: the newest one in the database right away (history is visible
+     * before the sensor reconnects, e.g. after a reboot), then whatever the sensor reports.
+     */
+    private val displayedSession: Flow<Long?> = flow {
+        emit(readingDao.latestSessionStart())
+        emitAll(session.mapNotNull { it?.start?.epochMillis })
+    }.distinctUntilChanged()
+
+    /** Last 24 h of the displayed session, oldest first — read back from Room (survives restarts). */
+    val readings: StateFlow<List<GlucoseReading>> = displayedSession
+        .flatMapLatest { start ->
+            if (start == null) flowOf(emptyList())
+            // Re-query every few minutes so the 24 h window slides instead of growing.
+            else flow { while (true) { emit(System.currentTimeMillis() - DISPLAY_WINDOW_MS); delay(WINDOW_SLIDE_MS) } }
+                .flatMapLatest { since -> readingDao.observeSession(start, since) }
+                .map { rows -> rows.map { it.toReading() } }
+        }
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** Total readings stored on the phone (all sessions). */
+    val storedCount: StateFlow<Int> = readingDao.observeCount().stateIn(scope, SharingStarted.Eagerly, 0)
 
     /** The sensor we're using (persisted). */
     val device: StateFlow<CgmDevice?> = deviceStore.saved.stateIn(scope, SharingStarted.Eagerly, null)
@@ -52,6 +85,19 @@ class SensorController(context: Context) {
         private set
 
     init {
+        // Persist every new record. Duplicates (backfill overlap) are ignored by the primary key.
+        bleManager.recordSink = { session, mac, records ->
+            val now = System.currentTimeMillis()
+            val rows = records.map { ReadingEntity.from(it, session, mac, now) }
+            scope.launch { readingDao.insertAll(rows) }
+        }
+        // When a session becomes known, resume polling after the newest stored record
+        // instead of re-downloading (and so that gaps of any length up to 24 h are filled).
+        scope.launch {
+            session.mapNotNull { it?.start?.epochMillis }.distinctUntilChanged().collect { start ->
+                readingDao.maxOffset(start)?.let { bleManager.seedLastOffset(start, it) }
+            }
+        }
         // Persist the session end so a finished sensor is recognised after a restart.
         scope.launch {
             session.mapNotNull { it?.endsAtMillis }.distinctUntilChanged().collect { end ->
@@ -165,5 +211,7 @@ class SensorController(context: Context) {
 
     private companion object {
         const val SENSOR_CHANGE_CHECK_MS = 30_000L
+        const val DISPLAY_WINDOW_MS = 24 * 3_600_000L
+        const val WINDOW_SLIDE_MS = 10 * 60_000L
     }
 }
