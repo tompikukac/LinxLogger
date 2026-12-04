@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
@@ -37,6 +38,9 @@ import kotlinx.coroutines.launch
  * activities; [GlucoseService] keeps the process alive in the background.
  * Everything runs on the main thread.
  */
+/** Stored rows: per-minute readings (≤ 14 days), hourly (≤ 60 days) and daily aggregates. */
+data class StorageStats(val raw: Int, val hourly: Int, val daily: Int)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class SensorController(context: Context) {
 
@@ -46,7 +50,9 @@ class SensorController(context: Context) {
     private val bleManager = BleManager(appContext)
     private val deviceStore = DeviceStore(appContext)
     private val scanner = DeviceScanner(appContext)
-    private val readingDao = AppDatabase.build(appContext).readingDao()
+    private val database = AppDatabase.get(appContext)
+    private val readingDao = database.readingDao()
+    private val retentionDao = database.retentionDao()
 
     val state: StateFlow<BleState> = bleManager.state
     val log: StateFlow<List<String>> = bleManager.log
@@ -74,6 +80,12 @@ class SensorController(context: Context) {
 
     /** Total readings stored on the phone (all sessions). */
     val storedCount: StateFlow<Int> = readingDao.observeCount().stateIn(scope, SharingStarted.Eagerly, 0)
+
+    /** Rows per retention tier (Settings → Storage). */
+    val storage: StateFlow<StorageStats> = combine(
+        storedCount, retentionDao.observeHourlyCount(), retentionDao.observeDailyCount()
+    ) { raw, hourly, daily -> StorageStats(raw, hourly, daily) }
+        .stateIn(scope, SharingStarted.Eagerly, StorageStats(0, 0, 0))
 
     /** The sensor we're using (persisted). */
     val device: StateFlow<CgmDevice?> = deviceStore.saved.stateIn(scope, SharingStarted.Eagerly, null)

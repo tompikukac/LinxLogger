@@ -144,9 +144,14 @@ LinxLogger/
 │       │       │   ├── Backfill.kt        # pure: RACP start offset (resume / initial 3 h / 24 h cap)
 │       │       │   └── Trend.kt           # trend arrow from recent readings
 │       │       ├── data/
-│       │       │   ├── AppDatabase.kt     # Room DB v1, schema exported to app/schemas/
+│       │       │   ├── AppDatabase.kt     # Room DB v2 (singleton, MIGRATION_1_2), schemas exported to app/schemas/
 │       │       │   ├── ReadingEntity.kt   # readings table, PK (session start, time offset)
-│       │       │   └── ReadingDao.kt      # insert-ignore, observe session, max offset
+│       │       │   ├── ReadingDao.kt      # insert-ignore, observe session, max offset
+│       │       │   ├── Retention.kt       # pure: 14 d raw / 60 d hourly / daily boundaries, aggregation (M9)
+│       │       │   ├── AggregateEntities.kt # readings_hourly + readings_daily
+│       │       │   ├── RetentionDao.kt    # per-bucket roll-up transactions, tier counts
+│       │       │   ├── RetentionJob.kt    # applies the rules bucket by bucket (idempotent)
+│       │       │   └── RetentionWorker.kt # WorkManager: daily + on process start
 │       │       ├── device/
 │       │       │   ├── DeviceScanner.kt   # bonded + connected + scan → candidates
 │       │       │   ├── DeviceSelection.kt # pure auto-selection logic (unit-tested)
@@ -180,8 +185,9 @@ LinxLogger/
 │           ├── GlucoseRangeTest.kt    # range boundaries on the displayed value
 │           ├── NotificationContentTest.kt # notification text
 │           ├── PowerAdviceTest.kt     # vendor detection + battery steps
-│           └── PersistenceTest.kt     # backfill offsets + entity mapping
-│       └── androidTest/…/ReadingDaoTest.kt # Room DAO on device (in-memory DB)
+│           ├── PersistenceTest.kt     # backfill offsets + entity mapping
+│           └── RetentionTest.kt       # retention boundaries, DST days, weighting, severe exclusion
+│       └── androidTest/…/             # on device: ReadingDaoTest, MigrationTest (v1→v2), RetentionJobTest (90 days synthetic)
 ```
 
 ## Milestones
@@ -271,8 +277,11 @@ Order and dependencies. **Start a milestone only when the user explicitly asks f
 | M16 | Extras: CSV export, mg/dL toggle | M15 | Lowest priority |
 | T | Testing track (independent) | — | Run any time; items unlock as milestones land |
 
-### M9 — Data Retention & Downsampling
+### M9 — Data Retention & Downsampling (implemented 2026-12-04, verified with on-device tests)
 Keep the database bounded while keeping full detail where it matters.
+
+**Implementation:** pure rules in `data/Retention.kt` (boundaries, local days, `aggregate` excluding severe, weighted `Aggregate.merge`); tables `HourlyEntity` (PK `hourStartMillis`) / `DailyEntity` (PK `localDate`, index `dayStartMillis`) in `AggregateEntities.kt`; `RetentionDao` with one `@Transaction` per bucket (`rollUpHour`, `rollUpDay`: aggregate → merge into an existing row → upsert → delete sources); `RetentionJob` walks the data bucket by bucket (gaps skipped); `RetentionWorker` (WorkManager 2.10) daily + once per process start (`LinxApp.onCreate`). `AppDatabase` is now a process singleton (`AppDatabase.get`) shared by the controller and the worker. Raw boundary = whole UTC hour ≥ 14 days ago (raw kept 14 d to 14 d + 59 min). Settings tab shows the row count per tier.
+**Verified:** real DB migrated v1 → v2 on the phone (692 readings intact, polling resumed); `MigrationTest` (`MigrationTestHelper`, schemas are androidTest assets) and `RetentionJobTest` (90 days synthetic in memory: 20 160 raw / 1 116 hourly / 30 daily, DST day = 1 500 readings, severe excluded, second run no-op) pass on the device. Not yet observed: the first real roll-up (data is < 1 day old; first hourly rows on 18 Dec).
 
 | Age of reading | Stored as | Rows (approx.) |
 |---|---|---|
@@ -285,7 +294,7 @@ Steady state ≈ 2–3 MB instead of ~0.2 MB/day growing forever.
 - **Buckets:** hourly = UTC epoch hour (DST-proof). Daily = **local calendar day** (store the local date, e.g. `2026-12-04`, plus its start millis; DST days have 23/25 h). Daily is built from hourly rows, weighted by `count`.
 - **Excluded from averages:** CRC failures (never stored) and readings flagged **severe** (`SensorStatus.isSevere`).
 - **Job:** WorkManager periodic (daily) + once on app start; idempotent. In one transaction per bucket: write the aggregate, then delete its source rows. Only complete buckets older than the boundary are processed.
-- **Upload guard (added in M10):** raw readings that are **not yet uploaded** are not downsampled at 14 days; they're kept raw until uploaded, hard cap 60 days. ⚠ Open decision: confirm with the user (alternative: strict 14-day rule, older un-uploaded data is then only available as hourly averages, which are not uploaded).
+- **Upload guard (added in M10, not in M9):** raw readings that are **not yet uploaded** are not downsampled at 14 days; they're kept raw until uploaded, hard cap 60 days. ⚠ Open decision for M10: confirm with the user (alternative: strict 14-day rule, older un-uploaded data is then only available as hourly averages, which are not uploaded). M9 applies the strict 14-day rule (there is no upload yet); M10 adds the `uploadedAt` condition to `RetentionDao.oldestRawBefore`/`rollUpHour`.
 - **Room migration v1 → v2** (adds the two tables) with a `MigrationTestHelper` test. Never destructive.
 - UI: the 24 h history keeps reading raw rows. Longer ranges come in M15.
 - **Done when:** unit tests cover bucket boundaries, DST days, weighting and severe exclusion; migration test passes on the device; a DB seeded with 90 days of synthetic data ends up with the expected row counts and no raw row older than 14 days.
@@ -475,4 +484,4 @@ Goal: prove the app copes with failures. Record every run in the **test log** be
 | — | Join-only: next real signal drop | ⏳ expect: Linx app reconnects first, we join ~2 s later |
 
 ## Current Status
-M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. 66 unit tests + 4 on-device DAO tests pass. Next milestone: M9 (data retention) — **only when the user asks**. Open decision before M9/M10: retention of un-uploaded readings. Decided: M10 server = Docker on the dev notebook, one Nightscout per user; later moved to a Synology NAS (M12), then Tailscale (M13).
+M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. M9: retention implemented (14 d raw → hourly → daily), DB v2 migrated on the phone. 82 unit tests + 6 on-device tests pass. Next milestone: M10 (server upload) — **only when the user asks**. Open decision before M10: retention of un-uploaded readings. Decided: M10 server = Docker on the dev notebook, one Nightscout per user; later moved to a Synology NAS (M12), then Tailscale (M13).

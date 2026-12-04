@@ -30,6 +30,7 @@ fun MainScreen(
     val log by viewModel.log.collectAsState()
     val session by viewModel.session.collectAsState()
     val storedCount by viewModel.storedCount.collectAsState()
+    val storage by viewModel.storage.collectAsState()
     val device by viewModel.device.collectAsState()
     val showPicker by viewModel.showPicker.collectAsState()
     val candidates by viewModel.candidates.collectAsState()
@@ -100,7 +101,7 @@ fun MainScreen(
                 onRefresh = viewModel::refreshNow,
                 modifier = modifier,
             )
-            Tab.SETTINGS -> SettingsScreen(powerStatus, modifier)
+            Tab.SETTINGS -> SettingsScreen(powerStatus, storage, modifier)
         }
     }
 }

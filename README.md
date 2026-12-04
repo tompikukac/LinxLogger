@@ -18,7 +18,7 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - ✅ **Bottom navigation with three tabs:**
   - **Glucose** (default) — current value on a card coloured by range (blue < 3.0, turquoise 3.0–3.9, green 3.9–10.0, yellow 10.0–13.0, red > 13.0 mmol/L; grey when the reading is old or the sensor reports a fault), trend and age, sensor warnings, and the last 24 hours of readings as a **chart** (line coloured by range like the card, target range 3.9–10.0 mmol/L shaded, gaps shown as breaks) or as a **list** — switch with the button in the top-right corner. No connection controls here; a one-line notice appears if readings aren't flowing.
   - **Sensor** — connection status, sensor name and day, Connect / Disconnect, Refresh now, and the Bluetooth event log.
-  - **Settings** — background-running status with fixes; a red dot on the tab while Android may stop the app.
+  - **Settings** — background-running status with fixes (a red dot on the tab while Android may stop the app), and how many readings are stored.
 
 ### Sensor connection
 - ✅ **Runs alongside the Linx app** — both apps are connected to the sensor at the same time; the Linx app is not disturbed.
@@ -41,6 +41,7 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - ✅ **Gaps are filled automatically** — after an outage the missed readings (up to 24 h) are fetched from the sensor's own memory.
 - ✅ **History list** — last 24 hours, newest first, with "N min missing" rows for gaps and ⚠ on flagged readings.
 - ✅ **Private** — readings and settings are excluded from Google backup and phone-to-phone transfer.
+- 🧪 **Bounded storage** — every reading kept for 2 weeks, then hourly averages (with lowest/highest value) for 2 months, then daily averages forever; tidied up automatically once a day. Settings shows how much is stored. (Tested with 90 days of simulated data; the first real tidy-up happens after 2 weeks.)
 
 ### Reliability
 - ✅ **Runs in the background** — foreground service with a silent, ongoing notification.
@@ -58,7 +59,6 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - ✅ **Battery friendly** — no permanent wake locks; the phone is woken only briefly once a minute.
 
 ### Planned
-- 🔜 **Bounded storage** — every minute kept for 2 weeks, hourly averages (with min/max) for 2 months, daily averages after that.
 - 🔜 **Upload to your own server** (self-hosted Nightscout in Docker) — on the home Wi-Fi first; uploads everything new since the last upload, even after weeks away; status shows what is waiting.
 - 🔜 **Multiple users** — set a user name in the app; each user gets their own Nightscout site on the server.
 - 🔜 **Low / high glucose alarms** — urgent low, low and high thresholds in mmol/L, optional signal-loss alarm; snooze, works with the screen off. Secondary to the Linx app's own alarms.
@@ -81,5 +81,5 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 3. Unit tests: `./gradlew :app:testDebugUnitTest`
 
 ## Tech
-Kotlin · Jetpack Compose · Android BLE (GATT) · Room · DataStore · foreground service · AlarmManager watchdog.
+Kotlin · Jetpack Compose · Android BLE (GATT) · Room · DataStore · WorkManager · foreground service · AlarmManager watchdog.
 Protocol details and design notes are in [`CLAUDE.md`](CLAUDE.md).

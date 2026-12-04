@@ -8,11 +8,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.linxlogger.BuildConfig
+import com.example.linxlogger.StorageStats
 import com.example.linxlogger.power.PowerStatus
 
-/** Tab 3: general settings — background running for now; more settings land here later. */
+/** Tab 3: general settings — background running, storage; more settings land here later. */
 @Composable
-fun SettingsScreen(powerStatus: PowerStatus, modifier: Modifier = Modifier) {
+fun SettingsScreen(powerStatus: PowerStatus, storage: StorageStats, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
@@ -21,6 +22,20 @@ fun SettingsScreen(powerStatus: PowerStatus, modifier: Modifier = Modifier) {
     ) {
         Text("Background running", style = MaterialTheme.typography.titleSmall)
         PowerCard(powerStatus)
+
+        Text("Storage on this phone", style = MaterialTheme.typography.titleSmall)
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("${storage.raw} readings, one per minute (last 14 days)")
+                Text("${storage.hourly} hourly averages (14–60 days)")
+                Text("${storage.daily} daily averages (older)")
+                Text(
+                    "Older readings are averaged automatically, keeping the lowest and highest values.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
 
         HorizontalDivider()
         Text(
