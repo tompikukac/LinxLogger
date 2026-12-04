@@ -263,9 +263,10 @@ Order and dependencies. **Start a milestone only when the user explicitly asks f
 | M9 | Data retention & downsampling | M8 | Keeps the DB small; the 14-day raw window is the buffer for infrequent uploads (M10) |
 | M10 | Server upload v1 — local Wi-Fi, multi-user, incremental | M8, M9 | First server integration; upload happens when the phone is home |
 | M11 | Remote server access via Tailscale | M10 | Same upload, reachable from anywhere |
-| M12 | Code refactor | M10 | Refactor once the upload code exists, so it is covered too; makes T4 possible |
-| M13 | UI review & refactor | M9, M12 | Long-range history needs M9 aggregates; built on the cleaned-up state APIs |
-| M14 | Extras: alerts, CSV export, mg/dL toggle | M13 | Lowest priority |
+| M12 | Low / high glucose alarms | M8 | Independent of the server — can be pulled forward if wanted. Uses the existing Settings tab; placed before the refactors so those cover it too |
+| M13 | Code refactor | M10, M12 | Refactor once the upload and alarm code exist, so they are covered too; makes T4 possible |
+| M14 | UI review & refactor | M9, M13 | Long-range history needs M9 aggregates; built on the cleaned-up state APIs |
+| M15 | Extras: CSV export, mg/dL toggle | M14 | Lowest priority |
 | T | Testing track (independent) | — | Run any time; items unlock as milestones land |
 
 ### M9 — Data Retention & Downsampling
@@ -284,7 +285,7 @@ Steady state ≈ 2–3 MB instead of ~0.2 MB/day growing forever.
 - **Job:** WorkManager periodic (daily) + once on app start; idempotent. In one transaction per bucket: write the aggregate, then delete its source rows. Only complete buckets older than the boundary are processed.
 - **Upload guard (added in M10):** raw readings that are **not yet uploaded** are not downsampled at 14 days; they're kept raw until uploaded, hard cap 60 days. ⚠ Open decision: confirm with the user (alternative: strict 14-day rule, older un-uploaded data is then only available as hourly averages, which are not uploaded).
 - **Room migration v1 → v2** (adds the two tables) with a `MigrationTestHelper` test. Never destructive.
-- UI: the 24 h history keeps reading raw rows. Longer ranges come in M13.
+- UI: the 24 h history keeps reading raw rows. Longer ranges come in M14.
 - **Done when:** unit tests cover bucket boundaries, DST days, weighting and severe exclusion; migration test passes on the device; a DB seeded with 90 days of synthetic data ends up with the expected row counts and no raw row older than 14 days.
 
 ### M10 — Server Upload v1: Local Wi-Fi, Multi-User, Incremental
@@ -374,7 +375,37 @@ Upload from anywhere, not only at home: the server joins a **Tailscale** tailnet
 - Notes: Android allows **one VPN at a time** (conflicts with other VPN apps); Tailscale must stay allowed in the background; MagicDNS must be on for `ts.net` names.
 - **Done when:** away from home on mobile data, readings arrive within ~1 min; with Tailscale off, readings wait and arrive after it's turned on again.
 
-### M12 — Code Refactor
+### M12 — Low / High Glucose Alarms
+Warn the user when glucose is too low or too high — **strictly secondary to the Linx app's own alarms** (it stays the primary alarm source; ours must be clearly labelled "LinxLogger" so the two are never confused).
+
+#### Alarm types (thresholds in mmol/L, editable in Settings)
+| Alarm | Default threshold | Notes |
+|---|---|---|
+| **Urgent low** | < 3.0 (blue band) | Loudest; alarm sound, can bypass Do Not Disturb (if the user grants it); max snooze 15 min |
+| **Low** | < 3.9 (turquoise band) | Snooze 30 min default |
+| **High** | > 13.0 (red band) | Snooze 1 h default — high alarms cause alarm fatigue, so the default is the very-high band, not 10.0 |
+| **Signal loss** | no reading for 20 min | Optional; uses the same staleness logic as the grey card |
+| Rising / falling fast | trend ⇈ / ⇊ | Optional, off by default |
+- ⚠ **Open decision:** which alarms are on by default (proposal: urgent low on, the rest off until the user enables them).
+
+#### Behaviour
+- Evaluated on **every new stored reading** in the foreground service — no extra wake-ups needed: readings already arrive in Doze (F003 tick → poll) and `GlucoseService` is running.
+- **Noise protection:** a threshold must be crossed by **2 consecutive readings** (urgent low: 1) before alarming; the alarm clears when the value is back past the threshold by a margin (hysteresis, e.g. 0.2 mmol/L).
+- **Re-alert:** while still low/high after the snooze ends, alarm again.
+- **Never on unreliable data:** stale readings, CRC failures and readings flagged **severe** (`SensorStatus.isSevere`) don't trigger glucose alarms (stale ⇒ signal-loss alarm instead).
+- **Backfill:** readings older than ~10 min (fetched after a reconnect) don't trigger alarms; only the latest state does.
+- **Pure logic** in `AlarmEvaluator` (input: recent readings, thresholds, snooze/ack state, now → output: which alarm to raise/clear), fully unit-tested — no Android in it.
+
+#### Android side
+- Separate notification channels per alarm type (`alarm_urgent_low` with alarm audio attributes + vibration, `alarm_low`, `alarm_high`, `alarm_signal_loss`), **importance HIGH**, independent of the silent ongoing `glucose` channel. The user can change sound/vibration per channel in system settings.
+- Notification shows value, trend and age, coloured with the range colour; actions **Snooze** and **Dismiss**.
+- Urgent low: full-screen intent (`USE_FULL_SCREEN_INTENT`, Android 14+ needs the user's OK) so it shows over the lock screen; optional DND bypass (`ACCESS_NOTIFICATION_POLICY`).
+- Settings tab: on/off + threshold per alarm (mmol/L, 0.1 steps), snooze lengths, "Test alarm" button, link to the channel's system sound settings. Stored in DataStore.
+- Alarm history (raised / snoozed / cleared) in the event log.
+
+**Done when:** `AlarmEvaluator` tests cover thresholds, consecutive-reading rule, hysteresis, snooze/re-alert, stale/severe suppression and backfill; on the device a test alarm sounds with the screen off and in Doze, Snooze silences it for the set time, and it re-alerts if still out of range.
+
+### M13 — Code Refactor
 No behaviour change; verified by unit tests + a device run before/after.
 - **Split `BleManager`** (≈ 900 lines): GATT operation queue · connection/reconnect (backoff, Bluetooth receiver, watchdog entry) · CGM session + RACP polling · record hand-off.
 - **Abstract the GATT layer** behind an interface so connection logic can be unit-tested with a fake (enables T4).
@@ -383,13 +414,13 @@ No behaviour change; verified by unit tests + a device run before/after.
 - Package structure review, naming, dead code, lint warnings.
 - Keep pure logic pure (`CgmParser`, `Trend`, `Reliability`, `Backfill`, retention) and tested.
 
-### M13 — UI Review & Refactor
+### M14 — UI Review & Refactor
 - **Review first:** screenshots of every screen and state (connected, waiting, Bluetooth off, session ended, picker, battery card, settings, sync status); list problems; agree the changes with the user before implementing.
 - Likely topics: navigation (e.g. Now · History · Settings), a clearer main screen, **glucose chart**, **long-range history** (14 days raw, 60 days hourly, daily beyond — from M9), event log moved to a **debug screen**, user name visible, empty/error states, dark mode, large-font/accessibility, Compose previews.
 - Split `MainScreen.kt` into per-screen files with a view-state per screen.
 
-### M14 — Extras
-Alert thresholds (mmol/L) — strictly secondary to the Linx app's alarms; CSV export (raw + aggregates); optional mg/dL display (default stays mmol/L).
+### M15 — Extras
+CSV export (raw + aggregates); optional mg/dL display (default stays mmol/L). (Alarms moved to M12.)
 
 ### T — Testing Track (independent, run any time)
 Goal: prove the app copes with failures. Record every run in the **test log** below (date, result, notes). Tests that disturb the Linx app (Bluetooth toggle, forced Doze) need the user's OK first.
@@ -410,7 +441,9 @@ Goal: prove the app copes with failures. Record every run in the **test log** be
 
 **T3 — Data (after M9)**: retention boundaries, DST days, Room migrations (`MigrationTestHelper`), large DB performance.
 
-**T4 — Automated BLE failure tests (after M12)**: with a fake GATT layer — GATT 133, disconnect mid-poll, RACP busy (`0xFE`), RACP timeout, CRC failures, session change, Bluetooth off during setup.
+**T4 — Automated BLE failure tests (after M13)**: with a fake GATT layer — GATT 133, disconnect mid-poll, RACP busy (`0xFE`), RACP timeout, CRC failures, session change, Bluetooth off during setup.
+
+**T5 — Alarms (after M12)**: urgent low with the screen off / in Doze / in Do Not Disturb, snooze and re-alert, signal-loss alarm when walking out of range, no alarm on backfilled or stale data, alarm while the Linx app also alarms (no confusion).
 
 #### Test log
 | Date | Test | Result |
