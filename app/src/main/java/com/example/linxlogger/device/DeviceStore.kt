@@ -2,6 +2,7 @@ package com.example.linxlogger.device
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -15,6 +16,8 @@ class DeviceStore(private val context: Context) {
 
     private val keyMac = stringPreferencesKey("mac")
     private val keyName = stringPreferencesKey("name")
+    /** Session end of the saved sensor, so we know it's finished even after an app restart. */
+    private val keySessionEnd = longPreferencesKey("session_end")
 
     val saved: Flow<CgmDevice?> = context.deviceDataStore.data.map { prefs ->
         prefs[keyMac]?.let { CgmDevice(it, prefs[keyName]) }
@@ -24,8 +27,20 @@ class DeviceStore(private val context: Context) {
 
     suspend fun save(device: CgmDevice) {
         context.deviceDataStore.edit { prefs ->
+            // A different sensor has its own session — forget the old end time.
+            if (!device.mac.equals(prefs[keyMac], ignoreCase = true)) prefs.remove(keySessionEnd)
             prefs[keyMac] = device.mac
             if (device.name != null) prefs[keyName] = device.name else prefs.remove(keyName)
+        }
+    }
+
+    /** Session end (epoch millis) recorded for the saved sensor, if known. */
+    suspend fun sessionEnd(): Long? = context.deviceDataStore.data.first()[keySessionEnd]
+
+    /** Record the session end — only if [mac] is still the saved sensor. */
+    suspend fun saveSessionEnd(mac: String, endMillis: Long) {
+        context.deviceDataStore.edit { prefs ->
+            if (mac.equals(prefs[keyMac], ignoreCase = true)) prefs[keySessionEnd] = endMillis
         }
     }
 

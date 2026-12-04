@@ -13,7 +13,7 @@ Build an Android app that reads glucose data from a Linx CGM in **parallel** wit
 - **Units: always display mmol/L** (1 decimal). The CGM reports mg/dL; convert with `mg/dL ÷ 18.0182` (`MGDL_PER_MMOL` in `CgmParser.kt`). Store/transmit raw mg/dL internally, convert only for display.
 - **Never write to the CGM Specific Ops Control Point (`0x2AAC`)** — start/stop session commands would disrupt the Linx app's sensor session. Reads, CCCD writes and RACP *report* requests are safe.
 - Unit tests for protocol code use real captured bytes (`app/src/test/.../CgmParserTest.kt`). Run with `./gradlew :app:testDebugUnitTest`.
-- adb is at `~/Library/Android/sdk/platform-tools/adb` (not on PATH). Test phone: Samsung; its USB connection drops occasionally.
+- adb is at `~/Library/Android/sdk/platform-tools/adb` (not on PATH). Test phone: Samsung; its USB connection drops occasionally — check `adb devices` before installing (an `adb` command without a device blocks on "waiting for device"). The user often handles the phone while tests run; avoid automated taps unless needed, and `adb shell input tap` can double-fire.
 
 ## BLE Research Findings
 - **Parallel BLE connection confirmed** — both the Linx app and our app connect simultaneously; Android multiplexes both GATT clients over one link
@@ -132,6 +132,7 @@ LinxLogger/
 │       │       │   ├── BleConstants.kt    # all UUIDs as constants
 │       │       │   ├── BleManager.kt      # GATT op queue, adaptive RACP polling, record store, state flows
 │       │       │   ├── CgmParser.kt       # pure Kotlin: 2AA7/2AAA/2AA9/2AAB parsing, SFLOAT, CRC, status bits, gaps
+│       │       │   ├── Reliability.kt     # pure: ReconnectBackoff, LinkDiagnosis (temporary loss vs session over)
 │       │       │   └── Trend.kt           # trend arrow from recent readings
 │       │       ├── device/
 │       │       │   ├── DeviceScanner.kt   # bonded + connected + scan → candidates
@@ -142,7 +143,8 @@ LinxLogger/
 │       │           └── MainScreen.kt  # Compose UI: status + sensor day, glucose card (mmol/L, trend, warnings), history with gaps, event log
 │       └── test/java/com/example/linxlogger/
 │           ├── CgmParserTest.kt       # parser + trend tests with real captured bytes
-│           └── DeviceSelectionTest.kt # auto-selection rules
+│           ├── DeviceSelectionTest.kt # auto-selection rules
+│           └── ReliabilityTest.kt     # backoff + loss classification
 ```
 
 ## Milestones
@@ -165,13 +167,25 @@ Implemented (`device/` package):
 - `DeviceStore` — DataStore (`device` prefs: `mac`, `name`).
 - Auto-connect on launch when permissions are already granted (`MainActivity` → `autoStartOnce()`).
 - Picker screen (`ui/DevicePicker.kt`) via "Change" in the status card; CGM-like devices first, other paired devices behind a toggle. Re-picking the active sensor does not reconnect.
-- Auto-reconnect: on unexpected link loss state → `WaitingForSensor`, the GATT client stays open (autoConnect reconnects), history kept, first poll after reconnect backfills the gap. If not Ready within 30 s ⇒ fresh `connectGatt`. Not retried after a hard `Error`. Exponential backoff is M5.
+- Auto-reconnect: on unexpected link loss state → `WaitingForSensor`, the GATT client stays open (autoConnect reconnects), history kept, first poll after reconnect backfills the gap. Fresh-connect fallback with backoff — see M5.
 
 Remaining: verify auto-reconnect on device (walk out of range), verify sensor-change auto-switch at the next sensor change (current sensor ends 2026-12-10 18:07).
 
-### M5 — Reliability & Reconnection
-Exponential backoff reconnect, gap detection, BLE stack reset handling.
-Distinguish temporary loss vs CGM session expiry. RACP makes gap backfill easy: request `≥ lastOffset + 1` after reconnect.
+### M5 — Reliability & Reconnection (implemented, not yet verified on device)
+Pure logic in `ble/Reliability.kt` (unit-tested in `ReliabilityTest.kt`); wiring in `BleManager` + `MainViewModel`.
+
+**Connection states** (`BleState`): `Connecting → DiscoveringServices → Connected → Ready`; on trouble `WaitingForSensor(attempt, nextRetryAt)`, `BluetoothOff`, `SessionEnded(stoppedEarly, endedAt)`, `Error` (permanent only, e.g. CGM service missing — never auto-retried), `Disconnected` (user).
+
+- **Exponential backoff** (`ReconnectBackoff`): every `openGatt` arms a watchdog; if not `Ready` by then ⇒ close + fresh `connectGatt(autoConnect=true)`. Delays 15 s, 30 s, 1 min, 2 min, 4 min, then 5 min cap, ±20 % jitter. Reset on `Ready`. autoConnect stays pending between attempts, so a sensor coming back in range reconnects immediately regardless of the backoff.
+- **GATT error 133** on disconnect ⇒ the pending connection is dead: close and reopen after 1 s.
+- **Service discovery failure** ⇒ treated as transient (watchdog retries), not `Error`.
+- **Bluetooth adapter off/on** (`ACTION_STATE_CHANGED` receiver, `RECEIVER_NOT_EXPORTED`): off ⇒ close GATT, state `BluetoothOff`; on ⇒ reset backoff, reopen after 1.5 s. `connect()` while BT is off ⇒ `BluetoothOff` (connects when it comes on).
+- **Temporary loss vs session over** (`LinkDiagnosis.classify`): on link loss, if status octet bit 0 "session stopped" ⇒ `SESSION_STOPPED`; else if now ≥ session start + run time ⇒ `SESSION_EXPIRED`; else `TEMPORARY`. Session over ⇒ `SessionEnded`: stop polling, close GATT, no reconnects. Also checked on every CGM Status read while connected, and by a timer at session end + 90 s.
+- **Session end persisted** in DataStore (`DeviceStore.sessionEnd`, cleared when a different sensor is saved). On app start a saved sensor whose end has passed is shown as `SessionEnded` without connecting.
+- **Sensor change while running**: every 30 s while `SessionEnded` or `WaitingForSensor`, `MainViewModel` re-runs `DeviceSelection.choose()`; `SENSOR_CHANGED` (Linx app connected a different bonded LinX) ⇒ save + connect the new sensor.
+- **Gaps:** after reconnect the first RACP round backfills `≥ lastOffset + 1`; logged as "Back online after N min — M reading(s) backfilled". CGM-side gaps (sensor itself missing minutes) show as "N min missing" rows (M3).
+
+Remaining (needs the phone): link loss by distance (≥15 m for a few minutes), Bluetooth off/on (briefly disconnects the Linx app too — only with the user's OK), app restart after session end, sensor change (current sensor ends 2026-12-10 18:07).
 
 ### M6 — Background Foreground Service
 Persistent notification showing latest reading + trend.
@@ -264,4 +278,4 @@ Sequence numbers, server-side deduplication, sync status UI. Time offset per ses
 Alert thresholds (mmol/L), debug screen, CSV export. Optional mg/dL toggle (default stays mmol/L).
 
 ## Current Status
-M1–M3 done. M4 implemented and verified on device (auto-select + auto-connect on launch, saved sensor reused after restart, picker); auto-reconnect after link loss not yet verified. 23 unit tests pass. App works in the foreground only; readings are in memory only.
+M1–M3 done. M4 verified on device except reconnect/sensor change. M5 implemented, builds, 32 unit tests pass; **not yet installed/verified on device**. App works in the foreground only; readings are in memory only.

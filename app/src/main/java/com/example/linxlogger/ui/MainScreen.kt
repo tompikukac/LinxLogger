@@ -72,12 +72,15 @@ fun MainScreen(
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = if (state is BleState.Disconnected || state is BleState.Error)
-                        onConnectClick else onDisconnectClick,
+                    onClick = when (state) {
+                        is BleState.Disconnected, is BleState.Error -> onConnectClick
+                        is BleState.SessionEnded -> viewModel::openPicker
+                        else -> onDisconnectClick
+                    },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (state is BleState.Ready || state is BleState.Connected ||
-                            state is BleState.WaitingForSensor)
+                            state is BleState.WaitingForSensor || state is BleState.BluetoothOff)
                             MaterialTheme.colorScheme.error
                         else
                             MaterialTheme.colorScheme.primary
@@ -89,7 +92,9 @@ fun MainScreen(
                             is BleState.Connecting -> "Connecting…"
                             is BleState.DiscoveringServices -> "Discovering…"
                             is BleState.Connected -> "Setting up…"
-                            is BleState.Ready, is BleState.WaitingForSensor -> "Disconnect"
+                            is BleState.Ready, is BleState.WaitingForSensor,
+                            is BleState.BluetoothOff -> "Disconnect"
+                            is BleState.SessionEnded -> "Choose sensor"
                         }
                     )
                 }
@@ -179,11 +184,16 @@ fun StatusCard(state: BleState, device: CgmDevice?, session: SessionInfo?, onCha
         is BleState.Connected -> "Connected"
         is BleState.DiscoveringServices -> "Discovering…"
         is BleState.Ready -> "Ready — polling every minute"
-        is BleState.WaitingForSensor -> "Sensor out of reach — reconnecting…"
+        is BleState.WaitingForSensor -> waitingText(state)
+        is BleState.BluetoothOff -> "Bluetooth is off — reconnects when it's turned on"
+        is BleState.SessionEnded ->
+            (if (state.stoppedEarly) "Sensor session stopped" else "Sensor session ended") +
+                " — switches automatically once the Linx app connects a new sensor"
         is BleState.Error -> "Error: ${state.message}"
     }
     val color = when (state) {
-        is BleState.Disconnected, is BleState.Error -> MaterialTheme.colorScheme.error
+        is BleState.Disconnected, is BleState.Error, is BleState.BluetoothOff,
+        is BleState.SessionEnded -> MaterialTheme.colorScheme.error
         is BleState.Connecting, is BleState.DiscoveringServices,
         is BleState.WaitingForSensor -> MaterialTheme.colorScheme.tertiary
         is BleState.Connected, is BleState.Ready -> MaterialTheme.colorScheme.primary
@@ -219,6 +229,14 @@ fun StatusCard(state: BleState, device: CgmDevice?, session: SessionInfo?, onCha
             }
         }
     }
+}
+
+/** "Sensor out of reach — reconnecting (retry #3 at 00:12)" */
+private fun waitingText(state: BleState.WaitingForSensor): String {
+    val base = "Sensor out of reach — reconnecting"
+    val next = state.nextRetryAtMillis ?: return "$base…"
+    val at = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(next))
+    return "$base (fresh attempt #${state.attempt} at $at)"
 }
 
 /** "Sensor day 9 of 15 · ends Thu 10 Dec 18:07" */

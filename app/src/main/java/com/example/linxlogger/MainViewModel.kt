@@ -13,7 +13,10 @@ import com.example.linxlogger.device.DeviceScanner
 import com.example.linxlogger.device.DeviceSelection
 import com.example.linxlogger.device.DeviceStore
 import com.example.linxlogger.device.SelectionReason
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -42,6 +45,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var autoStarted = false
 
+    init {
+        // Persist the session end so a finished sensor is recognised after a restart.
+        viewModelScope.launch {
+            session.mapNotNull { it?.endsAtMillis }.distinctUntilChanged().collect { end ->
+                device.value?.let { deviceStore.saveSessionEnd(it.mac, end) }
+            }
+        }
+        // While the sensor is gone (session over or out of reach), watch for the Linx app
+        // connecting a different LinX sensor — i.e. the user changed sensors — and follow it.
+        viewModelScope.launch {
+            while (true) {
+                delay(SENSOR_CHANGE_CHECK_MS)
+                val st = state.value
+                if (st is BleState.SessionEnded || st is BleState.WaitingForSensor) checkForSensorChange()
+            }
+        }
+    }
+
+    private suspend fun checkForSensorChange() {
+        val saved = deviceStore.current() ?: return
+        val selection = DeviceSelection.choose(saved, scanner.refreshBonded(), fallbackMac = null)
+        if (selection?.reason != SelectionReason.SENSOR_CHANGED) return
+        bleManager.note("New sensor detected: ${selection.device.label} (was ${saved.label})")
+        deviceStore.save(selection.device)
+        bleManager.connect(selection.device.mac)
+    }
+
     /**
      * Called once permissions are granted (on launch and from the Connect button).
      * Picks the sensor automatically when it can, otherwise opens the picker.
@@ -69,6 +99,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             )
             if (device != saved) deviceStore.save(device)
+
+            // Known-finished sensor (end time persisted earlier): don't connect, wait for a new one.
+            val end = deviceStore.sessionEnd()
+            if (selection.reason == SelectionReason.SAVED && end != null && System.currentTimeMillis() >= end) {
+                bleManager.showSessionEnded(device.mac, end)
+                return@launch
+            }
             bleManager.connect(device.mac)
         }
     }
@@ -102,7 +139,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val sameDevice = device.mac.equals(this.device.value?.mac, ignoreCase = true)
         val active = state.value.let {
             it is BleState.Ready || it is BleState.Connecting || it is BleState.DiscoveringServices ||
-                it is BleState.Connected || it is BleState.WaitingForSensor
+                it is BleState.Connected || it is BleState.WaitingForSensor || it is BleState.BluetoothOff
         }
         if (sameDevice && active) return
         viewModelScope.launch {
@@ -118,6 +155,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         super.onCleared()
         scanner.stopScan()
-        bleManager.disconnect()
+        bleManager.release()
+    }
+
+    private companion object {
+        const val SENSOR_CHANGE_CHECK_MS = 30_000L
     }
 }
