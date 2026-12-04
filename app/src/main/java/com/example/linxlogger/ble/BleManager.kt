@@ -596,11 +596,13 @@ class BleManager(private val context: Context) {
         val bad = parsed.count { !it.crcOk }
         if (bad > 0) addLog("✗ 2AA7: $bad record(s) failed CRC, dropped")
         val good = parsed.filter { it.crcOk }
-        racpReceived += good.size
         if (good.isEmpty()) return
+        // Only advance the resume point past records we actually hand on for storage —
+        // dropped ones must be requested again by the next poll.
+        val session = sessionStart ?: return addLog("✗ 2AA7: records before session start is known, dropped (will re-request)")
+        val mac = currentMac ?: return addLog("✗ 2AA7: records without a selected sensor, dropped (will re-request)")
+        racpReceived += good.size
         lastKnownOffset = maxOf(lastKnownOffset ?: -1, good.maxOf { it.timeOffsetMin })
-        val session = sessionStart ?: return addLog("✗ 2AA7: records before session start is known, dropped")
-        val mac = currentMac ?: return
         recordSink?.invoke(session, mac, good)
     }
 
