@@ -20,3 +20,6 @@ local.properties
 *.jks
 !debug.keystore
 google-services.json
+
+# Home server secrets (server/.env.example is the committed template)
+server/.env

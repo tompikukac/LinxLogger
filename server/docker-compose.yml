@@ -1,0 +1,60 @@
+# LinxLogger home server (M10a): one MongoDB + one Nightscout per user.
+# Secrets and user names come from server/.env (git-ignored) — copy .env.example.
+#   docker compose up -d      start (or update)
+#   docker compose down       stop (data stays in the "mongo-data" volume)
+name: linxlogger
+
+x-nightscout: &nightscout
+  # Pinned: the app (M10b) is tested against this version. Same image on the NAS (M12).
+  image: nightscout/cgm-remote-monitor:15.0.9
+  restart: unless-stopped
+  depends_on: [mongo]
+
+x-nightscout-env: &nightscout-env
+  # Plain HTTP on the home network (HTTPS comes with Tailscale, M13).
+  INSECURE_USE_HTTP: "true"
+  DISPLAY_UNITS: mmol
+  TIME_FORMAT: "24"
+  # Nobody can read without the API secret (the site asks for it once per browser).
+  AUTH_DEFAULT_ROLES: denied
+  # Minimal plugin set: we only store CGM readings.
+  ENABLE: careportal dbsize
+  SHOW_PLUGINS: dbsize
+  THEME: colors
+  NODE_ENV: production
+  TZ: ${TZ:-Europe/Budapest}
+
+services:
+  mongo:
+    # 4.4 also runs on NAS CPUs without AVX (M12) — keep both hosts on the same version.
+    image: mongo:4.4
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    # No published port: only the Nightscout containers can reach the database.
+
+  nightscout-user1:
+    <<: *nightscout
+    ports:
+      - "${USER1_PORT:-1337}:1337"
+    environment:
+      <<: *nightscout-env
+      MONGODB_URI: mongodb://mongo:27017/ns_user1
+      API_SECRET: ${USER1_API_SECRET:?set USER1_API_SECRET in server/.env (min. 12 characters)}
+      CUSTOM_TITLE: ${USER1_NAME:-User 1}
+
+  nightscout-user2:
+    <<: *nightscout
+    ports:
+      - "${USER2_PORT:-1338}:1337"
+    environment:
+      <<: *nightscout-env
+      MONGODB_URI: mongodb://mongo:27017/ns_user2
+      API_SECRET: ${USER2_API_SECRET:?set USER2_API_SECRET in server/.env (min. 12 characters)}
+      CUSTOM_TITLE: ${USER2_NAME:-User 2}
+
+  # Another user: copy a nightscout-userN block, give it a new port, database
+  # (ns_userN) and USERN_* variables in .env.
+
+volumes:
+  mongo-data:

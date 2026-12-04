@@ -123,6 +123,12 @@ Response `06 00 <req op> <code>`: 01 success, 02 op not supported, 03 invalid op
 ```
 LinxLogger/
 ├── README.md                      # user-facing feature list — keep current
+├── server/                        # home server (M10a): Nightscout per user in Docker
+│   ├── docker-compose.yml         # mongo:4.4 + nightscout 15.0.9 per user
+│   ├── .env.example               # template; real .env is git-ignored (secrets)
+│   ├── smoke-test.sh              # server test without the app (status, upload, dedup, 401, separation)
+│   ├── seed.sh                    # synthetic readings for a user (and --delete)
+│   └── README.md                  # start/stop, add a user, test, backup
 ├── local.properties.example       # committed template
 ├── local.properties               # git-ignored, contains real MAC
 ├── build.gradle.kts               # root, plugin declarations only
@@ -300,7 +306,12 @@ Steady state ≈ 2–3 MB instead of ~0.2 MB/day growing forever.
 - UI: the 24 h history keeps reading raw rows. Longer ranges come in M15.
 - **Done when:** unit tests cover bucket boundaries, DST days, weighting and severe exclusion; migration test passes on the device; a DB seeded with 90 days of synthetic data ends up with the expected row counts and no raw row older than 14 days.
 
-### M10a — Server: Nightscout in Docker on the Dev Notebook (testable on its own)
+### M10a — Server: Nightscout in Docker on the Dev Notebook (testable on its own) — ✅ done 2026-12-04
+**Result:** `server/` = `docker-compose.yml` (Mongo 4.4 + `nightscout/cgm-remote-monitor:15.0.9` per user, both native arm64; Mongo port not published), `.env.example` (committed) / `.env` (git-ignored, random secrets generated locally, values with spaces quoted — the scripts source it), `smoke-test.sh`, `seed.sh`, `README.md`. Settings: `AUTH_DEFAULT_ROLES=denied` (nothing readable without the secret; the browser needs ☰ → Authenticate once), `DISPLAY_UNITS=mmol`, `INSECURE_USE_HTTP=true`, minimal plugins.
+**Verified:** smoke test ALL PASSED for 2 users on `localhost` and via the LAN IP; it reports FAILED when a site is down. The phone reaches both ports over Wi-Fi (raw HTTP via `adb shell nc` — keep stdin open with `(printf …; sleep 3) | nc`, otherwise the reply is lost). 2 880 seeded readings survive `docker compose down && up -d`. `mongodump` → `mongorestore` into a throw-away container restores everything (the M12 migration path). Docker Desktop's listener passed the macOS firewall without a prompt.
+**API findings (for M10b):** with `denied`, even `status.json` needs the `API-SECRET` header (401 otherwise) — fine for "Test connection". POST returns the stored entries (200); a repeated POST of the same `date`+`type` does not duplicate. The `·` in `device` round-trips. `DELETE /api/v1/entries?find[device]=…` (authenticated) works.
+**Still to do by the user:** open `http://<notebook IP>:1337` in the phone's browser, authenticate, look at the seeded chart in mmol/L.
+
 A working, tested server **before any app code** — verified with scripts and a browser, no phone app needed. (Split from M10 on 2026-12-04 so the server can be tested separately.)
 
 #### Setup
@@ -503,4 +514,4 @@ Goal: prove the app copes with failures. Record every run in the **test log** be
 | — | Join-only: next real signal drop | ⏳ expect: Linx app reconnects first, we join ~2 s later |
 
 ## Current Status
-M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. M9: retention implemented (14 d raw → hourly → daily), DB v2 migrated on the phone. 82 unit tests + 6 on-device tests pass. Next milestone: M10a (Docker server, testable on its own) — **only when the user asks**. Open decision before M10b: retention of un-uploaded readings. Decided: M10a server = Docker on the dev notebook, one Nightscout per user; later moved to a Synology NAS (M12), then Tailscale (M13).
+M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. M9: retention implemented (14 d raw → hourly → daily), DB v2 migrated on the phone. 82 unit tests + 6 on-device tests pass. M10a: home server (Nightscout per user in Docker on the notebook) running and smoke-tested. Next milestone: M10b (app upload) — **only when the user asks**. Open decision before M10b: retention of un-uploaded readings. Decided: M10a server = Docker on the dev notebook, one Nightscout per user; later moved to a Synology NAS (M12), then Tailscale (M13).
