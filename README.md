@@ -59,7 +59,8 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - ✅ **Battery friendly** — no permanent wake locks; the phone is woken only briefly once a minute.
 
 ### Planned
-- 🔜 **Upload to your own server** (self-hosted Nightscout in Docker) — on the home Wi-Fi first; uploads everything new since the last upload, even after weeks away; status shows what is waiting.
+- 🔜 **Home server** — self-hosted Nightscout in Docker, one site per user; set up and tested on its own first.
+- 🔜 **Upload to your own server** — on the home Wi-Fi first; uploads everything new since the last upload, even after weeks away; status shows what is waiting.
 - 🔜 **Multiple users** — set a user name in the app; each user gets their own Nightscout site on the server.
 - 🔜 **Low / high glucose alarms** — urgent low, low and high thresholds in mmol/L, optional signal-loss alarm; snooze, works with the screen off. Secondary to the Linx app's own alarms.
 - 🔜 **Always-on server** on a Synology NAS at home.

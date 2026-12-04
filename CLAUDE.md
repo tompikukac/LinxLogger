@@ -267,12 +267,13 @@ Order and dependencies. **Start a milestone only when the user explicitly asks f
 
 | # | Milestone | Depends on | Why this order |
 |---|---|---|---|
-| M9 | Data retention & downsampling | M8 | Keeps the DB small; the 14-day raw window is the buffer for infrequent uploads (M10) |
-| M10 | Server upload v1 — Nightscout in Docker on the dev notebook, multi-user, incremental | M8, M9 | First server integration; upload happens when phone and notebook are home |
+| M9 | Data retention & downsampling | M8 | Keeps the DB small; the 14-day raw window is the buffer for infrequent uploads (M10b) |
+| M10a | Server: Nightscout in Docker on the dev notebook, one instance per user | — | Server built and tested on its own (scripts, browser) before any app code |
+| M10b | App → server upload: multi-user, incremental | M8, M9, M10a | First server integration in the app; upload happens when phone and notebook are home |
 | M11 | Low / high glucose alarms | M8 | Independent of the server. Uses the existing Settings tab; prioritised before the server moves (user, 2026-12-04) |
-| M12 | Move the server to a Synology NAS | M10 | Always-on server instead of the notebook; Tailscale then runs on the NAS |
+| M12 | Move the server to a Synology NAS | M10a, M10b | Always-on server instead of the notebook; Tailscale then runs on the NAS |
 | M13 | Remote server access via Tailscale | M12 | Same upload, reachable from anywhere |
-| M14 | Code refactor | M10, M11 | Refactor once the upload and alarm code exist, so they are covered too; makes T4 possible |
+| M14 | Code refactor | M10b, M11 | Refactor once the upload and alarm code exist, so they are covered too; makes T4 possible |
 | M15 | UI review & refactor | M9, M14 | Long-range history needs M9 aggregates; built on the cleaned-up state APIs |
 | M16 | Extras: CSV export, mg/dL toggle | M15 | Lowest priority |
 | T | Testing track (independent) | — | Run any time; items unlock as milestones land |
@@ -294,25 +295,43 @@ Steady state ≈ 2–3 MB instead of ~0.2 MB/day growing forever.
 - **Buckets:** hourly = UTC epoch hour (DST-proof). Daily = **local calendar day** (store the local date, e.g. `2026-12-04`, plus its start millis; DST days have 23/25 h). Daily is built from hourly rows, weighted by `count`.
 - **Excluded from averages:** CRC failures (never stored) and readings flagged **severe** (`SensorStatus.isSevere`).
 - **Job:** WorkManager periodic (daily) + once on app start; idempotent. In one transaction per bucket: write the aggregate, then delete its source rows. Only complete buckets older than the boundary are processed.
-- **Upload guard (added in M10, not in M9):** raw readings that are **not yet uploaded** are not downsampled at 14 days; they're kept raw until uploaded, hard cap 60 days. ⚠ Open decision for M10: confirm with the user (alternative: strict 14-day rule, older un-uploaded data is then only available as hourly averages, which are not uploaded). M9 applies the strict 14-day rule (there is no upload yet); M10 adds the `uploadedAt` condition to `RetentionDao.oldestRawBefore`/`rollUpHour`.
+- **Upload guard (added in M10b, not in M9):** raw readings that are **not yet uploaded** are not downsampled at 14 days; they're kept raw until uploaded, hard cap 60 days. ⚠ Open decision for M10b: confirm with the user (alternative: strict 14-day rule, older un-uploaded data is then only available as hourly averages, which are not uploaded). M9 applies the strict 14-day rule (there is no upload yet); M10b adds the `uploadedAt` condition to `RetentionDao.oldestRawBefore`/`rollUpHour`.
 - **Room migration v1 → v2** (adds the two tables) with a `MigrationTestHelper` test. Never destructive.
 - UI: the 24 h history keeps reading raw rows. Longer ranges come in M15.
 - **Done when:** unit tests cover bucket boundaries, DST days, weighting and severe exclusion; migration test passes on the device; a DB seeded with 90 days of synthetic data ends up with the expected row counts and no raw row older than 14 days.
 
-### M10 — Server Upload v1: Local Wi-Fi, Multi-User, Incremental
-First server integration. The server (**self-hosted Nightscout in Docker**) is on the **local network**, reached by an IP address (e.g. `http://192.168.1.20:1337`). The phone uploads **whatever is new since the last successful upload** whenever it can reach the server — that may be every minute at home, or after weeks away. Replaces the earlier "M10 — Data Integrity & Sync": the time offset is already the sequence number, Room's primary key and Nightscout's `date`+`type` de-duplicate, sync status is part of this milestone.
+### M10a — Server: Nightscout in Docker on the Dev Notebook (testable on its own)
+A working, tested server **before any app code** — verified with scripts and a browser, no phone app needed. (Split from M10 on 2026-12-04 so the server can be tested separately.)
 
-#### Users
-- **User name** set in Settings (required before uploading; 1–32 chars, letters/digits/space/`_`/`-`). Stored in DataStore, shown in the app (status card) so it's clear whose phone this is.
-- Sent with every entry: `"device": "LinxLogger · <user name>"`.
-- **Server side, users are displayed separately:** **one Nightscout instance (Docker container) per user**, each with its own port/URL, API secret and site title = user name; the app just points at that user's URL. (Decided 2026-12-04; a shared custom server was the rejected alternative.)
-
-#### Server (v1): Docker Desktop on the dev notebook (decided 2026-12-04)
+#### Setup
 - **`server/docker-compose.yml`** (committed): one `mongo` + one `nightscout/cgm-remote-monitor` per user (ports 1337, 1338, …), each user its own Mongo database. Secrets in `server/.env` (**git-ignored**; commit `server/.env.example`).
 - Nightscout env: `API_SECRET` (≥ 12 chars), `INSECURE_USE_HTTP=true` (plain HTTP on the LAN), `DISPLAY_UNITS=mmol`, `CUSTOM_TITLE=<user name>`, `ENABLE=careportal iob cob`… (minimal). Check the images run on Apple Silicon (arm64).
 - Phone reaches it at `http://<notebook LAN IP>:1337` (Docker Desktop publishes ports on all interfaces; allow the macOS firewall prompt). The IP can change ⇒ DHCP reservation in the router, or update the URL in Settings.
 - **The notebook is often asleep or away** ⇒ the server is unreachable much of the time. That's the normal "waiting" case of the incremental upload — a good real-world test of it.
 - Data in a named Docker volume; moved to the NAS in M12.
+- **One Nightscout per user** (decided 2026-12-04): own container, port/URL, API secret, site title = user name, own Mongo database. Adding a user = one more service block + `.env` entries.
+- **`server/README.md`**: start/stop (`docker compose up -d` / `down`), add a user, logs, where the data lives, how to find the notebook's LAN IP.
+
+#### Separate test (`server/smoke-test.sh`, no app involved)
+Uses `curl` with the same requests the app will send (M10b), per user (URL + secret from `.env`):
+1. `GET /api/v1/status.json` → 200, Nightscout version, units mmol.
+2. `POST /api/v1/entries` with `API-SECRET: <sha1>` and 3 synthetic `sgv` entries (`"device": "LinxLogger · smoke-test"`) → 2xx.
+3. `GET /api/v1/entries.json?find[device]=…` → the 3 entries with `sgv`, `date`, `direction`.
+4. Same POST again → still 3 entries (de-duplication on `date` + `type`).
+5. Wrong secret → 401.
+6. The other user's instance does **not** contain them (users separated).
+7. Clean-up: delete the smoke-test entries (`DELETE /api/v1/entries?find[device]=…`, authenticated).
+Optional `server/seed.sh`: post a few days of synthetic readings to look at the Nightscout chart.
+
+**Done when:** `docker compose up -d` brings up Mongo + two user instances on the notebook (arm64); the smoke test passes for both users; the Nightscout site opens in the notebook's browser **and in the phone's browser** at `http://<notebook LAN IP>:1337` and shows mmol/L; data survives `docker compose down && docker compose up -d`; a wrong secret is rejected. No app changes in this milestone.
+
+### M10b — App → Server Upload: Local Wi-Fi, Multi-User, Incremental
+The app side, against the server from **M10a**. The server (**self-hosted Nightscout in Docker**) is on the **local network**, reached by an IP address (e.g. `http://192.168.1.20:1337`). The phone uploads **whatever is new since the last successful upload** whenever it can reach the server — that may be every minute at home, or after weeks away. Replaces the earlier "M10 — Data Integrity & Sync": the time offset is already the sequence number, Room's primary key and Nightscout's `date`+`type` de-duplicate, sync status is part of this milestone.
+
+#### Users
+- **User name** set in Settings (required before uploading; 1–32 chars, letters/digits/space/`_`/`-`). Stored in DataStore, shown in the app (status card) so it's clear whose phone this is.
+- Sent with every entry: `"device": "LinxLogger · <user name>"`.
+- **Server side, users are displayed separately:** **one Nightscout instance (Docker container) per user** (M10a), each with its own port/URL, API secret and site title = user name; the app just points at that user's URL. (Decided 2026-12-04; a shared custom server was the rejected alternative.)
 
 #### Incremental upload ("diff since last upload")
 - **Upload state per reading:** new column `uploadedAt` (nullable) on `readings` (Room migration v2 → v3). Not-uploaded = `uploadedAt IS NULL`. Replaces the earlier `pending_upload` copy table — one source of truth, and a full re-sync is just "set all to NULL".
@@ -416,8 +435,8 @@ Warn the user when glucose is too low or too high — **strictly secondary to th
 **Done when:** `AlarmEvaluator` tests cover thresholds, consecutive-reading rule, hysteresis, snooze/re-alert, stale/severe suppression and backfill; on the device a test alarm sounds with the screen off and in Doze, Snooze silences it for the set time, and it re-alerts if still out of range.
 
 ### M12 — Move the Server to a Synology NAS
-The notebook from M10 is only a server while it's awake, at home and running Docker. Move the same Nightscout setup to an always-on **Synology NAS** on the home network.
-- **Same compose file** as M10 (`server/`), run as a **Container Manager** project (DSM 7.2+). One Nightscout container per user + one MongoDB, data in a NAS volume (`/volume1/docker/linxlogger/…`).
+The notebook from M10a is only a server while it's awake, at home and running Docker. Move the same Nightscout setup to an always-on **Synology NAS** on the home network.
+- **Same compose file** as M10a (`server/`), run as a **Container Manager** project (DSM 7.2+). One Nightscout container per user + one MongoDB, data in a NAS volume (`/volume1/docker/linxlogger/…`).
 - **Check the NAS first:** the model must support Container Manager. **MongoDB ≥ 5 needs a CPU with AVX** — many Synology Celeron/Atom models lack it ⇒ pin `mongo:4.4` there (Nightscout works with it).
 - **Data migration:** `mongodump` on the notebook → copy → `mongorestore` on the NAS, per user database. Compare entry counts before switching. Fallback if a restore is impractical: a **"Re-sync all"** button in the app (sets `uploadedAt = NULL`; Nightscout de-duplicates on `date`+`type`) — limited to what is still raw on the phone (14 days, see M9).
 - **Address:** DHCP reservation for the NAS; the app's server URL changes to `http://<nas-ip>:1337` (per user port). Optional: Synology's local hostname.
@@ -428,7 +447,7 @@ The notebook from M10 is only a server while it's awake, at home and running Doc
 ### M13 — Remote Server Access via Tailscale
 Upload from anywhere, not only at home: the server joins a **Tailscale** tailnet, the phone runs the **Tailscale Android app** (VPN).
 - Server: the **Synology NAS** from M12 — Tailscale package from the Synology Package Center; **`tailscale serve`** exposes Nightscout as `https://<machine>.<tailnet>.ts.net` with a real certificate (no self-signed certs, no open ports). Check that `serve`/HTTPS certificates work on DSM; fallback: Synology reverse proxy with the `tailscale cert` certificate.
-- App: no Tailscale code — the user just enters the `ts.net` URL. With HTTPS, the cleartext exception from M10 is only needed for LAN fallback.
+- App: no Tailscale code — the user just enters the `ts.net` URL. With HTTPS, the cleartext exception from M10b is only needed for LAN fallback.
 - Optional: a second "LAN URL" fallback (try Tailscale, then LAN), and a "Wi-Fi only" switch to save mobile data.
 - Notes: Android allows **one VPN at a time** (conflicts with other VPN apps); Tailscale must stay allowed in the background; MagicDNS must be on for `ts.net` names.
 - **Done when:** away from home on mobile data, readings arrive within ~1 min; with Tailscale off, readings wait and arrive after it's turned on again.
@@ -465,7 +484,7 @@ Goal: prove the app copes with failures. Record every run in the **test log** be
 | Session end / sensor change | at the end of a sensor session; expect "session ended", then auto-switch |
 | Permissions revoked | Bluetooth / notifications revoked while running |
 
-**T2 — Upload & server (after M10/M12/M13)**: server down (notebook asleep), server moved to the NAS (no gap, no duplicates), Wi-Fi off, wrong URL, wrong secret, weeks-long backlog (synthetic data), duplicates after re-sync, two users, DST/timezone change, Tailscale off.
+**T2 — Upload & server (server-only tests after M10a, the rest after M10b/M12/M13)**: server down (notebook asleep), server moved to the NAS (no gap, no duplicates), Wi-Fi off, wrong URL, wrong secret, weeks-long backlog (synthetic data), duplicates after re-sync, two users, DST/timezone change, Tailscale off.
 
 **T3 — Data (after M9)**: retention boundaries, DST days, Room migrations (`MigrationTestHelper`), large DB performance.
 
@@ -484,4 +503,4 @@ Goal: prove the app copes with failures. Record every run in the **test log** be
 | — | Join-only: next real signal drop | ⏳ expect: Linx app reconnects first, we join ~2 s later |
 
 ## Current Status
-M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. M9: retention implemented (14 d raw → hourly → daily), DB v2 migrated on the phone. 82 unit tests + 6 on-device tests pass. Next milestone: M10 (server upload) — **only when the user asks**. Open decision before M10: retention of un-uploaded readings. Decided: M10 server = Docker on the dev notebook, one Nightscout per user; later moved to a Synology NAS (M12), then Tailscale (M13).
+M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. M9: retention implemented (14 d raw → hourly → daily), DB v2 migrated on the phone. 82 unit tests + 6 on-device tests pass. Next milestone: M10a (Docker server, testable on its own) — **only when the user asks**. Open decision before M10b: retention of un-uploaded readings. Decided: M10a server = Docker on the dev notebook, one Nightscout per user; later moved to a Synology NAS (M12), then Tailscale (M13).
