@@ -10,6 +10,8 @@ import androidx.compose.ui.graphics.Color
 import com.example.linxlogger.ble.GlucoseReading
 import com.example.linxlogger.ble.SessionInfo
 import com.example.linxlogger.ui.theme.OnRange
+import com.example.linxlogger.ui.theme.OnRangeAlarming
+import com.example.linxlogger.ui.theme.RangeUpper
 import com.example.linxlogger.ui.theme.OnStale
 import com.example.linxlogger.ui.theme.RangeHigh
 import com.example.linxlogger.ui.theme.RangeInRange
@@ -36,10 +38,14 @@ data class MeasurementStyle(
 
 fun rangeColor(mmol: Double): Color = rangeColor(GlucoseRange.of(mmol))
 
+/** Text on a range colour: dark on the pastels, white on the alarming red. */
+fun onRangeColor(range: GlucoseRange): Color = if (range == GlucoseRange.VERY_HIGH) OnRangeAlarming else OnRange
+
 fun rangeColor(range: GlucoseRange): Color = when (range) {
     GlucoseRange.VERY_LOW -> RangeVeryLow
     GlucoseRange.LOW -> RangeLow
     GlucoseRange.IN_RANGE -> RangeInRange
+    GlucoseRange.UPPER -> RangeUpper
     GlucoseRange.HIGH -> RangeHigh
     GlucoseRange.VERY_HIGH -> RangeVeryHigh
 }
@@ -57,5 +63,5 @@ fun rememberMeasurementStyle(readings: List<GlucoseReading>, session: SessionInf
     // A severe sensor condition makes the value unreliable: grey, like stale data.
     val severe = latest.record.annunciation.isSevere || session?.status?.isSevere == true
     return if (stale || severe) MeasurementStyle(RangeStale, OnStale, stale, ageMin)
-    else MeasurementStyle(rangeColor(latest.mmol), OnRange, stale = false, ageMin = ageMin)
+    else MeasurementStyle(rangeColor(latest.mmol), onRangeColor(GlucoseRange.of(latest.mmol)), stale = false, ageMin = ageMin)
 }

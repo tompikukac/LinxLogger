@@ -21,7 +21,8 @@ import com.example.linxlogger.LinxApp
 import com.example.linxlogger.MainActivity
 import com.example.linxlogger.ui.rangeColor
 import com.example.linxlogger.ui.theme.LinxLoggerTheme
-import com.example.linxlogger.ui.theme.OnRange
+import com.example.linxlogger.ui.GlucoseRange
+import com.example.linxlogger.ui.onRangeColor
 import com.example.linxlogger.ui.theme.OnStale
 import com.example.linxlogger.ui.theme.RangeStale
 import kotlinx.coroutines.delay
@@ -59,7 +60,7 @@ class AlarmActivity : ComponentActivity() {
                 val point = latest?.let { AlarmPoint(it.epochMillis, it.record.timeOffsetMin, it.mmol, it.record.annunciation.isSevere) }
                 val fresh = point != null && now - point.epochMillis <= AlarmEvaluator.FRESH_MS
                 val bg = if (fresh) rangeColor(point!!.mmol) else RangeStale
-                val fg: Color = if (fresh) OnRange else OnStale
+                val fg: Color = if (fresh) onRangeColor(GlucoseRange.of(point!!.mmol)) else OnStale
 
                 Column(
                     Modifier.fillMaxSize().background(bg).padding(32.dp),

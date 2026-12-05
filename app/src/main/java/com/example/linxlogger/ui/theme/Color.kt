@@ -35,19 +35,22 @@ val OnCoral = Color(0xFF3A1616)
 val CoralContainer = Color(0xFF4A2426)
 val OnCoralContainer = Color(0xFFF4D3D3)
 
-/** Chart target range (3.9–10.0 mmol/L), drawn with low alpha. */
+/** Chart target range, drawn with low alpha: 3.9–7.8 stronger, 7.8–10.0 lighter. */
 val TargetBand = Color(0xFFA9C4B0)
 
-// Measurement card by glucose range (chosen 2026-12-04): family "A — Pastel", with the
-// in-range green from "B — Clear", mixed at 74 % over the card colour. Text is dark on
-// all range colours; stale / faulty readings use grey with light text.
-val RangeVeryLow = Color(0xFF7F91B6)    // < 3.0   blue
-val RangeLow = Color(0xFF77A5A1)        // 3.0–3.9 turquoise
-val RangeInRange = Color(0xFF669664)    // 3.9–10  green
-val RangeHigh = Color(0xFFB5A671)       // 10–13   yellow
-val RangeVeryHigh = Color(0xFFB57B7C)   // > 13    red
+// Measurement card by glucose range (chosen 2026-12-04, six bands since 2026-12-05):
+// pastel family mixed at 74 % over the card colour; > 13.0 is a deliberately alarming,
+// saturated red ("B — Bright signal red"). Dark text on the pastels, white on the alarming
+// red; stale / faulty readings use grey with light text.
+val RangeVeryLow = Color(0xFF7F91B6)    // < 3.0      blue
+val RangeLow = Color(0xFF77A5A1)        // 3.0–3.9    turquoise
+val RangeInRange = Color(0xFF669664)    // 3.9–7.8    green
+val RangeUpper = Color(0xFFB5A671)      // 7.8–10     yellow
+val RangeHigh = Color(0xFFB57B7C)       // 10–13      red
+val RangeVeryHigh = Color(0xFFE0353F)   // > 13       alarming red
 val RangeStale = Color(0xFF736C74)      // old or unreliable reading
 val OnRange = Color(0xFF1E1A1C)
+val OnRangeAlarming = Color(0xFFFFFFFF)
 val OnStale = Color(0xFFF4EEF0)
 
 // Chart line by glucose range: the same hues as the card, at full strength (the base colours
@@ -55,5 +58,6 @@ val OnStale = Color(0xFFF4EEF0)
 val LineVeryLow = Color(0xFF9EB8E8)    // blue
 val LineLow = Color(0xFF94D3CC)        // turquoise
 val LineInRange = Color(0xFF7DBF7A)    // green
-val LineHigh = Color(0xFFE8D58C)       // yellow
-val LineVeryHigh = Color(0xFFE89A9A)   // red
+val LineUpper = Color(0xFFE8D58C)      // yellow
+val LineHigh = Color(0xFFE89A9A)       // red
+val LineVeryHigh = Color(0xFFFF4D55)   // alarming red

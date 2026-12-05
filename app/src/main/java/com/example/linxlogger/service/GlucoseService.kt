@@ -24,7 +24,7 @@ import com.example.linxlogger.MainActivity
 import com.example.linxlogger.R
 import androidx.compose.ui.graphics.toArgb
 import com.example.linxlogger.ui.rangeColor
-import com.example.linxlogger.ui.theme.OnRange
+import com.example.linxlogger.ui.onRangeColor
 import com.example.linxlogger.ui.theme.OnStale
 import com.example.linxlogger.ui.theme.RangeStale
 import kotlinx.coroutines.CoroutineScope
@@ -152,7 +152,7 @@ class GlucoseService : Service() {
         /** Background + text colour: the measurement card's colour (range / stale grey), burgundy without a reading. */
         private fun colours(context: Context, c: NotificationContent): Pair<Int, Int> = when {
             c.grey -> RangeStale.toArgb() to OnStale.toArgb()
-            c.range != null -> rangeColor(c.range).toArgb() to OnRange.toArgb()
+            c.range != null -> rangeColor(c.range).toArgb() to onRangeColor(c.range).toArgb()
             else -> ContextCompat.getColor(context, R.color.notification_burgundy) to android.graphics.Color.WHITE
         }
 

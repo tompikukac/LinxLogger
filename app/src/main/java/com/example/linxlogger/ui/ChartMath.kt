@@ -10,6 +10,8 @@ object ChartMath {
     /** Target range shaded on the chart (international consensus "time in range"). */
     const val TARGET_LOW = 3.9
     const val TARGET_HIGH = 10.0
+    /** Upper end of the tight range (3.9–7.8), shaded stronger. */
+    const val TIGHT_HIGH = 7.8
 
     /** Consecutive readings further apart than this are not joined by a line. */
     const val MAX_JOIN_GAP_MS = 150_000L
@@ -42,7 +44,7 @@ object ChartMath {
      * Raw values where [GlucoseRange] changes (it classifies the value rounded to one decimal,
      * so "< 3.0 shown" means < 2.95 raw, etc.). Index i separates band i from band i + 1.
      */
-    private val RANGE_THRESHOLDS = doubleArrayOf(2.95, 3.85, 10.05, 13.05)
+    private val RANGE_THRESHOLDS = doubleArrayOf(2.95, 3.85, 7.85, 10.05, 13.05)
 
     /**
      * Splits one gap-free run of points into pieces of a single [GlucoseRange] each. Where the

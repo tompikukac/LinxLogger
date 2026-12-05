@@ -40,10 +40,12 @@ fun GlucoseScreen(
     storedCount: Int,
     style: MeasurementStyle,
     sync: SyncStatus,
+    averages: com.example.linxlogger.stats.GlucoseAverages,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GlucoseCard(readings = readings, session = session, style = style)
+        AveragesCard(averages)
         ConnectionHint(state)
         SyncLine(sync)
         // Chart by default; the top-right button switches to the list and back.

@@ -14,7 +14,11 @@ import com.example.linxlogger.device.DeviceScanner
 import com.example.linxlogger.device.DeviceSelection
 import com.example.linxlogger.device.DeviceStore
 import com.example.linxlogger.device.SelectionReason
+import com.example.linxlogger.stats.Averages
+import com.example.linxlogger.stats.GlucoseAverages
 import com.example.linxlogger.upload.UploadRepository
+import kotlinx.coroutines.flow.mapLatest
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
@@ -78,6 +82,28 @@ class SensorController(context: Context, private val upload: UploadRepository) {
                 .map { rows -> rows.map { it.toReading() } }
         }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /**
+     * 24 h and overnight (03–07) averages for the Glucose tab, from the database (all sessions,
+     * so a sensor change doesn't matter). Recomputed with every new reading and every 10 min.
+     */
+    val averages: StateFlow<GlucoseAverages> = combine(
+        readings, flow { while (true) { emit(Unit); delay(WINDOW_SLIDE_MS) } }
+    ) { _, _ -> }
+        .mapLatest {
+            val now = System.currentTimeMillis()
+            val (nightStart, nightEnd) = Averages.nightWindow(now, ZoneId.systemDefault())
+            try {
+                GlucoseAverages(
+                    day = Averages.average(retentionDao.rawPoints(now - Averages.DAY_MS, now + 1), Averages.DAY_MS),
+                    night = Averages.average(retentionDao.rawPoints(nightStart, nightEnd), nightEnd - nightStart),
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "Averages failed", e)
+                GlucoseAverages()
+            }
+        }
+        .stateIn(scope, SharingStarted.Eagerly, GlucoseAverages())
 
     /** Total readings stored on the phone (all sessions). */
     val storedCount: StateFlow<Int> = readingDao.observeCount().stateIn(scope, SharingStarted.Eagerly, 0)

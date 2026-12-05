@@ -57,7 +57,7 @@ class ChartMathTest {
 
     @Test fun rangeRunsSplitAtTheBoundary() {
         val r = runs(9.05, 11.05)             // crosses 10.05 halfway
-        assertEquals(listOf(IN_RANGE, HIGH), r.map { it.first })
+        assertEquals(listOf(UPPER, HIGH), r.map { it.first })
         val crossing = r[0].second.last()
         assertEquals(30_000L, crossing.first)
         assertEquals(10.05, crossing.second, 1e-9)
@@ -65,15 +65,15 @@ class ChartMathTest {
     }
 
     @Test fun rangeRunsBigJumpPassesEveryBand() {
-        assertEquals(listOf(VERY_LOW, LOW, IN_RANGE, HIGH, VERY_HIGH), runs(2.5, 14.0).map { it.first })
-        assertEquals(listOf(VERY_HIGH, HIGH, IN_RANGE, LOW, VERY_LOW), runs(14.0, 2.5).map { it.first })
+        assertEquals(listOf(VERY_LOW, LOW, IN_RANGE, UPPER, HIGH, VERY_HIGH), runs(2.5, 14.0).map { it.first })
+        assertEquals(listOf(VERY_HIGH, HIGH, UPPER, IN_RANGE, LOW, VERY_LOW), runs(14.0, 2.5).map { it.first })
     }
 
     @Test fun rangeRunsSinglePoint() = assertEquals(listOf(LOW to listOf(0L to 3.5)), runs(3.5))
 
     @Test fun rangeRunsAgreeWithTheCard() {
         // Every point of a run belongs to that run's band (boundary points sit on the edge).
-        for ((band, run) in runs(6.0, 3.2, 2.7, 4.4, 12.0, 13.6, 9.0)) {
+        for ((band, run) in runs(6.0, 3.2, 2.7, 4.4, 8.5, 12.0, 13.6, 9.0, 7.0)) {
             for ((_, v) in run.drop(1).dropLast(1)) assertEquals(band, GlucoseRange.of(v))
         }
     }

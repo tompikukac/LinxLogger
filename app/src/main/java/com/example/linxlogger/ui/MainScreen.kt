@@ -30,6 +30,7 @@ fun MainScreen(
     val log by viewModel.log.collectAsState()
     val session by viewModel.session.collectAsState()
     val storedCount by viewModel.storedCount.collectAsState()
+    val averages by viewModel.averages.collectAsState()
     val storage by viewModel.storage.collectAsState()
     val sync by viewModel.sync.collectAsState()
     val device by viewModel.device.collectAsState()
@@ -95,7 +96,7 @@ fun MainScreen(
     ) { padding ->
         val modifier = Modifier.fillMaxSize().padding(padding)
         when (tab) {
-            Tab.GLUCOSE -> GlucoseScreen(state, readings, session, storedCount, measurement, sync, modifier)
+            Tab.GLUCOSE -> GlucoseScreen(state, readings, session, storedCount, measurement, sync, averages, modifier)
             Tab.SENSOR -> SensorScreen(
                 state = state,
                 device = device,

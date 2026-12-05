@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import com.example.linxlogger.ble.GlucoseReading
 import com.example.linxlogger.ui.theme.LineHigh
 import com.example.linxlogger.ui.theme.LineInRange
+import com.example.linxlogger.ui.theme.LineUpper
 import com.example.linxlogger.ui.theme.LineLow
 import com.example.linxlogger.ui.theme.LineVeryHigh
 import com.example.linxlogger.ui.theme.LineVeryLow
@@ -39,6 +40,7 @@ private fun lineColor(range: GlucoseRange) = when (range) {
     GlucoseRange.VERY_LOW -> LineVeryLow
     GlucoseRange.LOW -> LineLow
     GlucoseRange.IN_RANGE -> LineInRange
+    GlucoseRange.UPPER -> LineUpper
     GlucoseRange.HIGH -> LineHigh
     GlucoseRange.VERY_HIGH -> LineVeryHigh
 }
@@ -50,6 +52,7 @@ fun GlucoseChart(readings: List<GlucoseReading>, modifier: Modifier = Modifier) 
     val labelStyle = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val bandColor = TargetBand.copy(alpha = 0.14f)
+    val upperBandColor = TargetBand.copy(alpha = 0.07f)
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
     // Recomputed whenever a new reading arrives (once a minute).
@@ -70,11 +73,16 @@ fun GlucoseChart(readings: List<GlucoseReading>, modifier: Modifier = Modifier) 
             fun x(t: Long) = leftGutter + (t - startMs).toFloat() / CHART_WINDOW_MS * plotW
             fun y(v: Double) = ((yHi - v) / (yHi - yLo)).toFloat() * plotH
 
-            // Target range band.
+            // Target range: tight range 3.9–7.8 stronger, 7.8–10.0 lighter.
             drawRect(
                 color = bandColor,
+                topLeft = Offset(leftGutter, y(ChartMath.TIGHT_HIGH)),
+                size = Size(plotW, y(ChartMath.TARGET_LOW) - y(ChartMath.TIGHT_HIGH))
+            )
+            drawRect(
+                color = upperBandColor,
                 topLeft = Offset(leftGutter, y(ChartMath.TARGET_HIGH)),
-                size = Size(plotW, y(ChartMath.TARGET_LOW) - y(ChartMath.TARGET_HIGH))
+                size = Size(plotW, y(ChartMath.TIGHT_HIGH) - y(ChartMath.TARGET_HIGH))
             )
 
             // Horizontal grid + mmol/L labels.
