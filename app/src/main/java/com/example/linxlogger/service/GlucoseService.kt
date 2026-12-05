@@ -69,6 +69,7 @@ class GlucoseService : Service() {
         )
 
         controller.ensureStarted()
+        (application as LinxApp).alarms.start()
         WatchdogAlarm.schedule(this)
 
         if (!collecting) {
@@ -123,6 +124,7 @@ class GlucoseService : Service() {
 
         fun stop(context: Context) {
             WatchdogAlarm.cancel(context)
+            (context.applicationContext as LinxApp).alarms.stop()
             context.stopService(Intent(context, GlucoseService::class.java))
         }
 

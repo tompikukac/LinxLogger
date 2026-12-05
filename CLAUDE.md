@@ -164,6 +164,8 @@ LinxLogger/
 │       │       │   └── DeviceStore.kt     # DataStore persistence of the chosen sensor
 │       │       ├── upload/            # M10b: UploadConfig/Settings, UploadStore, Nightscout (pure), NightscoutUploader,
 │       │       │                      #        UploadBatch (pure), SyncWorker, SyncStatus(Text), UploadRepository
+│       │       ├── alarm/             # M11: AlarmEvaluator (pure) + AlarmText, AlarmSettingsStore, AlarmNotifier (channels),
+│       │       │                      #      GlucoseAlarms (runner), AlarmActionReceiver (snooze), AlarmActivity (full screen)
 │       │       ├── power/
 │       │       │   ├── PowerAdvice.kt         # pure: vendor detection + steps
 │       │       │   └── PowerSettings.kt       # status + intents to fix it
@@ -182,7 +184,8 @@ LinxLogger/
 │       │           ├── ChartMath.kt     # pure: y range (≥ 3–12), y ticks, gap segments, range runs (split at boundaries), local-hour time ticks (DST-safe)
 │       │           ├── GlucoseRange.kt  # pure: 5 bands for the measurement-card colour (on the displayed value)
 │       │           ├── SensorScreen.kt  # tab 2: status card + sensor day, Connect/Disconnect, Refresh, event log
-│       │           ├── SettingsScreen.kt # tab 3: background running (PowerCard), version
+│       │           ├── SettingsScreen.kt # tab 3: alarms (AlarmCard), server upload (UploadCard), background running (PowerCard), storage, version
+│       │           ├── AlarmCard.kt     # alarm switches, threshold/snooze steppers, test, sound settings, permission warnings
 │       │           ├── DevicePicker.kt  # sensor picker screen (full-screen overlay)
 │       │           └── PowerCard.kt     # rememberPowerStatus() + background-running card (red badge on Settings tab when not OK)
 │       └── test/java/com/example/linxlogger/
@@ -195,6 +198,7 @@ LinxLogger/
 │           ├── PowerAdviceTest.kt     # vendor detection + battery steps
 │           ├── PersistenceTest.kt     # backfill offsets + entity mapping
 │           ├── RetentionTest.kt       # retention boundaries, DST days, weighting, severe exclusion
+│           ├── AlarmEvaluatorTest.kt  # alarm thresholds, in-a-row rule, hysteresis, snooze/re-alert, stale/severe, backfill, signal loss, texts
 │           └── UploadTest.kt          # URL/secret/name rules, Nightscout mapping, HTTP results, batches + trend, status text, upload guard
 │       └── androidTest/…/             # on device: ReadingDaoTest, MigrationTest (v1→v2→v3), RetentionJobTest (90 days synthetic), UploadSyncTest (fake server)
 ```
@@ -333,7 +337,7 @@ Order and dependencies — **the table is in execution order: M11 → M14 → M1
 | M9 | Data retention & downsampling | M8 | Keeps the DB small; the 14-day raw window is the buffer for infrequent uploads (M10b) |
 | M10a | Server: Nightscout in Docker on the dev notebook, one instance per user | — | Server built and tested on its own (scripts, browser) before any app code |
 | M10b | App → server upload: multi-user, incremental | M8, M9, M10a | First server integration in the app; upload happens when phone and notebook are home |
-| M11 | Low / high glucose alarms | M8 | Independent of the server. Uses the existing Settings tab; prioritised before the server moves (user, 2026-12-04) |
+| M11 | Low / high glucose alarms (implemented 2026-12-05) | M8 | Independent of the server. Uses the existing Settings tab; prioritised before the server moves (user, 2026-12-04) |
 | M14 | Code refactor | M10b, M11 | Refactor once the upload and alarm code exist, so they are covered too (the InfluxDB uploader, M12a, is built on the refactored code); makes T4 possible |
 | M15 | UI review & refactor | M9, M14 | Long-range history needs M9 aggregates; built on the cleaned-up state APIs |
 | M12a | App → InfluxDB upload + local InfluxDB/Grafana test stack + reproducible `setup.sh` | M10b, M15 | Moved after M15 (user, 2026-12-05); reuses the user's existing NAS stack; everything verified on the notebook first with the same versions (MS1–MS3) |
@@ -476,7 +480,19 @@ sealed interface UploadResult {
 
 **Done when:** at home, readings appear in Nightscout within ~1 min; with the phone away from the server (or Wi-Fi off) the waiting count grows, and once back all readings arrive without duplicates, in batches; two users (two phones or two user names) show up separately on the server; a wrong API secret shows a clear error.
 
-### M11 — Low / High Glucose Alarms
+### M11 — Low / High Glucose Alarms (implemented 2026-12-05, not yet verified with a real low/high)
+**Implementation:** package `alarm/` — `AlarmEvaluator.kt` (pure: `AlarmType` with defaults/limits, `AlarmRule.clamped`, `AlarmSettings`, `AlarmEvaluator.evaluate/snooze`, `AlarmText`; 23 tests in `AlarmEvaluatorTest`), `AlarmSettingsStore` (DataStore `alarms`), `AlarmNotifier` (5 channels, notifications, test alarm), `GlucoseAlarms` (process-wide in `LinxApp`; `start()`/`stop()` with `GlucoseService`; evaluates on every reading change, a 30 s ticker and the 5-min watchdog alarm for Doze; logs to the event log), `AlarmActionReceiver` (snooze / swiped away), `AlarmActivity` (full-screen urgent low over the lock screen, closes when cleared/snoozed). UI: Settings → **Alarms** card first (`ui/AlarmCard.kt`: switch, threshold and snooze steppers per alarm, Test alarm, Sound settings, warnings when notifications or full-screen alarms aren't allowed).
+**Decisions made while implementing (2026-12-05):**
+- **Defaults: only urgent low (< 3.0) on**, everything else off (the open proposal, adopted).
+- Thresholds compared on the **displayed** value (3.9 is in range, 3.8 is low) — same as `GlucoseRange`. Limits: urgent low 2.2–3.5, low 3.0–5.5, high 8.0–22.0 (0.1 steps), signal loss 10–120 min (5-min steps); snooze 5 min steps, urgent low ≤ 15 min.
+- "Fresh" = latest reading ≤ 5 min old (same as the stale grey card). Older ⇒ glucose/trend alarms **clear** (signal loss takes over); a severe reading or sensor fault ⇒ alarms **frozen** (no new alarm, no clear, no repeat). Backfilled history never alarms — only the latest readings count.
+- In a row = consecutive readings ≤ 2.5 min apart, none severe. Hysteresis 0.2 mmol/L. Urgent low supersedes low (low is cleared/not raised while urgent is on).
+- **Unattended alarm repeats every 5 min**; urgent low's sound also repeats continuously until touched (`FLAG_INSISTENT`). **Swiping the notification away = snooze** (no "dismiss forever" — it comes back if still out of range). No "Dismiss" button, only "Snooze N min".
+- Signal loss: only while monitoring and a session is running (not after Disconnect / session end); no alarm before the first reading of a session (warm-up). In Doze it's checked by the 5-min watchdog, so it can be up to ~5 min late.
+- Alarm state is in memory: after a process restart an ongoing low alarms again and a snooze is forgotten (safe direction).
+- **Do Not Disturb:** `setBypassDnd(true)` is ignored for normal apps (`dumpsys`: `mBypassDnd=false`) — the user enables "Override Do Not Disturb" on the *Urgent low alarm* channel via Settings → Sound settings. `USE_FULL_SCREEN_INTENT` was granted on the Samsung (Android 15) without asking; the card shows a "Fix" link when it isn't.
+**Remaining (device):** a real or provoked alarm (e.g. low threshold 5.5 while glucose is below it), with the screen off and in Doze, snooze + re-alert, full-screen over the lock screen, DND override.
+
 Warn the user when glucose is too low or too high — **strictly secondary to the Linx app's own alarms** (it stays the primary alarm source; ours must be clearly labelled "LinxLogger" so the two are never confused).
 
 #### Alarm types (thresholds in mmol/L, editable in Settings)
@@ -608,4 +624,4 @@ Goal: prove the app copes with failures. Record every run in the **test log** be
 | — | Join-only: next real signal drop | ⏳ expect: Linx app reconnects first, we join ~2 s later |
 
 ## Current Status
-M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. M9: retention implemented (14 d raw → hourly → daily), DB v2 migrated on the phone. M10a: home server (Nightscout per user in Docker on the notebook) running and smoke-tested. M10b: upload implemented and verified end to end (history + live readings on the notebook server), DB v3; 112 unit tests + 15 on-device tests pass. Next milestone: M11 (alarms) — **only when the user asks**. Order (2026-12-05): M11 → M14 → M15 → M12a → M12b → M13 → M16. Decided 2026-12-05 (option A): the app uploads **directly to the user's existing InfluxDB 2.8 + Grafana 10.0.3** (M12a, tested locally with a docker-compose of the same versions + `setup.sh`), Nightscout (M10a/M10b) stays as an optional target; then the NAS (M12b, no new containers) and Tailscale (M13).
+M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. M9: retention implemented (14 d raw → hourly → daily), DB v2 migrated on the phone. M10a: home server (Nightscout per user in Docker on the notebook) running and smoke-tested. M10b: upload implemented and verified end to end (history + live readings on the notebook server), DB v3. M11: alarms implemented (urgent low on by default), installed on the phone, not yet tested with a real/provoked alarm; 135 unit tests + 15 on-device tests pass. Next milestone: M14 (refactor) — **only when the user asks**. Order (2026-12-05): M11 → M14 → M15 → M12a → M12b → M13 → M16. Decided 2026-12-05 (option A): the app uploads **directly to the user's existing InfluxDB 2.8 + Grafana 10.0.3** (M12a, tested locally with a docker-compose of the same versions + `setup.sh`), Nightscout (M10a/M10b) stays as an optional target; then the NAS (M12b, no new containers) and Tailscale (M13).

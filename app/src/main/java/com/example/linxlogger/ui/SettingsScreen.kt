@@ -9,14 +9,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.linxlogger.BuildConfig
 import com.example.linxlogger.StorageStats
+import com.example.linxlogger.alarm.AlarmRule
+import com.example.linxlogger.alarm.AlarmSettings
+import com.example.linxlogger.alarm.AlarmType
 import com.example.linxlogger.power.PowerStatus
 import com.example.linxlogger.upload.SyncStatus
 import com.example.linxlogger.upload.UploadConfig
 
-/** Tab 3: general settings — server upload, background running, storage. */
+/** Tab 3: general settings — alarms, server upload, background running, storage. */
 @Composable
 fun SettingsScreen(
     powerStatus: PowerStatus,
+    alarmSettings: AlarmSettings?,
+    alarmPermissions: AlarmPermissions,
+    onAlarmChange: (AlarmType, AlarmRule) -> Unit,
+    onTestAlarm: () -> Unit,
     storage: StorageStats,
     sync: SyncStatus,
     onSaveUpload: (UploadConfig) -> Unit,
@@ -31,6 +38,9 @@ fun SettingsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        Text("Alarms", style = MaterialTheme.typography.titleSmall)
+        AlarmCard(alarmSettings, alarmPermissions, onAlarmChange, onTestAlarm)
+
         Text("Server upload", style = MaterialTheme.typography.titleSmall)
         UploadCard(sync, onSaveUpload, onDisableUpload, onTestUpload, onUploadNow)
 

@@ -49,6 +49,8 @@ object WatchdogAlarm {
             if (controller.isStarted) {
                 Log.d(TAG, "Watchdog fired")
                 controller.onWatchdog()
+                // Doze: the alarms' 30 s ticker is frozen — signal loss / snooze end are checked here.
+                (context.applicationContext as LinxApp).alarms.evaluateNow()
                 schedule(context)
                 return
             }

@@ -37,6 +37,11 @@ fun MainScreen(
     val candidates by viewModel.candidates.collectAsState()
     val scanning by viewModel.scanning.collectAsState()
     val powerStatus = rememberPowerStatus()
+    val alarmSettings by viewModel.alarmSettings.collectAsState()
+    val alarmPermissions = rememberAlarmPermissions { ctx ->
+        val app = ctx.applicationContext as com.example.linxlogger.LinxApp
+        AlarmPermissions(app.alarms.canNotify(), app.alarms.canUseFullScreen())
+    }
     // Current measurement colour: value card and top bar (all tabs) share it.
     val measurement = rememberMeasurementStyle(readings, session)
 
@@ -103,7 +108,11 @@ fun MainScreen(
                 modifier = modifier,
             )
             Tab.SETTINGS -> SettingsScreen(
-                powerStatus, storage, sync,
+                powerStatus,
+                alarmSettings, alarmPermissions,
+                onAlarmChange = viewModel::setAlarmRule,
+                onTestAlarm = { viewModel.testAlarm() },
+                storage = storage, sync = sync,
                 onSaveUpload = { viewModel.saveUpload(it) },
                 onDisableUpload = { viewModel.disableUpload() },
                 onTestUpload = viewModel::testConnection,

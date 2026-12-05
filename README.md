@@ -18,7 +18,7 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - ✅ **Bottom navigation with three tabs:**
   - **Glucose** (default) — current value on a card coloured by range (blue < 3.0, turquoise 3.0–3.9, green 3.9–10.0, yellow 10.0–13.0, red > 13.0 mmol/L; grey when the reading is old or the sensor reports a fault), trend and age, sensor warnings, and the last 24 hours of readings as a **chart** (line coloured by range like the card, target range 3.9–10.0 mmol/L shaded, gaps shown as breaks) or as a **list** — switch with the button in the top-right corner. No connection controls here; a one-line notice appears if readings aren't flowing.
   - **Sensor** — connection status, sensor name and day, Connect / Disconnect, Refresh now, and the Bluetooth event log.
-  - **Settings** — server upload, background-running status with fixes (a red dot on the tab while Android may stop the app), and how many readings are stored.
+  - **Settings** — alarms, server upload, background-running status with fixes (a red dot on the tab while Android may stop the app), and how many readings are stored.
 
 ### Sensor connection
 - ✅ **Runs alongside the Linx app** — both apps are connected to the sensor at the same time; the Linx app is not disturbed.
@@ -53,6 +53,14 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - 🧪 **Bluetooth off/on** — waits and reconnects when Bluetooth comes back.
 - 🧪 **Sensor end detection** — recognises an expired or stopped session and asks for a new sensor instead of retrying forever.
 
+### Alarms
+- 🧪 **Low / high glucose alarms** — urgent low (below 3.0, on by default), low (below 3.9), high (above 13.0), signal loss (no reading for 20 min), falling / rising fast. Each can be switched on or off, with its own threshold (mmol/L) and snooze time, in Settings.
+- 🧪 **No false alarms** — low and high need two readings in a row, an alarm ends only once the value is clearly back in range, and old, backfilled or faulty readings never alarm.
+- 🧪 **Snooze** from the notification (swiping it away also snoozes); the alarm comes back if glucose is still out of range. Without a reaction it repeats every 5 minutes.
+- 🧪 **Urgent low is loud** — alarm sound that keeps ringing until touched, full screen over the lock screen; can sound through Do Not Disturb if you allow it for that alarm in Sound settings.
+- 🧪 **Works with the screen off** — checked with every new reading; "Test alarm" button in Settings.
+- Clearly labelled "LinxLogger" — a backup to the Linx app's own alarms, which stay the primary ones.
+
 ### Battery
 - ✅ **Battery check card** — warns if Android may stop the app in the background, with one-tap fixes.
 - ✅ **Phone-specific tips** for Samsung, Xiaomi and Huawei.
@@ -66,7 +74,6 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - 🧪 **Nothing lost while away** — readings that haven't reached the server are kept in full detail (up to 2 months) instead of being averaged after 2 weeks.
 
 ### Planned
-- 🔜 **Low / high glucose alarms** — urgent low, low and high thresholds in mmol/L, optional signal-loss alarm; snooze, works with the screen off. Secondary to the Linx app's own alarms.
 - 🔜 **Redesigned screens** — long-range history, settings, debug screen.
 - 🔜 **Glucose statistics** — time-in-range graph (very low / low / in range / high / very high) for 1 to 90 days, and an estimated HbA1c (GMI) with average and variability.
 - 🔜 **Upload to InfluxDB + Grafana dashboards** — readings go straight into your existing InfluxDB and show up in Grafana: current value, 24 h, time in range, estimated HbA1c. Nightscout stays available as an alternative upload target (choose in Settings).

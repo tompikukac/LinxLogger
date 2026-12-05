@@ -3,6 +3,9 @@ package com.example.linxlogger
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.linxlogger.alarm.AlarmRule
+import com.example.linxlogger.alarm.AlarmSettings
+import com.example.linxlogger.alarm.AlarmType
 import com.example.linxlogger.ble.BleState
 import com.example.linxlogger.ble.GlucoseReading
 import com.example.linxlogger.ble.SessionInfo
@@ -23,6 +26,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val controller = (application as LinxApp).controller
     private val upload = (application as LinxApp).upload
+    private val alarms = (application as LinxApp).alarms
 
     val state: StateFlow<BleState> = controller.state
     val readings: StateFlow<List<GlucoseReading>> = controller.readings
@@ -39,6 +43,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun disableUpload() = viewModelScope.launch { upload.disable() }
     suspend fun testConnection(config: UploadConfig) = upload.testConnection(config)
     fun uploadNow() = upload.uploadNow()
+
+    val alarmSettings: StateFlow<AlarmSettings?> = alarms.settings
+    fun setAlarmRule(type: AlarmType, rule: AlarmRule) = alarms.setRule(type, rule)
+    fun testAlarm() = alarms.test()
 
     private val _showPicker = MutableStateFlow(false)
     val showPicker: StateFlow<Boolean> = _showPicker
