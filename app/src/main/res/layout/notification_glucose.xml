@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Ongoing glucose notification (RemoteViews: only LinearLayout/TextView).
-     Burgundy background here as well, in case the launcher ignores setColorized().
+     Background = the measurement colour (range / stale grey / burgundy without a reading), set from
+     code as well, in case the launcher ignores setColorized().
      Collapsed custom views are limited to ~48 dp on Android 12+, so this is one row. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@color/notification_burgundy"

@@ -55,4 +55,20 @@ class NotificationContentTest {
         assertEquals("Waiting for first reading", c.title)
         assertEquals(null, c.bigValue)
     }
+
+    @Test fun colourFollowsTheMeasurementCard() {
+        val fresh = NotificationContentBuilder.build(BleState.Ready, readings(), now)
+        assertEquals(com.example.linxlogger.ui.GlucoseRange.IN_RANGE, fresh.range)
+        assertFalse(fresh.grey)
+        // Old reading: grey, no range colour.
+        val old = NotificationContentBuilder.build(BleState.Ready, readings(ageMin = 7), now)
+        assertTrue(old.grey)
+        assertEquals(null, old.range)
+        // Sensor fault: grey as well.
+        assertTrue(NotificationContentBuilder.build(BleState.Ready, readings(), now, sensorFault = true).grey)
+        // No reading: neither (burgundy).
+        val none = NotificationContentBuilder.build(BleState.Connecting, emptyList(), now)
+        assertFalse(none.grey)
+        assertEquals(null, none.range)
+    }
 }

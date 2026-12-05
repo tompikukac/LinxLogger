@@ -45,7 +45,7 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 
 ### Reliability
 - ✅ **Runs in the background** — foreground service with a silent, ongoing notification.
-- ✅ **Glucose notification** — burgundy card with the value in large type (e.g. **5.6 →** mmol/L); shows "last reading 12 min ago" when data is stale. Also visible on the lock screen.
+- ✅ **Glucose notification** — the value in large type (e.g. **5.6 →** mmol/L) on the same range colour as the app's glucose card (grey when old or faulty, burgundy before the first reading); shows "last reading 12 min ago" when data is stale. Also visible on the lock screen.
 - ✅ **Works with the screen off and in Doze** (deep sleep) — verified with forced Doze: no missed readings.
 - ✅ **Watchdog** — wakes the app every ~5 minutes; restarts monitoring if Android killed the app.
 - ✅ **Starts by itself** after an app update and after a phone reboot.

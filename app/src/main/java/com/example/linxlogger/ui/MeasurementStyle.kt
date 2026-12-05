@@ -34,7 +34,9 @@ data class MeasurementStyle(
     val ageMin: Long?,
 )
 
-fun rangeColor(mmol: Double): Color = when (GlucoseRange.of(mmol)) {
+fun rangeColor(mmol: Double): Color = rangeColor(GlucoseRange.of(mmol))
+
+fun rangeColor(range: GlucoseRange): Color = when (range) {
     GlucoseRange.VERY_LOW -> RangeVeryLow
     GlucoseRange.LOW -> RangeLow
     GlucoseRange.IN_RANGE -> RangeInRange

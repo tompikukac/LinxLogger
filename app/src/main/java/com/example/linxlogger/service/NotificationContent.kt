@@ -3,6 +3,7 @@ package com.example.linxlogger.service
 import com.example.linxlogger.ble.BleState
 import com.example.linxlogger.ble.GlucoseReading
 import com.example.linxlogger.ble.Trend
+import com.example.linxlogger.ui.GlucoseRange
 import java.util.Locale
 
 /** What the ongoing notification shows. Pure, so it can be unit-tested. */
@@ -16,6 +17,12 @@ data class NotificationContent(
     val stale: Boolean,
     /** Large value for the custom layout, e.g. "5.6 →" (no arrow when stale); null = no reading. */
     val bigValue: String? = null,
+    /**
+     * Colour, same rules as the app's measurement card: the range of a current, reliable
+     * reading; [grey] when it is > 5 min old or the sensor reports a fault; neither = no reading (burgundy).
+     */
+    val range: GlucoseRange? = null,
+    val grey: Boolean = false,
 )
 
 object NotificationContentBuilder {
@@ -23,7 +30,13 @@ object NotificationContentBuilder {
     /** Readings older than this are called out as stale. */
     const val STALE_AFTER_MS = 5 * 60_000L
 
-    fun build(state: BleState, readings: List<GlucoseReading>, nowMillis: Long): NotificationContent {
+    fun build(
+        state: BleState,
+        readings: List<GlucoseReading>,
+        nowMillis: Long,
+        /** The sensor's current status reports a severe fault. */
+        sensorFault: Boolean = false,
+    ): NotificationContent {
         val latest = readings.lastOrNull()
         val ageMs = latest?.let { nowMillis - it.epochMillis }
         val stale = ageMs == null || ageMs > STALE_AFTER_MS
@@ -54,6 +67,8 @@ object NotificationContentBuilder {
             if (value != null && stale) "last reading $ageText" else null,
         ).joinToString(" · ")
 
-        return NotificationContent(title, text, latest?.epochMillis, stale || state !is BleState.Ready, bigValue)
+        val grey = latest != null && (stale || sensorFault || latest.record.annunciation.isSevere)
+        val range = if (latest != null && !grey) GlucoseRange.of(latest.mmol) else null
+        return NotificationContent(title, text, latest?.epochMillis, stale || state !is BleState.Ready, bigValue, range, grey)
     }
 }

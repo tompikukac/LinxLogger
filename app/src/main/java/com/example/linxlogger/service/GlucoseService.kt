@@ -22,6 +22,11 @@ import androidx.core.content.ContextCompat
 import com.example.linxlogger.LinxApp
 import com.example.linxlogger.MainActivity
 import com.example.linxlogger.R
+import androidx.compose.ui.graphics.toArgb
+import com.example.linxlogger.ui.rangeColor
+import com.example.linxlogger.ui.theme.OnRange
+import com.example.linxlogger.ui.theme.OnStale
+import com.example.linxlogger.ui.theme.RangeStale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -60,7 +65,8 @@ class GlucoseService : Service() {
 
         val controller = (application as LinxApp).controller
         val initial = NotificationContentBuilder.build(
-            controller.state.value, controller.readings.value, System.currentTimeMillis()
+            controller.state.value, controller.readings.value, System.currentTimeMillis(),
+            controller.session.value?.status?.isSevere == true
         )
         ServiceCompat.startForeground(
             this, NOTIFICATION_ID, buildNotification(this, initial),
@@ -77,8 +83,8 @@ class GlucoseService : Service() {
             // A 30 s ticker refreshes "last reading N min ago" when no new data arrives.
             val ticker = flow { while (true) { emit(Unit); delay(30_000) } }
             scope.launch {
-                combine(controller.state, controller.readings, ticker) { st, rs, _ ->
-                    NotificationContentBuilder.build(st, rs, System.currentTimeMillis())
+                combine(controller.state, controller.readings, controller.session, ticker) { st, rs, session, _ ->
+                    NotificationContentBuilder.build(st, rs, System.currentTimeMillis(), session?.status?.isSevere == true)
                 }
                     // Android drops notification updates above ~5/s per app (a backfill
                     // produces ~15/s), so the final one could be lost. Post at most one per
@@ -143,8 +149,20 @@ class GlucoseService : Service() {
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
 
+        /** Background + text colour: the measurement card's colour (range / stale grey), burgundy without a reading. */
+        private fun colours(context: Context, c: NotificationContent): Pair<Int, Int> = when {
+            c.grey -> RangeStale.toArgb() to OnStale.toArgb()
+            c.range != null -> rangeColor(c.range).toArgb() to OnRange.toArgb()
+            else -> ContextCompat.getColor(context, R.color.notification_burgundy) to android.graphics.Color.WHITE
+        }
+
         private fun glucoseView(context: Context, c: NotificationContent) =
             RemoteViews(context.packageName, R.layout.notification_glucose).apply {
+                val (bg, fg) = colours(context, c)
+                setInt(R.id.root, "setBackgroundColor", bg)
+                setTextColor(R.id.value, fg)
+                setTextColor(R.id.unit, fg)
+                setTextColor(R.id.status, (fg and 0x00FFFFFF) or (0xE6 shl 24))
                 if (c.bigValue != null) {
                     setTextViewText(R.id.value, c.bigValue)
                     setTextViewTextSize(R.id.value, TypedValue.COMPLEX_UNIT_SP, 34f)
@@ -170,7 +188,7 @@ class GlucoseService : Service() {
                 .setStyle(NotificationCompat.DecoratedCustomViewStyle())
                 .setCustomContentView(glucoseView(context, c))
                 .setCustomBigContentView(glucoseView(context, c))
-                .setColor(ContextCompat.getColor(context, R.color.notification_burgundy))
+                .setColor(colours(context, c).first)
                 .setColorized(true)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
