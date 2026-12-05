@@ -15,33 +15,51 @@ import androidx.compose.ui.unit.sp
 import com.example.linxlogger.stats.AverageStat
 import com.example.linxlogger.stats.Averages
 import com.example.linxlogger.stats.GlucoseAverages
-import com.example.linxlogger.ui.theme.TargetBand
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import com.example.linxlogger.ui.theme.RangeInRange
+import com.example.linxlogger.ui.theme.RangeUpper
 
 /**
  * 24 h average and overnight (03–07) average, each on a small 3–10 mmol/L scale with the
- * range typical without diabetes shaded and a marker at the value (layout "D", 2026-12-05).
+ * range typical without diabetes shaded green over the target with diabetes in yellow, and a
+ * marker at the value (layout "D", 2026-12-05; colour-coded 2026-12-06).
  */
 @Composable
 fun AveragesCard(averages: GlucoseAverages) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            AverageBar("Average · last 24 h", averages.day, Averages.DAY_TYPICAL)
-            AverageBar("Overnight · 03–07", averages.night, Averages.NIGHT_TYPICAL)
-            Text(
-                "Shaded = typical without diabetes",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.outline
-            )
+            AverageBar("Average · last 24 h", averages.day, Averages.DAY_TYPICAL, Averages.DAY_DIABETES_TARGET)
+            AverageBar("Overnight · 03–07", averages.night, Averages.NIGHT_TYPICAL, Averages.NIGHT_DIABETES_TARGET)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LegendDot(GREEN_BAND)
+                Text(" typical without diabetes", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                Spacer(Modifier.width(12.dp))
+                LegendDot(YELLOW_BAND)
+                Text(" target with diabetes", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+            }
         }
     }
 }
 
+private val GREEN_BAND = RangeInRange.copy(alpha = 0.75f)
+private val YELLOW_BAND = RangeUpper.copy(alpha = 0.55f)
+
 @Composable
-private fun AverageBar(label: String, stat: AverageStat?, typical: ClosedFloatingPointRange<Double>) {
+private fun LegendDot(color: Color) =
+    Box(Modifier.size(8.dp).background(color, RoundedCornerShape(2.dp)))
+
+@Composable
+private fun AverageBar(
+    label: String,
+    stat: AverageStat?,
+    typical: ClosedFloatingPointRange<Double>,
+    diabetes: ClosedFloatingPointRange<Double>,
+) {
     val value = stat?.mmol
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
     val marker = MaterialTheme.colorScheme.onSurface
-    val band = TargetBand.copy(alpha = 0.35f)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
@@ -65,9 +83,13 @@ private fun AverageBar(label: String, stat: AverageStat?, typical: ClosedFloatin
             val top = (size.height - barH) / 2
             val r = CornerRadius(barH / 2, barH / 2)
             drawRoundRect(track, Offset(0f, top), Size(size.width, barH), r)
-            val lo = Averages.scalePosition(typical.start) * size.width
-            val hi = Averages.scalePosition(typical.endInclusive) * size.width
-            drawRoundRect(band, Offset(lo, top), Size(hi - lo, barH), r)
+            fun band(range: ClosedFloatingPointRange<Double>, color: Color) {
+                val lo = Averages.scalePosition(range.start) * size.width
+                val hi = Averages.scalePosition(range.endInclusive) * size.width
+                drawRoundRect(color, Offset(lo, top), Size(hi - lo, barH), r)
+            }
+            band(diabetes, YELLOW_BAND)   // wider, behind
+            band(typical, GREEN_BAND)     // on top
             if (value != null) {
                 val w = 4.dp.toPx()
                 val x = (Averages.scalePosition(value) * size.width).coerceIn(w / 2, size.width - w / 2)

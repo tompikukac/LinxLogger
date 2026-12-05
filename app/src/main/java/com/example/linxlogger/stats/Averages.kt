@@ -33,6 +33,14 @@ object Averages {
     val DAY_TYPICAL = 5.0..5.8
     val NIGHT_TYPICAL = 3.9..5.5
 
+    /**
+     * Targets with diabetes (drawn yellow behind the green typical range): 24 h mean up to 8.6
+     * (= GMI 7 %, i.e. mean 154 mg/dL — the usual HbA1c target); overnight/fasting 4.4–7.2
+     * (ADA pre-meal target 80–130 mg/dL).
+     */
+    val DAY_DIABETES_TARGET = 5.0..8.6
+    val NIGHT_DIABETES_TARGET = 4.4..7.2
+
     /** Ends of the bar scale (mmol/L). */
     const val SCALE_MIN = 3.0
     const val SCALE_MAX = 10.0
