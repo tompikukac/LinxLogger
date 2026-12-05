@@ -20,6 +20,8 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
   - **Sensor** — connection status, sensor name and day, Connect / Disconnect, Refresh now, and the Bluetooth event log.
   - **Settings** — alarms, server upload, background-running status with fixes (a red dot on the tab while Android may stop the app), and how many readings are stored.
 
+- 🧪 **App icon** — the drop from the navigation bar on burgundy; also as a themed (single-colour) icon on Android 13+.
+
 ### Sensor connection
 - ✅ **Runs alongside the Linx app** — both apps are connected to the sensor at the same time; the Linx app is not disturbed.
 - ✅ **No pairing of its own** — uses the bond the Linx app created (the sensor accepts only paired phones).
