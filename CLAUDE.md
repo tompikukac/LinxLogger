@@ -325,8 +325,8 @@ Done 2026-12-04, verified on device (Samsung, One UI 7, Android 15).
 - Verified: force-stop + restart ⇒ "Resuming after stored offset 12556", RACP `≥ 12557`, no re-download; DAO tests pass on device (`ReadingDaoTest`, in-memory DB: `am instrument -w -e class com.example.linxlogger.ReadingDaoTest com.example.linxlogger.test/androidx.test.runner.AndroidJUnitRunner` after installing the androidTest APK). **Running instrumented tests force-stops the app** ("finished inst") — reopen it afterwards (or the watchdog brings it back within ~5–9 min).
 - Phone reboot verified 2026-12-05: the service started by itself after boot. No retention/pruning yet (~1 440 rows/day ≈ 0.2 MB/day — negligible).
 
-### Roadmap (restructured 2026-12-04)
-Order and dependencies. **Start a milestone only when the user explicitly asks for it.** The test track **T** is independent and runs alongside any milestone.
+### Roadmap (restructured 2026-12-04; M12a/M12b/M13 moved after M15 on 2026-12-05)
+Order and dependencies — **the table is in execution order: M11 → M14 → M15 → M12a → M12b → M13 → M16** (IDs kept). **Start a milestone only when the user explicitly asks for it.** The test track **T** is independent and runs alongside any milestone.
 
 | # | Milestone | Depends on | Why this order |
 |---|---|---|---|
@@ -334,11 +334,11 @@ Order and dependencies. **Start a milestone only when the user explicitly asks f
 | M10a | Server: Nightscout in Docker on the dev notebook, one instance per user | — | Server built and tested on its own (scripts, browser) before any app code |
 | M10b | App → server upload: multi-user, incremental | M8, M9, M10a | First server integration in the app; upload happens when phone and notebook are home |
 | M11 | Low / high glucose alarms | M8 | Independent of the server. Uses the existing Settings tab; prioritised before the server moves (user, 2026-12-04) |
-| M12a | App → InfluxDB upload + local InfluxDB/Grafana test stack + reproducible `setup.sh` | M10b | Reuses the user's existing NAS stack; everything verified on the notebook first with the same versions (MS1–MS3) |
+| M14 | Code refactor | M10b, M11 | Refactor once the upload and alarm code exist, so they are covered too (the InfluxDB uploader, M12a, is built on the refactored code); makes T4 possible |
+| M15 | UI review & refactor | M9, M14 | Long-range history needs M9 aggregates; built on the cleaned-up state APIs |
+| M12a | App → InfluxDB upload + local InfluxDB/Grafana test stack + reproducible `setup.sh` | M10b, M15 | Moved after M15 (user, 2026-12-05); reuses the user's existing NAS stack; everything verified on the notebook first with the same versions (MS1–MS3) |
 | M12b | Deploy to the Synology NAS (existing InfluxDB/Grafana, no new containers) | M12a | Always-on server instead of the notebook, same `setup.sh` (MS4) |
 | M13 | Remote server access via Tailscale | M12b | Same upload, reachable from anywhere, phone behind double NAT (MS5) |
-| M14 | Code refactor | M10b, M11 | Refactor once the upload and alarm code exist, so they are covered too; makes T4 possible |
-| M15 | UI review & refactor | M9, M14 | Long-range history needs M9 aggregates; built on the cleaned-up state APIs |
 | M16 | Extras: CSV export, mg/dL toggle | M15 | Lowest priority |
 | T | Testing track (independent) | — | Run any time; items unlock as milestones land |
 
@@ -506,6 +506,26 @@ Warn the user when glucose is too low or too high — **strictly secondary to th
 
 **Done when:** `AlarmEvaluator` tests cover thresholds, consecutive-reading rule, hysteresis, snooze/re-alert, stale/severe suppression and backfill; on the device a test alarm sounds with the screen off and in Doze, Snooze silences it for the set time, and it re-alerts if still out of range.
 
+### M14 — Code Refactor
+No behaviour change; verified by unit tests + a device run before/after.
+- **Split `BleManager`** (≈ 900 lines): GATT operation queue · connection/reconnect (backoff, Bluetooth receiver, watchdog entry) · CGM session + RACP polling · record hand-off.
+- **Abstract the GATT layer** behind an interface so connection logic can be unit-tested with a fake (enables T4).
+- Small manual DI container (`AppContainer` in `LinxApp`) instead of construction scattered across classes.
+- Consistent threading model (main-thread `Handler` vs coroutines).
+- Package structure review, naming, dead code, lint warnings.
+- Keep pure logic pure (`CgmParser`, `Trend`, `Reliability`, `Backfill`, retention) and tested.
+
+### M15 — UI Review & Refactor
+- **Review first:** screenshots of every screen and state (connected, waiting, Bluetooth off, session ended, picker, battery card, settings, sync status); list problems; agree the changes with the user before implementing.
+- Likely topics: navigation (e.g. Now · History · Settings), a clearer main screen, **glucose chart**, **long-range history** (14 days raw, 60 days hourly, daily beyond — from M9), event log moved to a **debug screen**, user name visible, empty/error states, dark mode, large-font/accessibility, Compose previews.
+- Split `MainScreen.kt` into per-screen files with a view-state per screen.
+
+#### Glucose statistics (requested 2026-12-04)
+- **TIR graph:** stacked bar per period — very low < 3.0 · low 3.0–3.9 · **in range 3.9–10.0** · high 10.0–13.9 · very high > 13.9 mmol/L (international consensus, same bands as the server's reports; app colours from `GlucoseRange`). Periods: 24 h, 7, 14, 30, 90 days, plus a per-day bar chart to see trends. Show % and hours/day; targets as reference (TIR > 70 %, TBR < 4 %, < 3.0 below 1 %, TAR < 25 %).
+- **Long-term value — estimated HbA1c as GMI** (Glucose Management Indicator, from the mean glucose): `GMI % = 3.31 + 0.02392 × mean mg/dL`; in mmol/mol = `12.71 + 4.70587 × mean mmol/L`. Show both units, the period (default 14 and 90 days), plus mean, SD and CV (target CV ≤ 36 %). Only show GMI with **≥ 14 days and ≥ 70 % coverage** ("not enough data yet" otherwise). Label it clearly as an estimate, not a lab HbA1c.
+- **Data gap to fix first:** the M9 aggregates store only avg/min/max/count, so TIR can't be computed for readings older than 14 days. Add per-band counts (`veryLowCount`, `lowCount`, `inRangeCount`, `highCount`, `veryHighCount`) to `readings_hourly`/`readings_daily` (Room migration v3 → v4, existing aggregates get NULL = "unknown", new ones are filled by the retention job). GMI/mean/coverage already work from `avgMgdl` × `count`.
+- Pure `GlucoseStats` (bands, %, mean, SD, CV, GMI, coverage) over raw rows + aggregates, unit-tested (band boundaries on the displayed value like `GlucoseRange`, weighting, coverage, period edges, DST days).
+
 ### M12a — App → InfluxDB Upload + Local Test Stack + `setup.sh`
 Server plan MS1–MS3 (option A, decided 2026-12-05). The app writes straight into InfluxDB; tested on the **notebook** with a local copy of the NAS stack.
 
@@ -550,26 +570,6 @@ Server plan MS5. Upload from anywhere, not only at home: the server joins a **Ta
 - Grafana can be exposed the same way (`tailscale serve` on another port/path) to view dashboards away from home.
 - **Done when (MS5):** away from home on mobile data (double NAT), readings arrive in InfluxDB/Grafana within ~1 min; with Tailscale off, readings wait and arrive after it's turned on again.
 
-### M14 — Code Refactor
-No behaviour change; verified by unit tests + a device run before/after.
-- **Split `BleManager`** (≈ 900 lines): GATT operation queue · connection/reconnect (backoff, Bluetooth receiver, watchdog entry) · CGM session + RACP polling · record hand-off.
-- **Abstract the GATT layer** behind an interface so connection logic can be unit-tested with a fake (enables T4).
-- Small manual DI container (`AppContainer` in `LinxApp`) instead of construction scattered across classes.
-- Consistent threading model (main-thread `Handler` vs coroutines).
-- Package structure review, naming, dead code, lint warnings.
-- Keep pure logic pure (`CgmParser`, `Trend`, `Reliability`, `Backfill`, retention) and tested.
-
-### M15 — UI Review & Refactor
-- **Review first:** screenshots of every screen and state (connected, waiting, Bluetooth off, session ended, picker, battery card, settings, sync status); list problems; agree the changes with the user before implementing.
-- Likely topics: navigation (e.g. Now · History · Settings), a clearer main screen, **glucose chart**, **long-range history** (14 days raw, 60 days hourly, daily beyond — from M9), event log moved to a **debug screen**, user name visible, empty/error states, dark mode, large-font/accessibility, Compose previews.
-- Split `MainScreen.kt` into per-screen files with a view-state per screen.
-
-#### Glucose statistics (requested 2026-12-04)
-- **TIR graph:** stacked bar per period — very low < 3.0 · low 3.0–3.9 · **in range 3.9–10.0** · high 10.0–13.9 · very high > 13.9 mmol/L (international consensus, same bands as the server's reports; app colours from `GlucoseRange`). Periods: 24 h, 7, 14, 30, 90 days, plus a per-day bar chart to see trends. Show % and hours/day; targets as reference (TIR > 70 %, TBR < 4 %, < 3.0 below 1 %, TAR < 25 %).
-- **Long-term value — estimated HbA1c as GMI** (Glucose Management Indicator, from the mean glucose): `GMI % = 3.31 + 0.02392 × mean mg/dL`; in mmol/mol = `12.71 + 4.70587 × mean mmol/L`. Show both units, the period (default 14 and 90 days), plus mean, SD and CV (target CV ≤ 36 %). Only show GMI with **≥ 14 days and ≥ 70 % coverage** ("not enough data yet" otherwise). Label it clearly as an estimate, not a lab HbA1c.
-- **Data gap to fix first:** the M9 aggregates store only avg/min/max/count, so TIR can't be computed for readings older than 14 days. Add per-band counts (`veryLowCount`, `lowCount`, `inRangeCount`, `highCount`, `veryHighCount`) to `readings_hourly`/`readings_daily` (Room migration v3 → v4, existing aggregates get NULL = "unknown", new ones are filled by the retention job). GMI/mean/coverage already work from `avgMgdl` × `count`.
-- Pure `GlucoseStats` (bands, %, mean, SD, CV, GMI, coverage) over raw rows + aggregates, unit-tested (band boundaries on the displayed value like `GlucoseRange`, weighting, coverage, period edges, DST days).
-
 ### M16 — Extras
 CSV export (raw + aggregates); optional mg/dL display (default stays mmol/L). (Alarms moved to M11.)
 
@@ -608,4 +608,4 @@ Goal: prove the app copes with failures. Record every run in the **test log** be
 | — | Join-only: next real signal drop | ⏳ expect: Linx app reconnects first, we join ~2 s later |
 
 ## Current Status
-M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. M9: retention implemented (14 d raw → hourly → daily), DB v2 migrated on the phone. M10a: home server (Nightscout per user in Docker on the notebook) running and smoke-tested. M10b: upload implemented and verified end to end (history + live readings on the notebook server), DB v3; 112 unit tests + 15 on-device tests pass. Next milestone: M11 (alarms) — **only when the user asks**. Decided 2026-12-05 (option A): the app uploads **directly to the user's existing InfluxDB 2.8 + Grafana 10.0.3** (M12a, tested locally with a docker-compose of the same versions + `setup.sh`), Nightscout (M10a/M10b) stays as an optional target; then the NAS (M12b, no new containers) and Tailscale (M13).
+M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. M9: retention implemented (14 d raw → hourly → daily), DB v2 migrated on the phone. M10a: home server (Nightscout per user in Docker on the notebook) running and smoke-tested. M10b: upload implemented and verified end to end (history + live readings on the notebook server), DB v3; 112 unit tests + 15 on-device tests pass. Next milestone: M11 (alarms) — **only when the user asks**. Order (2026-12-05): M11 → M14 → M15 → M12a → M12b → M13 → M16. Decided 2026-12-05 (option A): the app uploads **directly to the user's existing InfluxDB 2.8 + Grafana 10.0.3** (M12a, tested locally with a docker-compose of the same versions + `setup.sh`), Nightscout (M10a/M10b) stays as an optional target; then the NAS (M12b, no new containers) and Tailscale (M13).

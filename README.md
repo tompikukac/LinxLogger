@@ -67,13 +67,13 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 
 ### Planned
 - 🔜 **Low / high glucose alarms** — urgent low, low and high thresholds in mmol/L, optional signal-loss alarm; snooze, works with the screen off. Secondary to the Linx app's own alarms.
+- 🔜 **Redesigned screens** — long-range history, settings, debug screen.
+- 🔜 **Glucose statistics** — time-in-range graph (very low / low / in range / high / very high) for 1 to 90 days, and an estimated HbA1c (GMI) with average and variability.
 - 🔜 **Upload to InfluxDB + Grafana dashboards** — readings go straight into your existing InfluxDB and show up in Grafana: current value, 24 h, time in range, estimated HbA1c. Nightscout stays available as an alternative upload target (choose in Settings).
 - 🔜 **Local test setup** — a Docker Compose file with InfluxDB and Grafana (same versions as on the NAS) for testing on a computer.
 - 🔜 **One-command server setup** — `setup.sh` creates the database bucket, access tokens and Grafana dashboard, and rebuilds them after a disaster.
 - 🔜 **Always-on server** on a Synology NAS at home, using its existing InfluxDB and Grafana (nothing new to run).
 - 🔜 **Upload from anywhere** via Tailscale (private network, HTTPS).
-- 🔜 **Redesigned screens** — long-range history, settings, debug screen.
-- 🔜 **Glucose statistics** — time-in-range graph (very low / low / in range / high / very high) for 1 to 90 days, and an estimated HbA1c (GMI) with average and variability.
 - 🔜 **Extras** — CSV export, optional mg/dL display.
 
 ---
