@@ -9,8 +9,14 @@ import java.time.ZoneId
 /** A mean over a time window; [mmol] is null when the window isn't covered well enough. */
 data class AverageStat(val mmol: Double?, val coverage: Double)
 
-/** The two averages on the Glucose tab (null = not computed yet). */
-data class GlucoseAverages(val day: AverageStat? = null, val night: AverageStat? = null)
+/** The two averages and the time-in-range split on the Glucose tab (null = not computed yet / not enough data). */
+data class GlucoseAverages(
+    val day: AverageStat? = null,
+    val night: AverageStat? = null,
+    val timeInRange: TimeInRange? = null,
+    /** False until the first computation has finished. */
+    val computed: Boolean = false,
+)
 
 /**
  * 24 h average and overnight average (03:00–07:00, a stand-in for fasting glucose).

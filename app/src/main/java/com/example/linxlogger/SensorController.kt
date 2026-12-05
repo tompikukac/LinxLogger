@@ -94,9 +94,12 @@ class SensorController(context: Context, private val upload: UploadRepository) {
             val now = System.currentTimeMillis()
             val (nightStart, nightEnd) = Averages.nightWindow(now, ZoneId.systemDefault())
             try {
+                val dayPoints = retentionDao.rawPoints(now - Averages.DAY_MS, now + 1)
                 GlucoseAverages(
-                    day = Averages.average(retentionDao.rawPoints(now - Averages.DAY_MS, now + 1), Averages.DAY_MS),
+                    day = Averages.average(dayPoints, Averages.DAY_MS),
                     night = Averages.average(retentionDao.rawPoints(nightStart, nightEnd), nightEnd - nightStart),
+                    timeInRange = com.example.linxlogger.stats.TimeInRange.of(dayPoints, Averages.DAY_MS),
+                    computed = true,
                 )
             } catch (e: Exception) {
                 Log.w(TAG, "Averages failed", e)

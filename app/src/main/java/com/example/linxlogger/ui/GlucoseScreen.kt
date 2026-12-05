@@ -46,8 +46,8 @@ fun GlucoseScreen(
     Column(modifier = modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GlucoseCard(readings = readings, session = session, style = style)
         AveragesCard(averages)
+        TimeInRangeCard(averages)
         ConnectionHint(state)
-        SyncLine(sync)
         // Chart by default; the top-right button switches to the list and back.
         var showList by rememberSaveable { mutableStateOf(false) }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -67,11 +67,14 @@ fun GlucoseScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Spacer(Modifier.weight(1f))
         } else if (showList) {
             HistoryList(readings = readings, modifier = Modifier.weight(1f))
         } else {
             GlucoseChart(readings = readings, modifier = Modifier.weight(1f))
         }
+        // Server status at the bottom of the screen, under the chart / list.
+        SyncLine(sync)
     }
 }
 
