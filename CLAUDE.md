@@ -199,6 +199,50 @@ LinxLogger/
 │       └── androidTest/…/             # on device: ReadingDaoTest, MigrationTest (v1→v2→v3), RetentionJobTest (90 days synthetic), UploadSyncTest (fake server)
 ```
 
+## Nightscout Server Project
+(Merged 2026-12-05 from the user's server plan; app milestones stay below.)
+
+### Goal
+Self-hosted Nightscout CGM data server, connected to the **existing InfluxDB and Grafana stack** on the Synology NAS. **Fully reproducible:** one `setup.sh` restores the whole server configuration from scratch after a disaster.
+
+### Infrastructure
+- **Existing on the NAS:** InfluxDB 2.8, Grafana with a provisioning folder structure, all in Docker.
+- **New:** Nightscout (one per user) + MongoDB containers, a `nightscout` bucket in the existing InfluxDB, a **Telegraf** container as the Nightscout → InfluxDB bridge, a Grafana datasource (and dashboard) for it.
+- **Networking:** Tailscale for remote access — the phone is behind double NAT (mobile network / CGNAT), so no port forwarding is possible; Tailscale's NAT traversal (relay as fallback) handles it.
+- **Data flow:** LinxLogger app → `POST /api/v1/entries` → Nightscout → MongoDB (source of truth) → Telegraf polls the Nightscout API → InfluxDB `nightscout` bucket → Grafana.
+- **Why a bridge:** Nightscout has no InfluxDB output. The app stays single-target (Nightscout only); InfluxDB is derived data and can be rebuilt from Nightscout at any time.
+
+### Server milestones (user's MS1–MS5 → roadmap IDs)
+| User's plan | Roadmap | Status |
+|---|---|---|
+| MS1 — docker-compose.yml with Nightscout + Mongo, env-file config | **M10a** | ✅ done 2026-12-04 |
+| MS2 — `setup.sh`: Grafana datasource yaml, InfluxDB bucket, `docker compose up` | **M12a** | planned |
+| MS3 — Local test: Nightscout UI, POST `/api/v1/entries`, data in InfluxDB + Grafana | M10a (Nightscout part ✅) + **M12a** (InfluxDB/Grafana part) | partly done |
+| MS4 — Deploy to Synology, same `setup.sh` with Synology paths | **M12b** | planned |
+| MS5 — Tailscale access verified from the Android phone | **M13** | planned |
+
+### File structure
+Kept in the existing, committed `server/` folder (equivalent of the plan's `nightscout/`), with `.env` as the env file (Docker Compose reads it automatically; equivalent of `nightscout.env`):
+```
+server/
+├── docker-compose.yml          # Mongo + Nightscout per user (+ Telegraf, M12a)
+├── .env.example                # committed template
+├── .env                        # git-ignored: secrets, paths, tokens
+├── grafana/
+│   ├── nightscout-datasource.yaml   # provisioned InfluxDB (Flux) datasource, token via env
+│   └── linxlogger-dashboard.json    # optional provisioned dashboard (current value, 24 h, TIR, GMI)
+├── telegraf/
+│   └── telegraf.conf           # Nightscout API → InfluxDB bridge
+├── setup.sh                    # idempotent: checks, bucket, tokens, provisioning copy, compose up, smoke test
+├── smoke-test.sh, seed.sh, README.md   # from M10a
+```
+
+### Disaster recovery
+`git clone` + fill `server/.env` + `./setup.sh` = **full restore of the server configuration, no manual steps**. Data is separate:
+- **MongoDB** (source of truth): restore from backup (`mongodump` archive / Hyper Backup of the volume). Without a backup, the phones re-send what they still hold (14 days raw, up to 60 days if not yet uploaded — "Re-sync all").
+- **InfluxDB `nightscout` bucket:** derived — Telegraf can re-read the full history from Nightscout (one-off backfill mode in `setup.sh`), so it needs no backup of its own.
+- Grafana datasource/dashboard: provisioned from the repo.
+
 ## Milestones
 
 ### ✅ M1 — Raw BLE Reader
@@ -280,8 +324,9 @@ Order and dependencies. **Start a milestone only when the user explicitly asks f
 | M10a | Server: Nightscout in Docker on the dev notebook, one instance per user | — | Server built and tested on its own (scripts, browser) before any app code |
 | M10b | App → server upload: multi-user, incremental | M8, M9, M10a | First server integration in the app; upload happens when phone and notebook are home |
 | M11 | Low / high glucose alarms | M8 | Independent of the server. Uses the existing Settings tab; prioritised before the server moves (user, 2026-12-04) |
-| M12 | Move the server to a Synology NAS | M10a, M10b | Always-on server instead of the notebook; Tailscale then runs on the NAS |
-| M13 | Remote server access via Tailscale | M12 | Same upload, reachable from anywhere |
+| M12a | Server: InfluxDB/Grafana bridge + reproducible `setup.sh`, tested locally | M10a, M10b | Integrates with the existing NAS stack; everything verified on the notebook first (server plan MS2 + MS3) |
+| M12b | Deploy the server to the Synology NAS | M12a | Always-on server instead of the notebook, same `setup.sh` (MS4); Tailscale then runs on the NAS |
+| M13 | Remote server access via Tailscale | M12b | Same upload, reachable from anywhere, phone behind double NAT (MS5) |
 | M14 | Code refactor | M10b, M11 | Refactor once the upload and alarm code exist, so they are covered too; makes T4 possible |
 | M15 | UI review & refactor | M9, M14 | Long-range history needs M9 aggregates; built on the cleaned-up state APIs |
 | M16 | Extras: CSV export, mg/dL toggle | M15 | Lowest priority |
@@ -311,7 +356,7 @@ Steady state ≈ 2–3 MB instead of ~0.2 MB/day growing forever.
 
 ### M10a — Server: Nightscout in Docker on the Dev Notebook (testable on its own) — ✅ done 2026-12-04
 **Result:** `server/` = `docker-compose.yml` (Mongo 4.4 + `nightscout/cgm-remote-monitor:15.0.9` per user, both native arm64; Mongo port not published), `.env.example` (committed) / `.env` (git-ignored, random secrets generated locally, values with spaces quoted — the scripts source it), `smoke-test.sh`, `seed.sh`, `README.md`. Settings: `AUTH_DEFAULT_ROLES=denied` (nothing readable without the secret; the browser needs ☰ → Authenticate once), `DISPLAY_UNITS=mmol`, `INSECURE_USE_HTTP=true`, minimal plugins. **No sound (user request 2026-12-04):** `ALARM_URGENT_HIGH/HIGH/LOW/URGENT_LOW/TIMEAGO_WARN/TIMEAGO_URGENT=off`, `ERRORCODES_*=off`, `ALARM_TYPES=simple`, `DISABLE: ar2 simplealarms treatmentnotify errorcodes` — `status.json` shows all `alarm*` false and none of those plugins enabled. Note: `ALARM_TYPES=simple` auto-enables `simplealarms`, hence it's in `DISABLE` too. **Range (2026-12-04):** `BG_TARGET_BOTTOM=70`, `BG_TARGET_TOP=180`, `BG_LOW=54`, `BG_HIGH=250` (mg/dL = 3.9 / 10.0 / 3.0 / 13.9 mmol/L, international consensus, same bands as the app) — Nightscout's defaults were 80/180/55/260. Used by Reports → Distribution (TIR/TAR/TBR) and the chart lines.
-**Verified:** smoke test ALL PASSED for 2 users on `localhost` and via the LAN IP; it reports FAILED when a site is down. The phone reaches both ports over Wi-Fi (raw HTTP via `adb shell nc` — keep stdin open with `(printf …; sleep 3) | nc`, otherwise the reply is lost). 2 880 seeded readings survive `docker compose down && up -d`. `mongodump` → `mongorestore` into a throw-away container restores everything (the M12 migration path). Docker Desktop's listener passed the macOS firewall without a prompt.
+**Verified:** smoke test ALL PASSED for 2 users on `localhost` and via the LAN IP; it reports FAILED when a site is down. The phone reaches both ports over Wi-Fi (raw HTTP via `adb shell nc` — keep stdin open with `(printf …; sleep 3) | nc`, otherwise the reply is lost). 2 880 seeded readings survive `docker compose down && up -d`. `mongodump` → `mongorestore` into a throw-away container restores everything (the M12b migration path). Docker Desktop's listener passed the macOS firewall without a prompt.
 **API findings (for M10b):** with `denied`, even `status.json` needs the `API-SECRET` header (401 otherwise) — fine for "Test connection". POST returns the stored entries (200); a repeated POST of the same `date`+`type` does not duplicate. The `·` in `device` round-trips. `DELETE /api/v1/entries?find[device]=…` (authenticated) works.
 **Still to do by the user:** open `http://<notebook IP>:1337` in the phone's browser, authenticate, look at the seeded chart in mmol/L.
 
@@ -322,7 +367,7 @@ A working, tested server **before any app code** — verified with scripts and a
 - Nightscout env: `API_SECRET` (≥ 12 chars), `INSECURE_USE_HTTP=true` (plain HTTP on the LAN), `DISPLAY_UNITS=mmol`, `CUSTOM_TITLE=<user name>`, `ENABLE=careportal iob cob`… (minimal). Check the images run on Apple Silicon (arm64).
 - Phone reaches it at `http://<notebook LAN IP>:1337` (Docker Desktop publishes ports on all interfaces; allow the macOS firewall prompt). The IP can change ⇒ DHCP reservation in the router, or update the URL in Settings.
 - **The notebook is often asleep or away** ⇒ the server is unreachable much of the time. That's the normal "waiting" case of the incremental upload — a good real-world test of it.
-- Data in a named Docker volume; moved to the NAS in M12.
+- Data in a named Docker volume; moved to the NAS in M12b.
 - **One Nightscout per user** (decided 2026-12-04): own container, port/URL, API secret, site title = user name, own Mongo database. Adding a user = one more service block + `.env` entries.
 - **`server/README.md`**: start/stop (`docker compose up -d` / `down`), add a user, logs, where the data lives, how to find the notebook's LAN IP.
 
@@ -451,23 +496,36 @@ Warn the user when glucose is too low or too high — **strictly secondary to th
 
 **Done when:** `AlarmEvaluator` tests cover thresholds, consecutive-reading rule, hysteresis, snooze/re-alert, stale/severe suppression and backfill; on the device a test alarm sounds with the screen off and in Doze, Snooze silences it for the set time, and it re-alerts if still out of range.
 
-### M12 — Move the Server to a Synology NAS
-The notebook from M10a is only a server while it's awake, at home and running Docker. Move the same Nightscout setup to an always-on **Synology NAS** on the home network.
-- **Same compose file** as M10a (`server/`), run as a **Container Manager** project (DSM 7.2+). One Nightscout container per user + one MongoDB, data in a NAS volume (`/volume1/docker/linxlogger/…`).
-- **Check the NAS first:** the model must support Container Manager. **MongoDB ≥ 5 needs a CPU with AVX** — many Synology Celeron/Atom models lack it ⇒ pin `mongo:4.4` there (Nightscout works with it).
-- **Data migration:** `mongodump` on the notebook → copy → `mongorestore` on the NAS, per user database. Compare entry counts before switching. Fallback if a restore is impractical: a **"Re-sync all"** button in the app (sets `uploadedAt = NULL`; Nightscout de-duplicates on `date`+`type`) — limited to what is still raw on the phone (14 days, see M9).
-- **Address:** DHCP reservation for the NAS; the app's server URL changes to `http://<nas-ip>:1337` (per user port). Optional: Synology's local hostname.
-- **Backup:** Hyper Backup task for the Docker volume (the phone keeps only 14 days raw).
-- Shut the notebook containers down afterwards (keep the compose file for development/testing).
-- **Done when:** all users upload to the NAS with no gap in history (counts match the notebook), the server stays reachable overnight with the notebook off, and a NAS reboot brings Nightscout back by itself.
+### M12a — Server: InfluxDB/Grafana Bridge + Reproducible `setup.sh` (tested locally)
+Server plan MS2 + MS3. Everything runs and is tested on the **notebook** first, against a local InfluxDB 2.8 + Grafana that mimic the NAS (`docker-compose.local.yml`, only for testing — on the NAS the existing ones are used).
+- **Bridge = Telegraf** (`telegraf:1.x`, pinned) in the same compose project, config `server/telegraf/telegraf.conf`, polling each user's Nightscout every 60 s (`inputs.http` + `json_v2` parser) → `outputs.influxdb_v2` → bucket `nightscout`.
+  - **Point schema:** measurement `glucose`, tags `user` (Nightscout title), `device`, `direction`; fields `sgv_mgdl` (int), `mmol` (float, 1 decimal); timestamp = entry `date` (ms). Same series + timestamp ⇒ InfluxDB overwrites ⇒ **re-reading is idempotent** (no duplicates).
+  - **Catching late uploads:** the app uploads backlogs (weeks away from home), whose `date` is old. Poll by **upload time** (`find[srvModified][$gte]=now−10 min`, verify that Nightscout 15 supports it) rather than by reading time; plus a one-off **full backfill** mode (all entries) used by `setup.sh` on first install / after a restore.
+  - **Auth:** `AUTH_DEFAULT_ROLES=denied`, so Telegraf needs access. Preferred: a **read-only Nightscout token** per user (role `readable`), created by `setup.sh` via Nightscout's authorization API using the API secret, idempotently. Fallback: the API secret's SHA-1 header (full access — only inside the Docker network).
+  - Telegraf talks to Nightscout over the internal Docker network (`http://nightscout-user1:1337`), no extra ports.
+- **InfluxDB:** `setup.sh` creates bucket `nightscout` if missing (retention: forever — the data is tiny) and a **bucket-scoped write token** for Telegraf and a **read token** for Grafana (`influx` CLI via `docker exec` into the existing InfluxDB container, admin token from `.env`). Tokens it creates are written back to `.env` so re-runs reuse them.
+- **Grafana:** `setup.sh` copies `grafana/nightscout-datasource.yaml` into Grafana's **provisioning** folder (`provisioning/datasources/`) — Flux, URL, org, bucket, token via `$__env{…}`/env interpolation, never hard-coded — and optionally `linxlogger-dashboard.json` into `provisioning/dashboards/`, then restarts Grafana. The dashboard (current value, 24 h with the 3.9–10.0 band, **TIR/TAR/TBR**, **GMI**, per user) is also an answer to "the Nightscout UI looks outdated" (alternative to Nocturne / an own web dashboard).
+- **`setup.sh` (idempotent, safe to re-run):** check tools and `.env` (required vars, secret lengths) → paths from `.env` (`GRAFANA_PROVISIONING_DIR`, `DATA_DIR`, InfluxDB container/URL/org) so the **same script works on the notebook and the NAS** → InfluxDB bucket + tokens → Grafana provisioning → `docker compose up -d` → wait for health → Nightscout read tokens for Telegraf → `smoke-test.sh` + a check that a test point reaches InfluxDB. `bash` only (DSM has no Python by default), `set -euo pipefail`, clear messages, never prints secrets.
+- **Done when (MS3):** on the notebook, `git clone` + `.env` + `./setup.sh` brings up everything from nothing; the Nightscout UI works; a POST to `/api/v1/entries` (smoke test, and real readings from the phone) appears in InfluxDB within ~1 min and in the Grafana dashboard; a backlog uploaded with old timestamps also arrives; running `setup.sh` a second time changes nothing; deleting the bucket + re-running restores it with the full history.
+
+### M12b — Deploy the Server to the Synology NAS
+Server plan MS4. Same repo, same `setup.sh`, Synology paths in `.env`.
+- **Check the NAS first:** Container Manager supported (DSM 7.2+), RAM headroom next to the existing containers (Nightscout stack measured ≈ 300 MB for 2 users, Telegraf ≈ 30–60 MB), CPU type (all images are amd64 + arm64). **MongoDB ≥ 5 needs AVX** — many Synology Celeron/Atom CPUs lack it ⇒ `mongo:4.4` (already used everywhere).
+- **Run via SSH** (`git clone` into `/volume1/docker/linxlogger`, `./setup.sh`); the project then shows up in Container Manager. Data volumes as bind mounts under `/volume1/docker/linxlogger/data` (visible to Hyper Backup).
+- **Data migration:** `mongodump` on the notebook → copy → `mongorestore` on the NAS, per user database; compare entry counts; then `setup.sh`'s backfill fills InfluxDB from it. Fallback: "Re-sync all" in the app (limited to what's still on the phone).
+- **Address:** DHCP reservation for the NAS; each phone's server URL changes to `http://<nas-ip>:1337` (per user port) — changing the URL re-sends everything still on the phone (M10b), no duplicates.
+- **Backup:** Hyper Backup task for `/volume1/docker/linxlogger/data` (MongoDB) + the `.env` kept somewhere safe outside the NAS (it holds the secrets and tokens).
+- Shut the notebook containers down afterwards (the repo stays the development/test setup).
+- **Done when:** all users upload to the NAS with no gap in history (counts match the notebook), readings show up in InfluxDB/Grafana on the NAS, the server stays reachable overnight with the notebook off, a NAS reboot brings everything back by itself, and a **disaster-recovery drill** (fresh folder + `.env` + `setup.sh` + Mongo restore) works.
 
 ### M13 — Remote Server Access via Tailscale
-Upload from anywhere, not only at home: the server joins a **Tailscale** tailnet, the phone runs the **Tailscale Android app** (VPN).
-- Server: the **Synology NAS** from M12 — Tailscale package from the Synology Package Center; **`tailscale serve`** exposes Nightscout as `https://<machine>.<tailnet>.ts.net` with a real certificate (no self-signed certs, no open ports). Check that `serve`/HTTPS certificates work on DSM; fallback: Synology reverse proxy with the `tailscale cert` certificate.
+Server plan MS5. Upload from anywhere, not only at home: the server joins a **Tailscale** tailnet, the phone runs the **Tailscale Android app** (VPN). The phone is behind **double NAT** — fine for Tailscale (outbound connections only; direct path via NAT traversal, DERP relay as fallback), no port forwarding on the router.
+- Server: the **Synology NAS** from M12b — Tailscale package from the Synology Package Center; **`tailscale serve`** exposes Nightscout as `https://<machine>.<tailnet>.ts.net` with a real certificate (no self-signed certs, no open ports). Check that `serve`/HTTPS certificates work on DSM; fallback: Synology reverse proxy with the `tailscale cert` certificate.
 - App: no Tailscale code — the user just enters the `ts.net` URL. With HTTPS, the cleartext exception from M10b is only needed for LAN fallback.
 - Optional: a second "LAN URL" fallback (try Tailscale, then LAN), and a "Wi-Fi only" switch to save mobile data.
 - Notes: Android allows **one VPN at a time** (conflicts with other VPN apps); Tailscale must stay allowed in the background; MagicDNS must be on for `ts.net` names.
-- **Done when:** away from home on mobile data, readings arrive within ~1 min; with Tailscale off, readings wait and arrive after it's turned on again.
+- Grafana can be exposed the same way (`tailscale serve` on another port/path) to view dashboards away from home.
+- **Done when (MS5):** away from home on mobile data (double NAT), readings arrive within ~1 min — in Nightscout and in InfluxDB/Grafana; with Tailscale off, readings wait and arrive after it's turned on again.
 
 ### M14 — Code Refactor
 No behaviour change; verified by unit tests + a device run before/after.
@@ -507,7 +565,7 @@ Goal: prove the app copes with failures. Record every run in the **test log** be
 | Session end / sensor change | at the end of a sensor session; expect "session ended", then auto-switch |
 | Permissions revoked | Bluetooth / notifications revoked while running |
 
-**T2 — Upload & server (server-only tests after M10a, the rest after M10b/M12/M13)**: server down (notebook asleep), server moved to the NAS (no gap, no duplicates), Wi-Fi off, wrong URL, wrong secret, weeks-long backlog (synthetic data), duplicates after re-sync, two users, DST/timezone change, Tailscale off.
+**T2 — Upload & server (server-only tests after M10a, the rest after M10b/M12a/M12b/M13)**: server down (notebook asleep), server moved to the NAS (no gap, no duplicates), Telegraf/InfluxDB down and catching up, disaster-recovery drill (`setup.sh` from scratch), Wi-Fi off, wrong URL, wrong secret, weeks-long backlog (synthetic data), duplicates after re-sync, two users, DST/timezone change, Tailscale off.
 
 **T3 — Data (after M9)**: retention boundaries, DST days, Room migrations (`MigrationTestHelper`), large DB performance.
 
@@ -526,4 +584,4 @@ Goal: prove the app copes with failures. Record every run in the **test log** be
 | — | Join-only: next real signal drop | ⏳ expect: Linx app reconnects first, we join ~2 s later |
 
 ## Current Status
-M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. M9: retention implemented (14 d raw → hourly → daily), DB v2 migrated on the phone. M10a: home server (Nightscout per user in Docker on the notebook) running and smoke-tested. M10b: upload implemented and verified end to end (history + live readings on the notebook server), DB v3; 112 unit tests + 15 on-device tests pass. Next milestone: M11 (alarms) — **only when the user asks**. Decided: M10a server = Docker on the dev notebook, one Nightscout per user; later moved to a Synology NAS (M12), then Tailscale (M13).
+M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. M9: retention implemented (14 d raw → hourly → daily), DB v2 migrated on the phone. M10a: home server (Nightscout per user in Docker on the notebook) running and smoke-tested. M10b: upload implemented and verified end to end (history + live readings on the notebook server), DB v3; 112 unit tests + 15 on-device tests pass. Next milestone: M11 (alarms) — **only when the user asks**. Decided: M10a server = Docker on the dev notebook, one Nightscout per user; then InfluxDB/Grafana bridge + `setup.sh` (M12a), moved to the Synology NAS (M12b), then Tailscale (M13).

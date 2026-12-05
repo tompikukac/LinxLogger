@@ -67,6 +67,8 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 
 ### Planned
 - 🔜 **Low / high glucose alarms** — urgent low, low and high thresholds in mmol/L, optional signal-loss alarm; snooze, works with the screen off. Secondary to the Linx app's own alarms.
+- 🔜 **Grafana dashboards** — readings also flow into InfluxDB (the existing home stack) and show up in Grafana: current value, 24 h, time in range, estimated HbA1c.
+- 🔜 **One-command server setup** — `setup.sh` rebuilds the whole server from the repository after a disaster.
 - 🔜 **Always-on server** on a Synology NAS at home.
 - 🔜 **Upload from anywhere** via Tailscale (private network, HTTPS).
 - 🔜 **Redesigned screens** — long-range history, settings, debug screen.
