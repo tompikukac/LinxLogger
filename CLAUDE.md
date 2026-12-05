@@ -71,7 +71,7 @@ Example: `0A A0 52 00 01 2E 00 00 EA 75`
 | 7 | `00` | Sensor status annunciation — warning octet | |
 | 8–9 | `EA 75` | E2E-CRC | `0x75EA` ✓ |
 
-**No trend field** → trend is computed client-side (`Trend.kt`: least-squares slope over last 15 min; thresholds ≈ 1/2/3 mg/dL/min).
+**No trend field** → trend is computed client-side (`Trend.kt`: least-squares slope over last 15 min, ≥ 5 points else "?"; thresholds 0.056 / 0.11 / 0.17 mmol/L/min ≈ 1/2/3 mg/dL/min — the standard CGM/Dexcom/Nightscout steps, kept on purpose, user 2026-12-05). In the app the arrow is drawn as a vector (`ui/TrendArrow.kt`, 44 dp, centred next to the value) because Unicode arrows differ in size/baseline per font; the notification still uses the Unicode arrow.
 
 ### Session Start Time `0x2AAA`
 `EA 07 0B 19 12 07 26 04 00 + CRC` → year 2026 (u16), month 11, day 25, 18:07:38, **time zone `04`** (signed, ×15 min = UTC+1), **DST `00`** (0=std, 2=+0.5h, 4=+1h, 8=+2h).
@@ -180,6 +180,7 @@ LinxLogger/
 │       │           ├── MeasurementStyle.kt # current reading → range colour / stale grey, shared by value card + top bar
 │       │           ├── MainScreen.kt    # shell: bottom navigation Glucose (default) · Sensor · Settings, picker overlay, Back → Glucose
 │       │           ├── GlucoseScreen.kt # tab 1: glucose card (mmol/L, trend, warnings), connection hint, 24 h readings as chart ⇄ list (top-right toggle, chart default)
+│       │           ├── TrendArrow.kt    # trend arrow drawn as a vector (→ ↗ ↑ ⇈ …), next to the value on the glucose card
 │       │           ├── GlucoseChart.kt  # Canvas line chart, 24 h, line coloured by range, target band 3.9–10.0, breaks at gaps, 3-h time labels
 │       │           ├── ChartMath.kt     # pure: y range (≥ 3–12), y ticks, gap segments, range runs (split at boundaries), local-hour time ticks (DST-safe)
 │       │           ├── GlucoseRange.kt  # pure: 5 bands for the measurement-card colour (on the displayed value)

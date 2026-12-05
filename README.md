@@ -32,7 +32,7 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - ✅ **One reading per minute**, about 5 seconds after the sensor stores it.
 - ✅ **Same values as the Linx app** — decoded from the standard Bluetooth CGM profile, every record checksum-verified.
 - ✅ **Displayed in mmol/L** (one decimal); raw mg/dL kept internally.
-- ✅ **Trend arrow** (⇈ ↑ ↗ → ↘ ↓ ⇊) computed from the last 15 minutes.
+- ✅ **Trend arrow** (⇈ ↑ ↗ → ↘ ↓ ⇊) computed from the last 15 minutes, using the usual CGM steps of 1 / 2 / 3 mg/dL per minute; 🧪 shown large right next to the value in the app.
 - ✅ **Sensor warnings** — low/high, rapid change, out of range, battery low, sensor malfunction; values from a faulty sensor are greyed out.
 - ✅ **Sensor day** — "Sensor day X of 15 · ends …".
 

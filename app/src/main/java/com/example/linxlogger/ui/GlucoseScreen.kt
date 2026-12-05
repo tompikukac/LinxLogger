@@ -132,13 +132,10 @@ fun GlucoseCard(readings: List<GlucoseReading>, session: SessionInfo?, style: Me
                 Text("— mmol/L", style = MaterialTheme.typography.headlineMedium)
             } else {
                 Text(latest.mmol.mmolText(), fontSize = 48.sp, fontWeight = FontWeight.Bold, color = textColor)
+                // Next to the value, centred on it. No arrow on old data: the trend would be stale too.
+                if (!style.stale) TrendArrow(trend, textColor, size = 44.dp)
                 Column {
-                    // No arrow on old data: the trend would be stale too.
-                    Text(
-                        if (style.stale) "mmol/L" else "mmol/L  ${trend.arrow}",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = textColor
-                    )
+                    Text("mmol/L", style = MaterialTheme.typography.titleMedium, color = textColor)
                     Text(
                         if (style.ageMin == 0L) "just now" else "${style.ageMin} min ago",
                         style = MaterialTheme.typography.bodySmall,
