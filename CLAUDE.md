@@ -184,7 +184,7 @@ LinxLogger/
 │       │           ├── MainScreen.kt    # shell: bottom navigation Glucose (default) · Sensor · Settings, picker overlay, Back → Glucose
 │       │           ├── TimeInRangeCard.kt # 24 h time in range: vertical 92 dp bar, 4 bands (low/mid/mid-high/high), ranges left, % right aligned to the segments, bracket = 3.9–10.0 (2026-12-06)
 │       │           ├── AveragesCard.kt  # 24 h + overnight (03–07) averages on a 3–10 scale, typical range shaded (layout D, 2026-12-05)
-│       │           ├── GlucoseScreen.kt # tab 1: glucose card (mmol/L, trend, warnings), averages card, connection hint, 24 h readings as chart ⇄ list (top-right toggle, chart default)
+│       │           ├── GlucoseScreen.kt # tab 1, one scrolling page (plan C, 2026-12-06): glucose card, averages, time in range, connection hint, 24 h chart (fixed 170 dp) ⇄ short list (last 60 readings, non-lazy) + "Show all" → full lazy list screen (Back returns), server line at the end
 │       │           ├── TrendArrow.kt    # trend arrow drawn as a vector (→ ↗ ↑ ⇈ …), next to the value on the glucose card
 │       │           ├── GlucoseChart.kt  # Canvas line chart, 24 h, line coloured by range, target band 3.9–10.0, breaks at gaps, 3-h time labels
 │       │           ├── ChartMath.kt     # pure: y range (≥ 3–12), y ticks, gap segments, range runs (split at boundaries), local-hour time ticks (DST-safe)

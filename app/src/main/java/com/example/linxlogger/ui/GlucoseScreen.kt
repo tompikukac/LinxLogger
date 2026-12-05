@@ -1,6 +1,10 @@
 package com.example.linxlogger.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -31,7 +35,17 @@ import java.util.*
 
 internal fun Double.mmolText() = String.format(Locale.US, "%.1f", this)
 
-/** Tab 1 (default): current value + readings as a chart or a list (toggle). No connection controls here. */
+/** Readings shown in the list on the Glucose tab; the rest is behind "Show all". */
+private const val SHORT_LIST = 60
+
+/** Fixed chart height on the scrolling Glucose tab (plan C, 2026-12-06). */
+private val CHART_HEIGHT = 170.dp
+
+/**
+ * Tab 1 (default), one scrolling page: current value, averages, time in range, then the readings
+ * as a chart (fixed height) or a short list (last hour) with "Show all" → full list screen.
+ * No connection controls here.
+ */
 @Composable
 fun GlucoseScreen(
     state: BleState,
@@ -43,7 +57,24 @@ fun GlucoseScreen(
     averages: com.example.linxlogger.stats.GlucoseAverages,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    if (showAll) {
+        BackHandler { showAll = false }
+        Column(modifier = modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { showAll = false }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+                Text("All readings — last 24 h (${readings.size})", style = MaterialTheme.typography.titleSmall)
+            }
+            HistoryList(readings = readings, modifier = Modifier.weight(1f))
+        }
+        return
+    }
+    Column(
+        modifier = modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         GlucoseCard(readings = readings, session = session, style = style)
         AveragesCard(averages)
         TimeInRangeCard(averages)
@@ -67,13 +98,12 @@ fun GlucoseScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.weight(1f))
         } else if (showList) {
-            HistoryList(readings = readings, modifier = Modifier.weight(1f))
+            ShortHistory(readings, onShowAll = { showAll = true })
         } else {
-            GlucoseChart(readings = readings, modifier = Modifier.weight(1f))
+            GlucoseChart(readings = readings, modifier = Modifier.fillMaxWidth().height(CHART_HEIGHT))
         }
-        // Server status at the bottom of the screen, under the chart / list.
+        // Server status at the end of the page, under the chart / list.
         SyncLine(sync)
     }
 }
@@ -167,20 +197,64 @@ private sealed interface HistoryRow {
 }
 
 /** Newest first, with a marker row wherever minutes are missing. */
+private fun historyRows(readings: List<GlucoseReading>): List<HistoryRow> {
+    val gaps = CgmParser.findGaps(readings.map { it.record.timeOffsetMin }).associateBy { it.afterOffset }
+    return buildList {
+        for (r in readings.asReversed()) {
+            // A gap "after" offset X sits just above X in a newest-first list
+            gaps[r.record.timeOffsetMin]?.let { add(HistoryRow.Gap(it.missingMin, it.afterOffset)) }
+            add(HistoryRow.Reading(r))
+        }
+    }
+}
+
 @Composable
-fun HistoryList(readings: List<GlucoseReading>, modifier: Modifier = Modifier) {
+private fun HistoryRowText(row: HistoryRow, fmt: SimpleDateFormat) {
+    when (row) {
+        is HistoryRow.Reading -> {
+            val r = row.r
+            val flag = if (r.record.annunciation.isEmpty) "" else "  ⚠"
+            Text(
+                "${fmt.format(Date(r.epochMillis))}   ${r.mmol.mmolText().padStart(4)} mmol/L$flag",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 13.sp
+            )
+        }
+        is HistoryRow.Gap -> Text(
+            "   ┄ ${row.missingMin} min missing ┄",
+            fontFamily = FontFamily.Monospace,
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.error
+        )
+    }
+}
+
+/** The last [SHORT_LIST] readings inside the scrolling page (no lazy list), then "Show all". */
+@Composable
+private fun ShortHistory(readings: List<GlucoseReading>, onShowAll: () -> Unit) {
     val fmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val rows = remember(readings) {
-        val gaps = CgmParser.findGaps(readings.map { it.record.timeOffsetMin })
-            .associateBy { it.afterOffset }
-        buildList {
-            for (r in readings.asReversed()) {
-                // A gap "after" offset X sits just above X in a newest-first list
-                gaps[r.record.timeOffsetMin]?.let { add(HistoryRow.Gap(it.missingMin, it.afterOffset)) }
-                add(HistoryRow.Reading(r))
+        val all = historyRows(readings)
+        var n = 0
+        all.takeWhile { if (it is HistoryRow.Reading) ++n <= SHORT_LIST else n < SHORT_LIST }
+    }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            rows.forEach { HistoryRowText(it, fmt) }
+            if (readings.size > SHORT_LIST) {
+                TextButton(onClick = onShowAll, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Text("Show all ${readings.size} readings ›")
+                }
             }
         }
     }
+}
+
+/** Full list (own screen behind "Show all"), lazy so 1 440 rows scroll smoothly. */
+@Composable
+fun HistoryList(readings: List<GlucoseReading>, modifier: Modifier = Modifier) {
+    val fmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val rows = remember(readings) { historyRows(readings) }
     val listState = rememberLazyListState()
 
     // Lazy lists keep the first visible item anchored, so items inserted above it
@@ -196,25 +270,7 @@ fun HistoryList(readings: List<GlucoseReading>, modifier: Modifier = Modifier) {
             modifier = Modifier.padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            items(rows, key = { it.key }) { row ->
-                when (row) {
-                    is HistoryRow.Reading -> {
-                        val r = row.r
-                        val flag = if (r.record.annunciation.isEmpty) "" else "  ⚠"
-                        Text(
-                            "${fmt.format(Date(r.epochMillis))}   ${r.mmol.mmolText().padStart(4)} mmol/L$flag",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp
-                        )
-                    }
-                    is HistoryRow.Gap -> Text(
-                        "   ┄ ${row.missingMin} min missing ┄",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
+            items(rows, key = { it.key }) { row -> HistoryRowText(row, fmt) }
         }
     }
 }
