@@ -48,7 +48,7 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - ✅ **Glucose notification** — burgundy card with the value in large type (e.g. **5.6 →** mmol/L); shows "last reading 12 min ago" when data is stale. Also visible on the lock screen.
 - ✅ **Works with the screen off and in Doze** (deep sleep) — verified with forced Doze: no missed readings.
 - ✅ **Watchdog** — wakes the app every ~5 minutes; restarts monitoring if Android killed the app.
-- ✅ **Starts after an app update**; 🧪 after a phone reboot.
+- ✅ **Starts by itself** after an app update and after a phone reboot.
 - 🧪 **Reconnects without getting in the Linx app's way** — after a signal drop LinxLogger waits until the Linx app has reconnected to the sensor, then joins within seconds. It never reconnects on its own, so the Linx app can't be locked out (this happened once and is fixed).
 - 🧪 **Bluetooth off/on** — waits and reconnects when Bluetooth comes back.
 - 🧪 **Sensor end detection** — recognises an expired or stopped session and asks for a new sensor instead of retrying forever.

@@ -306,14 +306,14 @@ Done 2026-12-04, verified on device (Samsung, One UI 7, Android 15).
 - **Doze test** (forced deep idle, simulated unplug, 6 min): 6/6 readings, each ~1 s after the F003 tick; watchdog alarm delivered in Doze. Commands: `adb shell dumpsys battery unplug; adb shell dumpsys deviceidle force-idle` … `adb shell dumpsys deviceidle unforce; adb shell dumpsys battery reset`. Forcing Doze also affects the Linx app — ask the user first.
 - Not verified: real overnight Doze (unplugged, stationary), and behaviour if the Linx app is force-stopped (no F003 ticks ⇒ the Handler timer and the 5-min watchdog are the only drivers).
 
-### M8 — Local Database (Room) (implemented, verified on device except reboot)
+### M8 — Local Database (Room) (implemented, verified on device)
 - **Room** (`data/`): `AppDatabase` v1 (`linxlogger.db`), table `readings`, **composite PK (sessionStartMillis, timeOffsetMin)**, index on `epochMillis`. Columns: raw `mgdl`, status/calTemp/warning octets, `epochMillis`, `sensorMac`, `receivedAtMillis`. Insert = `OnConflictStrategy.IGNORE` (records are immutable; backfill overlap is a no-op). KSP `2.0.21-1.0.28`, Room 2.6.1.
 - **Schemas exported** to `app/schemas/` (committed). M9 adds a table ⇒ bump version + write a `Migration`. **Never `fallbackToDestructiveMigration`** — it would wipe the glucose history.
 - **Data flow:** `BleManager` keeps no history any more. It passes CRC-valid records to `recordSink` → `SensorController` inserts them. The UI and the notification read `SensorController.readings` back from Room (last 24 h of the displayed session, window slides every 10 min). History is visible before the sensor reconnects (the newest stored session is shown at once).
 - **Resume instead of re-download:** when the session start is known (and nothing is in memory), `BleManager` asks `storedOffsetLookup` (→ `ReadingDao.maxOffset`) and **defers polling until it answers** (timeout 10 s) — otherwise the first poll could fetch only 3 h and leave an older gap unfilled for good; `Backfill.from()` (pure, tested) requests `≥ lastKnown + 1`, capped at 24 h (`MAX_MIN = 1440`); with no history `≥ current − 179`.
 - New session ⇒ no clearing; old readings stay in the DB under their own session key.
 - Verified: force-stop + restart ⇒ "Resuming after stored offset 12556", RACP `≥ 12557`, no re-download; DAO tests pass on device (`ReadingDaoTest`, in-memory DB: `am instrument -w -e class com.example.linxlogger.ReadingDaoTest com.example.linxlogger.test/androidx.test.runner.AndroidJUnitRunner` after installing the androidTest APK). **Running instrumented tests force-stops the app** ("finished inst") — reopen it afterwards (or the watchdog brings it back within ~5–9 min).
-- Not verified: actual phone reboot. No retention/pruning yet (~1 440 rows/day ≈ 0.2 MB/day — negligible).
+- Phone reboot verified 2026-12-05: the service started by itself after boot. No retention/pruning yet (~1 440 rows/day ≈ 0.2 MB/day — negligible).
 
 ### Roadmap (restructured 2026-12-04)
 Order and dependencies. **Start a milestone only when the user explicitly asks for it.** The test track **T** is independent and runs alongside any milestone.
@@ -581,6 +581,7 @@ Goal: prove the app copes with failures. Record every run in the **test log** be
 | 2026-12-04 | Force-stop (instrumented test run) | ✅ watchdog restart after 7½ min, 8 readings backfilled |
 | 2026-12-04 | Real signal drop (reason 0x08), old autoConnect | ❌ our app re-made the link first, Linx app "signal lost" 16 min ⇒ fixed: join-only |
 | 2026-12-04 | Join-only: app start while the Linx app is connected | ✅ joined the existing link in 30 ms, 4 readings backfilled |
+| 2026-12-05 | Phone reboot | ✅ app started by itself after boot (`BootReceiver`) |
 | — | Join-only: next real signal drop | ⏳ expect: Linx app reconnects first, we join ~2 s later |
 
 ## Current Status
