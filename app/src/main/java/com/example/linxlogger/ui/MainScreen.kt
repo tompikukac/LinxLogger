@@ -35,6 +35,8 @@ fun MainScreen(
     val averages by viewModel.averages.collectAsState()
     val variability by viewModel.variability.collectAsState()
     val agp by viewModel.agp.collectAsState()
+    // 14 days of readings for the 7 d / 14 d chart (loaded only while the app is on screen).
+    val chartHistory by viewModel.chartHistory.collectAsState()
     val storage by viewModel.storage.collectAsState()
     val sync by viewModel.sync.collectAsState()
     val device by viewModel.device.collectAsState()
@@ -141,7 +143,7 @@ fun MainScreen(
     ) { padding ->
         val modifier = Modifier.fillMaxSize().padding(padding)
         when (tab) {
-            Tab.GLUCOSE -> GlucoseScreen(state, readings, session, storedCount, measurement, sync, averages, chartHours, { chartHours = it }, modifier)
+            Tab.GLUCOSE -> GlucoseScreen(state, readings, session, storedCount, measurement, sync, averages, chartHours, { chartHours = it }, chartHistory, modifier)
             Tab.STATS -> StatsScreen(statsPage, { statsPage = it }, { page ->
                 val m = Modifier.fillMaxSize()
                 when (page) {

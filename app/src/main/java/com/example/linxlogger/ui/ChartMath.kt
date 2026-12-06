@@ -96,4 +96,32 @@ object ChartMath {
     }
 
     private fun ceilDiv(a: Long, b: Long): Long = -Math.floorDiv(-a, b)
+
+    /**
+     * Averages points per [bucketMs] (time = bucket's mean time), so a 14-day chart draws ~4 000
+     * points instead of 20 000. Gaps stay gaps: empty buckets produce nothing. Input oldest first.
+     */
+    fun downsample(points: List<Pair<Long, Double>>, bucketMs: Long): List<Pair<Long, Double>> {
+        if (bucketMs <= 1 || points.isEmpty()) return points
+        val out = ArrayList<Pair<Long, Double>>(points.size / 4 + 1)
+        var bucket = Math.floorDiv(points[0].first, bucketMs)
+        var sumT = 0.0; var sumV = 0.0; var n = 0
+        for ((t, v) in points) {
+            val b = Math.floorDiv(t, bucketMs)
+            if (b != bucket && n > 0) {
+                out += (sumT / n).toLong() to sumV / n
+                sumT = 0.0; sumV = 0.0; n = 0
+            }
+            bucket = b; sumT += t; sumV += v; n++
+        }
+        if (n > 0) out += (sumT / n).toLong() to sumV / n
+        return out
+    }
+
+    /** Bucket for [downsample]: 5 min for a week or more, 2 min above a day, none below. */
+    fun downsampleBucketMs(spanMs: Long): Long = when {
+        spanMs >= 7 * 24 * 3_600_000L -> 5 * 60_000L
+        spanMs > 24 * 3_600_000L -> 2 * 60_000L
+        else -> 0L
+    }
 }

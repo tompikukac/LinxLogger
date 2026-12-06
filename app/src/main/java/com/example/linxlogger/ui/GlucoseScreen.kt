@@ -60,6 +60,7 @@ fun GlucoseScreen(
     averages: com.example.linxlogger.stats.GlucoseAverages,
     chartHours: Int,
     onChartHours: (Int) -> Unit,
+    chartHistory: List<Pair<Long, Double>> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     var showAll by rememberSaveable { mutableStateOf(false) }
@@ -92,11 +93,12 @@ fun GlucoseScreen(
                 Modifier.padding(start = 14.dp, end = 2.dp, top = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    if (showList) "Last 24 h (${readings.size}) · $storedCount stored" else "Readings",
+                // Chart: the five range buttons need the room, the card speaks for itself.
+                if (showList) Text(
+                    "Last 24 h (${readings.size}) · $storedCount stored",
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f)
-                )
+                ) else Spacer(Modifier.weight(1f))
                 if (!showList && readings.isNotEmpty()) {
                     if (!viewport.isLive) {
                         NowChip { viewport = ChartViewport(viewport.spanMs) }
@@ -124,6 +126,7 @@ fun GlucoseScreen(
             } else {
                 GlucoseChart(
                     readings = readings,
+                    older = chartHistory,
                     viewport = viewport,
                     onViewportChange = { viewport = it },
                     onReset = { viewport = ChartViewport.preset(chartHours) },
@@ -138,10 +141,10 @@ fun GlucoseScreen(
     }
 }
 
-/** 2 h · 8 h · 24 h segmented buttons; none highlighted after zooming / moving by hand. */
+/** 2 h · 8 h · 24 h · 7 d · 14 d segmented buttons; none highlighted after zooming / moving by hand. */
 @Composable
 private fun RangeButtons(active: Int?, onSelect: (Int) -> Unit) =
-    SegmentedChoice(ChartViewport.PRESET_HOURS, active, { "$it h" }, onSelect)
+    SegmentedChoice(ChartViewport.PRESET_HOURS, active, ChartViewport::presetLabel, onSelect)
 
 /** Shown when the chart was moved back in time: jumps back to the latest reading. */
 @Composable

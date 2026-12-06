@@ -59,13 +59,15 @@ private const val PLOT_LEFT_DP = 12 + 28
 private const val PLOT_RIGHT_DP = 12
 
 /**
- * Glucose line chart (mmol/L) of [viewport] within the last 24 h, target range shaded, line
- * coloured by range. Pinch to zoom (1–24 h), drag sideways to move back in time, double-tap to
+ * Glucose line chart (mmol/L) of [viewport] within the last 14 days, target range shaded, line
+ * coloured by range. Pinch to zoom (1 h – 14 d), drag sideways to move back in time, double-tap to
  * reset — vertical drags are left to the page's scrolling.
  */
 @Composable
 fun GlucoseChart(
     readings: List<GlucoseReading>,
+    /** Readings older than [readings] (last 14 days, all sensors) for the 7 d / 14 d windows. */
+    older: List<Pair<Long, Double>>,
     viewport: ChartViewport,
     onViewportChange: (ChartViewport) -> Unit,
     onReset: () -> Unit,
@@ -77,18 +79,32 @@ fun GlucoseChart(
     val bandColor = TargetBand.copy(alpha = 0.14f)
     val upperBandColor = TargetBand.copy(alpha = 0.07f)
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val dayFmt = remember { SimpleDateFormat("EEE", Locale.getDefault()) }
+    val dateFmt = remember { SimpleDateFormat("d MMM", Locale.getDefault()) }
 
     // "Now" moves on whenever a new reading arrives (once a minute).
     val nowMs = remember(readings) { maxOf(System.currentTimeMillis(), readings.lastOrNull()?.epochMillis ?: 0L) }
     val endMs = viewport.end(nowMs)
     val startMs = viewport.start(nowMs)
     val spanMs = viewport.spanMs
-    val all = remember(readings) { readings.map { it.epochMillis to it.mmol } }
-    // Y axis over the whole day, so it doesn't jump while zooming / moving.
-    val (yLo, yHi) = remember(all) { ChartMath.yRange(all.map { it.second }) }
+    val all = remember(readings, older) {
+        val recent = readings.map { it.epochMillis to it.mmol }
+        val first = recent.firstOrNull()?.first ?: Long.MAX_VALUE
+        older.filter { it.first < first } + recent
+    }
+    // Y axis over the last day (or the whole multi-day window), so it doesn't jump while zooming /
+    // moving within a day, and an old high from last week doesn't squeeze today's 24 h view.
+    val yFrom = nowMs - maxOf(spanMs, 24 * ChartViewport.HOUR_MS)
+    val (yLo, yHi) = remember(all, yFrom / ChartViewport.HOUR_MS) { ChartMath.yRange(all.filter { it.first >= yFrom }.map { it.second }) }
     val margin = ChartMath.MAX_JOIN_GAP_MS
-    val points = remember(all, startMs, endMs) { all.filter { it.first in (startMs - margin)..(endMs + margin) } }
-    val runs = remember(points) { ChartMath.segments(points).flatMap { ChartMath.rangeRuns(it) } }
+    val multiDay = ChartViewport.isMultiDay(spanMs)
+    val bucketMs = ChartMath.downsampleBucketMs(spanMs)
+    val points = remember(all, startMs, endMs, bucketMs) {
+        ChartMath.downsample(all.filter { it.first in (startMs - margin)..(endMs + margin) }, bucketMs)
+    }
+    // Averaged points sit one bucket apart: join neighbouring buckets, break only at real gaps.
+    val maxGap = ChartMath.MAX_JOIN_GAP_MS + 2 * bucketMs
+    val runs = remember(points, maxGap) { ChartMath.segments(points, maxGap).flatMap { ChartMath.rangeRuns(it) } }
     val showDots = spanMs <= 3 * ChartViewport.HOUR_MS
 
     val currentViewport by rememberUpdatedState(viewport)
@@ -175,8 +191,15 @@ fun GlucoseChart(
             for (t in ChartMath.timeTicksMinutes(startMs, endMs, ChartViewport.tickStepMinutes(spanMs))) {
                 val xx = x(t)
                 drawLine(gridColor, Offset(xx, 0f), Offset(xx, plotH), strokeWidth = 1f)
-                val label = textMeasurer.measure(timeFmt.format(Date(t)), labelStyle)
-                val lx = xx - label.size.width / 2f
+                // Whole-day steps: the day's name in the middle of the day (weekday up to 8 days, else date).
+                val dayStep = ChartViewport.tickStepMinutes(spanMs) >= 1440
+                val text = when {
+                    !dayStep -> timeFmt.format(Date(t))
+                    spanMs <= 8 * 24 * ChartViewport.HOUR_MS -> dayFmt.format(Date(t))
+                    else -> dateFmt.format(Date(t))
+                }
+                val label = textMeasurer.measure(text, labelStyle)
+                val lx = (if (dayStep) x(t + 12 * ChartViewport.HOUR_MS) else xx) - label.size.width / 2f
                 val fits = lx >= leftGutter - 4.dp.toPx() && lx + label.size.width <= size.width &&
                     lx >= lastLabelRight + 4.dp.toPx()
                 if (!fits) continue
@@ -186,7 +209,7 @@ fun GlucoseChart(
 
             clipRect(left = leftGutter, top = 0f, right = size.width, bottom = plotH) {
                 // Glucose line, broken at gaps, coloured by range (colour changes exactly at the boundary).
-                val stroke = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                val stroke = Stroke(width = (if (multiDay) 1.5 else 2.5).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                 for ((range, run) in runs) {
                     val color = lineColor(range)
                     if (run.size == 1) {

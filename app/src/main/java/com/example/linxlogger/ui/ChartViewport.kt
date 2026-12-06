@@ -12,16 +12,19 @@ data class ChartViewport(val spanMs: Long, val endMs: Long? = null) {
     companion object {
         const val HOUR_MS = 3_600_000L
         const val MIN_SPAN_MS = HOUR_MS
-        /** The tab holds the last 24 h — the window never leaves it. */
-        const val MAX_SPAN_MS = 24 * HOUR_MS
+        /** The chart reaches back 14 days (the raw readings kept on the phone) — the window never leaves it. */
+        const val MAX_SPAN_MS = 14 * 24 * HOUR_MS
         /** Closer to now than this ⇒ back to live. */
         const val LIVE_SNAP_MS = 60_000L
-        /** Range buttons (chosen 2026-12-06). */
-        val PRESET_HOURS = listOf(2, 8, 24)
+        /** Range buttons (2026-12-06; 7 d and 14 d added the same day, M15 item 15 option A). */
+        val PRESET_HOURS = listOf(2, 8, 24, 7 * 24, 14 * 24)
+
+        /** "2 h", "24 h", "7 d". */
+        fun presetLabel(hours: Int) = if (hours >= 48) "${hours / 24} d" else "$hours h"
 
         fun preset(hours: Int) = ChartViewport(hours * HOUR_MS)
 
-        /** Keeps the window inside [now − 24 h, now] with a span of 1–24 h; snaps to live near now. */
+        /** Keeps the window inside [now − 14 d, now] with a span of 1 h – 14 d; snaps to live near now. */
         fun clamp(spanMs: Long, endMs: Long, nowMs: Long): ChartViewport {
             val span = spanMs.coerceIn(MIN_SPAN_MS, MAX_SPAN_MS)
             val end = endMs.coerceAtMost(nowMs).coerceAtLeast(nowMs - MAX_SPAN_MS + span)
@@ -47,12 +50,17 @@ data class ChartViewport(val spanMs: Long, val endMs: Long? = null) {
         fun activePreset(vp: ChartViewport): Int? =
             PRESET_HOURS.firstOrNull { vp.isLive && vp.spanMs == it * HOUR_MS }
 
-        /** Time-axis label step for a window: 30 min up to 3 h, then 1 / 2 / 3 h. */
+        /** Time-axis step for a window: 30 min up to 3 h, then 1 / 2 / 3 / 6 h, then whole days. */
         fun tickStepMinutes(spanMs: Long): Int = when {
             spanMs <= 3 * HOUR_MS -> 30
             spanMs <= 6 * HOUR_MS -> 60
             spanMs <= 12 * HOUR_MS -> 120
-            else -> 180
+            spanMs <= 24 * HOUR_MS -> 180
+            spanMs <= 72 * HOUR_MS -> 360
+            else -> 1440
         }
+
+        /** Above a day the line is thinner and readings are averaged per few minutes (see [ChartMath.downsample]). */
+        fun isMultiDay(spanMs: Long) = spanMs > 24 * HOUR_MS
     }
 }

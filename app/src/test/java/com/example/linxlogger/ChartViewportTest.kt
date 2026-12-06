@@ -14,7 +14,7 @@ class ChartViewportTest {
     private val now = 1_765_000_000_000L
 
     @Test fun presetsAreLiveAndHighlighted() {
-        for (h in listOf(2, 8, 24)) {
+        for (h in listOf(2, 8, 24, 168, 336)) {
             val vp = ChartViewport.preset(h)
             assertTrue(vp.isLive)
             assertEquals(h, ChartViewport.activePreset(vp))
@@ -30,9 +30,14 @@ class ChartViewportTest {
         assertEquals(8, ChartViewport.activePreset(vp))
     }
 
-    @Test fun zoomIsClampedTo1To24Hours() {
+    @Test fun zoomIsClampedTo1HourAnd14Days() {
         assertEquals(HOUR_MS, ChartViewport.transform(ChartViewport.preset(2), 10.0, 0.5, 0.0, now).spanMs)
-        assertEquals(24 * HOUR_MS, ChartViewport.transform(ChartViewport.preset(8), 0.1, 0.5, 0.0, now).spanMs)
+        assertEquals(80 * HOUR_MS, ChartViewport.transform(ChartViewport.preset(8), 0.1, 0.5, 0.0, now).spanMs)
+        assertEquals(14 * 24 * HOUR_MS, ChartViewport.transform(ChartViewport.preset(168), 0.1, 0.5, 0.0, now).spanMs)
+    }
+
+    @Test fun presetLabels() {
+        assertEquals(listOf("2 h", "8 h", "24 h", "7 d", "14 d"), ChartViewport.PRESET_HOURS.map(ChartViewport::presetLabel))
     }
 
     @Test fun dragBackLeavesLiveAndStaysInsideTheDay() {
@@ -40,11 +45,11 @@ class ChartViewportTest {
         assertFalse(back.isLive)
         assertEquals(now - 2 * HOUR_MS, back.endMs)
         assertNull(ChartViewport.activePreset(back))
-        // Far back: stops at the start of the 24 h window.
-        val far = ChartViewport.transform(back, 1.0, 0.5, panFrac = -50.0, nowMs = now)
-        assertEquals(now - 24 * HOUR_MS, far.start(now))
+        // Far back: stops at the start of the 14-day window.
+        val far = ChartViewport.transform(back, 1.0, 0.5, panFrac = -500.0, nowMs = now)
+        assertEquals(now - 14 * 24 * HOUR_MS, far.start(now))
         // Forward past now: live again.
-        assertTrue(ChartViewport.transform(far, 1.0, 0.5, panFrac = 50.0, nowMs = now).isLive)
+        assertTrue(ChartViewport.transform(far, 1.0, 0.5, panFrac = 500.0, nowMs = now).isLive)
     }
 
     @Test fun zoomAroundTheFingersWhenNotLive() {
@@ -60,6 +65,8 @@ class ChartViewportTest {
         assertEquals(60, ChartViewport.tickStepMinutes(5 * HOUR_MS))
         assertEquals(120, ChartViewport.tickStepMinutes(8 * HOUR_MS))
         assertEquals(180, ChartViewport.tickStepMinutes(24 * HOUR_MS))
+        assertEquals(360, ChartViewport.tickStepMinutes(48 * HOUR_MS))
+        assertEquals(1440, ChartViewport.tickStepMinutes(7 * 24 * HOUR_MS))
     }
 
     @Test fun halfHourTicksInLocalTime() {

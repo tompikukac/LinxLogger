@@ -77,4 +77,21 @@ class ChartMathTest {
             for ((_, v) in run.drop(1).dropLast(1)) assertEquals(band, GlucoseRange.of(v))
         }
     }
+
+    @Test fun downsampleAveragesPerBucketAndKeepsGaps() {
+        val min = 60_000L
+        val pts = (0 until 10).map { it * min to it.toDouble() } + (30 until 35).map { it * min to 10.0 }
+        val d = ChartMath.downsample(pts, 5 * min)
+        // 0–4, 5–9, then the gap (no buckets 10–29), then 30–34.
+        assertEquals(listOf(2.0, 7.0, 10.0), d.map { it.second })
+        assertEquals(listOf(2 * min, 7 * min, 32 * min), d.map { it.first })
+        assertEquals(pts, ChartMath.downsample(pts, 0))
+    }
+
+    @Test fun downsampleBucketBySpan() {
+        val h = 3_600_000L
+        assertEquals(0L, ChartMath.downsampleBucketMs(24 * h))
+        assertEquals(2 * 60_000L, ChartMath.downsampleBucketMs(48 * h))
+        assertEquals(5 * 60_000L, ChartMath.downsampleBucketMs(7 * 24 * h))
+    }
 }

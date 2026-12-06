@@ -149,6 +149,26 @@ class SensorController(
             }
             .stateIn(scope, SharingStarted.Eagerly, null)
 
+    /**
+     * Glucose chart 7 d / 14 d: every stored reading of the last 14 days (all sensors), (time, mmol/L),
+     * oldest first. Loaded while the chart is on screen, refreshed every 10 min — the newest
+     * minutes come from [readings].
+     */
+    val chartHistory: StateFlow<List<Pair<Long, Double>>> =
+        flow { while (true) { emit(Unit); delay(WINDOW_SLIDE_MS) } }
+            .mapLatest {
+                val now = System.currentTimeMillis()
+                try {
+                    retentionDao.rawPoints(now - CHART_HISTORY_MS, now + 1)
+                        .sortedBy { it.epochMillis }
+                        .map { it.epochMillis to it.mgdl / com.example.linxlogger.ble.MGDL_PER_MMOL }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Chart history failed", e)
+                    emptyList()
+                }
+            }
+            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     /** Total readings stored on the phone (all sessions). */
     val storedCount: StateFlow<Int> = readingDao.observeCount().stateIn(scope, SharingStarted.Eagerly, 0)
 
@@ -307,5 +327,6 @@ class SensorController(
         const val SENSOR_CHANGE_CHECK_MS = 30_000L
         const val DISPLAY_WINDOW_MS = 24 * 3_600_000L
         const val WINDOW_SLIDE_MS = 10 * 60_000L
+        const val CHART_HISTORY_MS = 14 * 24 * 3_600_000L
     }
 }
