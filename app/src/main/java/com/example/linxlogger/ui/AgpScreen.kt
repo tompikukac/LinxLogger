@@ -39,27 +39,10 @@ import com.example.linxlogger.ui.theme.NightZone
 import com.example.linxlogger.ui.theme.TirHigh
 import com.example.linxlogger.ui.theme.TirInRange
 import com.example.linxlogger.ui.theme.TirLow
-import com.example.linxlogger.ui.theme.TirVeryHigh
 import com.example.linxlogger.ui.theme.TirVeryLow
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
-
-fun tirColor(b: TirBand): Color = when (b) {
-    TirBand.VERY_HIGH -> TirVeryHigh
-    TirBand.HIGH -> TirHigh
-    TirBand.IN_RANGE -> TirInRange
-    TirBand.LOW -> TirLow
-    TirBand.VERY_LOW -> TirVeryLow
-}
-
-/** Consensus goals: (text, met?) per band; bands without their own goal → null. */
-internal fun goal(b: TirBand, share: Double): Pair<String, Boolean>? = when (b) {
-    TirBand.VERY_HIGH -> "< 5 %" to (share < 0.05)
-    TirBand.IN_RANGE -> "> 70 %" to (share > 0.70)
-    TirBand.VERY_LOW -> "< 1 %" to (share < 0.01)
-    else -> null
-}
 
 /**
  * Tab 4: Ambulatory Glucose Profile (2026-12-06, from the AGP dashboard sketch): period

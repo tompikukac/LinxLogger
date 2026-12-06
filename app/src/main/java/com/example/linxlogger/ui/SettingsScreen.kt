@@ -34,14 +34,15 @@ enum class SettingsPage(val label: String) {
 @Composable
 fun SettingsScreen(
     sensor: @Composable () -> Unit,
+    ui: SettingsUiState,
     powerStatus: PowerStatus,
-    alarmSettings: AlarmSettings?,
     alarmPermissions: AlarmPermissions,
-    storage: StorageStats,
-    sync: SyncStatus,
     onOpen: (SettingsPage) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val alarmSettings = ui.alarmSettings
+    val storage = ui.storage
+    val sync = ui.sync
     val now = System.currentTimeMillis()
     Column(
         modifier = modifier.verticalScroll(rememberScrollState()).padding(16.dp),

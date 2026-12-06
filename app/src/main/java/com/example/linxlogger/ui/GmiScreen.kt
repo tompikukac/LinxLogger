@@ -26,13 +26,11 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.linxlogger.stats.CvBand
 import com.example.linxlogger.stats.DayCv
 import com.example.linxlogger.stats.MonthGmi
 import com.example.linxlogger.stats.PeriodResult
 import com.example.linxlogger.stats.Variability
 import com.example.linxlogger.stats.VariabilityData
-import com.example.linxlogger.stats.gmiBand
 import com.example.linxlogger.ui.theme.CvBorderline
 import com.example.linxlogger.ui.theme.CvGood
 import com.example.linxlogger.ui.theme.CvHigh
@@ -42,12 +40,6 @@ import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
-
-fun gmiColor(gmi: Double): Color = when (gmiBand(gmi)) {
-    CvBand.GOOD -> CvGood
-    CvBand.BORDERLINE -> CvBorderline
-    CvBand.HIGH -> CvHigh
-}
 
 private const val TARGET_DAYS = 90
 

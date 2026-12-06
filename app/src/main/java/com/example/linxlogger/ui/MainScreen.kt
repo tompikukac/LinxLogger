@@ -27,31 +27,22 @@ fun MainScreen(
     onConnectClick: () -> Unit,
     onDisconnectClick: () -> Unit
 ) {
-    val state by viewModel.state.collectAsState()
-    val readings by viewModel.readings.collectAsState()
+    // One state per tab (M15 item 17); the Glucose state also drives the top-bar colour.
+    val glucose by viewModel.glucoseUi.collectAsState()
+    val stats by viewModel.statsUi.collectAsState()
+    val settings by viewModel.settingsUi.collectAsState()
     val log by viewModel.log.collectAsState()
-    val session by viewModel.session.collectAsState()
-    val storedCount by viewModel.storedCount.collectAsState()
-    val averages by viewModel.averages.collectAsState()
-    val variability by viewModel.variability.collectAsState()
-    val agp by viewModel.agp.collectAsState()
-    val tir by viewModel.tir.collectAsState()
-    // 14 days of readings for the 7 d / 14 d chart (loaded only while the app is on screen).
-    val chartHistory by viewModel.chartHistory.collectAsState()
-    val storage by viewModel.storage.collectAsState()
-    val sync by viewModel.sync.collectAsState()
     val device by viewModel.device.collectAsState()
     val showPicker by viewModel.showPicker.collectAsState()
     val candidates by viewModel.candidates.collectAsState()
     val scanning by viewModel.scanning.collectAsState()
     val powerStatus = rememberPowerStatus()
-    val alarmSettings by viewModel.alarmSettings.collectAsState()
     val alarmPermissions = rememberAlarmPermissions { ctx ->
         val app = ctx.container
         AlarmPermissions(app.alarms.canNotify(), app.alarms.canUseFullScreen())
     }
     // Current measurement colour: value card and top bar (all tabs) share it.
-    val measurement = rememberMeasurementStyle(readings, session)
+    val measurement = rememberMeasurementStyle(glucose.readings, glucose.session)
 
     var tab by rememberSaveable { mutableStateOf(Tab.GLUCOSE) }
     // Chart range button (2 / 8 / 24 h), kept while switching tabs.
@@ -84,7 +75,7 @@ fun MainScreen(
     if (showLog) {
         EventLogScreen(
             log = log, onBack = { showLog = false }, measurement = measurement,
-            onRefresh = viewModel::refreshNow.takeIf { state is com.example.linxlogger.ble.BleState.Ready },
+            onRefresh = viewModel::refreshNow.takeIf { glucose.state is com.example.linxlogger.ble.BleState.Ready },
         )
         return
     }
@@ -92,13 +83,13 @@ fun MainScreen(
     settingsPage?.let { page ->
         SettingsSubPage(page.label, measurement, onBack = { settingsPage = null }) {
             when (page) {
-                SettingsPage.ALARMS -> AlarmCard(alarmSettings, alarmPermissions, viewModel::setAlarmRule) { viewModel.testAlarm() }
+                SettingsPage.ALARMS -> AlarmCard(settings.alarmSettings, alarmPermissions, viewModel::setAlarmRule) { viewModel.testAlarm() }
                 SettingsPage.SERVER -> UploadCard(
-                    sync, { viewModel.saveUpload(it) }, { viewModel.disableUpload() },
+                    settings.sync, { viewModel.saveUpload(it) }, { viewModel.disableUpload() },
                     viewModel::testConnection, viewModel::uploadNow,
                 )
                 SettingsPage.POWER -> PowerCard(powerStatus)
-                SettingsPage.STORAGE -> StorageCard(storage)
+                SettingsPage.STORAGE -> StorageCard(settings.storage)
             }
         }
         return
@@ -145,33 +136,29 @@ fun MainScreen(
     ) { padding ->
         val modifier = Modifier.fillMaxSize().padding(padding)
         when (tab) {
-            Tab.GLUCOSE -> GlucoseScreen(state, readings, session, storedCount, measurement, sync, averages, chartHours, { chartHours = it }, chartHistory, modifier)
+            Tab.GLUCOSE -> GlucoseScreen(glucose, measurement, chartHours, { chartHours = it }, modifier)
             Tab.STATS -> StatsScreen(statsPage, { statsPage = it }, { page ->
                 val m = Modifier.fillMaxSize()
                 when (page) {
-                    StatsPage.VARIABILITY -> VariabilityScreen(variability, cvPeriod, { cvPeriod = it }, cvTrend, { cvTrend = it }, m)
-                    StatsPage.GMI -> GmiScreen(variability, gmiPeriod, { gmiPeriod = it }, m)
-                    StatsPage.AGP -> AgpScreen(agp, agpPeriod, { agpPeriod = it }, m)
-                    StatsPage.TIR -> TirScreen(tir, tirPeriod, { tirPeriod = it }, m)
+                    StatsPage.VARIABILITY -> VariabilityScreen(stats.variability, cvPeriod, { cvPeriod = it }, cvTrend, { cvTrend = it }, m)
+                    StatsPage.GMI -> GmiScreen(stats.variability, gmiPeriod, { gmiPeriod = it }, m)
+                    StatsPage.AGP -> AgpScreen(stats.agp, agpPeriod, { agpPeriod = it }, m)
+                    StatsPage.TIR -> TirScreen(stats.tir, tirPeriod, { tirPeriod = it }, m)
                 }
             }, modifier)
             Tab.SETTINGS -> SettingsScreen(
                 sensor = {
                     SensorSection(
-                        state = state,
-                        device = device,
-                        session = session,
-                        log = log,
+                        ui = settings,
                         onConnect = onConnectClick,
                         onDisconnect = onDisconnectClick,
                         onChangeSensor = viewModel::openPicker,
-                        lastReadingMillis = readings.lastOrNull()?.epochMillis,
                         onOpenLog = { showLog = true },
                     )
                 },
-                powerStatus,
-                alarmSettings, alarmPermissions,
-                storage = storage, sync = sync,
+                ui = settings,
+                powerStatus = powerStatus,
+                alarmPermissions = alarmPermissions,
                 onOpen = { settingsPage = it },
                 modifier = modifier,
             )

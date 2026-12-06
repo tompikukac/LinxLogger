@@ -14,8 +14,14 @@ import com.example.linxlogger.device.DeviceCandidate
 import com.example.linxlogger.service.GlucoseService
 import com.example.linxlogger.upload.SyncStatus
 import com.example.linxlogger.upload.UploadConfig
+import com.example.linxlogger.ui.GlucoseUiState
+import com.example.linxlogger.ui.SettingsUiState
+import com.example.linxlogger.ui.StatsUiState
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
@@ -30,19 +36,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val state: StateFlow<BleState> = controller.state
     val readings: StateFlow<List<GlucoseReading>> = controller.readings
-    val storedCount: StateFlow<Int> = controller.storedCount
-    val averages: StateFlow<com.example.linxlogger.stats.GlucoseAverages> = controller.averages
-    val variability: StateFlow<com.example.linxlogger.stats.VariabilityData> = controller.variability
-    val agp: StateFlow<Map<Int, com.example.linxlogger.stats.AgpResult>?> = controller.agp
-    val tir: StateFlow<Map<Int, com.example.linxlogger.stats.TirPeriod>?> = controller.tir
-    val chartHistory: StateFlow<List<Pair<Long, Double>>> = controller.chartHistory
-    val storage: StateFlow<StorageStats> = controller.storage
     val log: StateFlow<List<String>> = controller.log
     val session: StateFlow<SessionInfo?> = controller.session
     val device: StateFlow<CgmDevice?> = controller.device
     val candidates: StateFlow<List<DeviceCandidate>> = controller.candidates
     val scanning: StateFlow<Boolean> = controller.scanning
     val sync: StateFlow<SyncStatus> = upload.status
+
+    // ── one state per tab (M15 item 17) ──────────────────────────────────
+    private fun <T> shared(flow: kotlinx.coroutines.flow.Flow<T>, initial: T): StateFlow<T> =
+        flow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initial)
+
+    val glucoseUi: StateFlow<GlucoseUiState> = shared(
+        combine(
+            combine(controller.state, controller.readings, controller.session, controller.storedCount, upload.status) { st, r, se, n, sy ->
+                GlucoseUiState(state = st, readings = r, session = se, storedCount = n, sync = sy)
+            },
+            controller.averages,
+            controller.chartHistory,
+        ) { base, avg, history -> base.copy(averages = avg, chartHistory = history) },
+        GlucoseUiState(controller.state.value, controller.readings.value, controller.session.value,
+            controller.storedCount.value, upload.status.value, controller.averages.value),
+    )
+
+    val statsUi: StateFlow<StatsUiState> = shared(
+        combine(controller.variability, controller.agp, controller.tir) { v, a, t -> StatsUiState(v, a, t) },
+        StatsUiState(controller.variability.value, controller.agp.value, controller.tir.value),
+    )
+
+    val settingsUi: StateFlow<SettingsUiState> = shared(
+        combine(
+            combine(controller.state, controller.device, controller.session, controller.storage, upload.status) { st, d, se, sto, sy ->
+                SettingsUiState(state = st, device = d, session = se, storage = sto, sync = sy)
+            },
+            alarms.settings,
+            controller.readings,
+            controller.log,
+        ) { base, al, r, log -> base.copy(alarmSettings = al, lastReadingMillis = r.lastOrNull()?.epochMillis, logCount = log.size) },
+        SettingsUiState(),
+    )
 
     fun saveUpload(config: UploadConfig) = viewModelScope.launch { upload.save(config) }
     fun disableUpload() = viewModelScope.launch { upload.disable() }
