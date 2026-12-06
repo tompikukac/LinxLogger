@@ -317,18 +317,10 @@ private fun TrendChart(days: List<DayCv>) {
 }
 
 @Composable
-private fun InfoCard() {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Lower CV = more stable glucose, even with the same average.", style = MaterialTheme.typography.titleSmall)
-            Text(
-                "CV = standard deviation ÷ mean × 100. Target below 36 % (international consensus). " +
-                    "Two people with the same 6.5 mmol/L average: SD 1.6 → CV 25 % (steady); SD 2.9 → CV 45 % " +
-                    "(frequent swings, more risk of lows). Readings flagged by the sensor are left out; a period " +
-                    "needs at least 70 % of its readings. GMI = estimated HbA1c from the average, not a lab value.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
+private fun InfoCard() = ExplainCard(
+    "Lower CV = more stable glucose, even with the same average.",
+    "CV = standard deviation ÷ mean × 100. Target below 36 % (international consensus). " +
+        "Two people with the same 6.5 mmol/L average: SD 1.6 → CV 25 % (steady); SD 2.9 → CV 45 % " +
+        "(frequent swings, more risk of lows). Readings flagged by the sensor are left out; a period " +
+        "needs at least 70 % of its readings. GMI = estimated HbA1c from the average, not a lab value.",
+)

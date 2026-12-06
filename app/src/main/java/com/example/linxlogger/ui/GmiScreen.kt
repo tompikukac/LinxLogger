@@ -115,23 +115,13 @@ private fun GmiCard(result: PeriodResult?, computed: Boolean) {
 }
 
 @Composable
-private fun Disclaimer() {
-    Card(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("⚠", fontSize = 22.sp, color = CvBorderline)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("GMI is an estimate, not equivalent to lab HbA1c.", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "It is calculated only from the CGM average (GMI % = 3.31 + 0.02392 × average in mg/dL). " +
-                        "A lab HbA1c can differ by 0.5 % or more (red-cell lifespan, anaemia, kidney disease). " +
-                        "Needs at least 14 days; 90 days matches what HbA1c reflects. Discuss changes with your care team.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
+private fun Disclaimer() = ExplainCard(
+    "GMI is an estimate, not equivalent to lab HbA1c.",
+    "It is calculated only from the CGM average (GMI % = 3.31 + 0.02392 × average in mg/dL). " +
+        "A lab HbA1c can differ by 0.5 % or more (red-cell lifespan, anaemia, kidney disease). " +
+        "Needs at least 14 days; 90 days matches what HbA1c reflects. Discuss changes with your care team.",
+    icon = "⚠", iconColor = CvBorderline,
+)
 
 /** Ring "N of 90 days" + the 14 / 30 / 90-day steps. */
 @Composable

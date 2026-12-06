@@ -193,18 +193,10 @@ private fun PerDayCard(r: TirPeriod) {
 }
 
 @Composable
-private fun NoteCard() {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Time in range is the share of readings in each range.", style = MaterialTheme.typography.titleSmall)
-            Text(
-                "Consensus goals for most adults with diabetes: in range (3.9–10.0) more than 70 %, " +
-                    "below 3.9 less than 4 %, below 3.0 less than 1 %, above 10.0 less than 25 %, above 13.9 less than 5 %. " +
-                    "The period is the last N calendar days including today. The phone keeps every reading for " +
-                    "${Retention.RAW_KEEP_DAYS} days; older hours keep their minutes per range. Readings flagged by the sensor are left out.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
+private fun NoteCard() = ExplainCard(
+    "Time in range is the share of readings in each range.",
+    "Consensus goals for most adults with diabetes: in range (3.9–10.0) more than 70 %, " +
+        "below 3.9 less than 4 %, below 3.0 less than 1 %, above 10.0 less than 25 %, above 13.9 less than 5 %. " +
+        "The period is the last N calendar days including today. The phone keeps every reading for " +
+        "${Retention.RAW_KEEP_DAYS} days; older hours keep their minutes per range. Readings flagged by the sensor are left out.",
+)

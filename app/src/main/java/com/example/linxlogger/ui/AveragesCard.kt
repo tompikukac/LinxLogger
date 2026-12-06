@@ -9,7 +9,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.linxlogger.stats.AverageStat
@@ -60,6 +63,8 @@ private fun AverageBar(
     val value = stat?.mmol
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
     val marker = MaterialTheme.colorScheme.onSurface
+    val scaleColor = MaterialTheme.colorScheme.outline
+    val measurer = rememberTextMeasurer()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
@@ -78,9 +83,11 @@ private fun AverageBar(
                 )
             }
         }
-        Canvas(Modifier.fillMaxWidth().height(16.dp)) {
+        // Bar (16 dp) + scale numbers 3 … 10 underneath (M15 item 11, 2026-12-06).
+        Canvas(Modifier.fillMaxWidth().height(30.dp)) {
+            val barArea = 16.dp.toPx()
             val barH = 10.dp.toPx()
-            val top = (size.height - barH) / 2
+            val top = (barArea - barH) / 2
             val r = CornerRadius(barH / 2, barH / 2)
             drawRoundRect(track, Offset(0f, top), Size(size.width, barH), r)
             fun band(range: ClosedFloatingPointRange<Double>, color: Color) {
@@ -93,7 +100,16 @@ private fun AverageBar(
             if (value != null) {
                 val w = 4.dp.toPx()
                 val x = (Averages.scalePosition(value) * size.width).coerceIn(w / 2, size.width - w / 2)
-                drawRoundRect(marker, Offset(x - w / 2, 0f), Size(w, size.height), CornerRadius(w / 2, w / 2))
+                drawRoundRect(marker, Offset(x - w / 2, 0f), Size(w, barArea), CornerRadius(w / 2, w / 2))
+            }
+            val style = TextStyle(fontSize = 9.sp, color = scaleColor)
+            for (v in Averages.SCALE_MIN.toInt()..Averages.SCALE_MAX.toInt()) {
+                val x = Averages.scalePosition(v.toDouble()) * size.width
+                // Small notch under the bar, then the number (ends kept inside the card).
+                drawLine(scaleColor, Offset(x, top + barH + 1.dp.toPx()), Offset(x, top + barH + 4.dp.toPx()), 1.dp.toPx())
+                val t = measurer.measure("$v", style)
+                val lx = (x - t.size.width / 2).coerceIn(0f, size.width - t.size.width)
+                drawText(t, topLeft = Offset(lx, size.height - t.size.height))
             }
         }
     }
