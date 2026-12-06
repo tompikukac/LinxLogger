@@ -77,8 +77,12 @@ object ChartMath {
     }
 
     /** Time-axis labels on whole local hours that are multiples of [stepHours] (e.g. 00, 03, 06 …). */
-    fun timeTicks(startMs: Long, endMs: Long, stepHours: Int, zone: TimeZone = TimeZone.getDefault()): List<Long> {
-        val step = stepHours * 3_600_000L
+    fun timeTicks(startMs: Long, endMs: Long, stepHours: Int, zone: TimeZone = TimeZone.getDefault()): List<Long> =
+        timeTicksMinutes(startMs, endMs, stepHours * 60, zone)
+
+    /** Like [timeTicks] with a step in minutes (30 ⇒ 13:00, 13:30 …), aligned in local time. */
+    fun timeTicksMinutes(startMs: Long, endMs: Long, stepMinutes: Int, zone: TimeZone = TimeZone.getDefault()): List<Long> {
+        val step = stepMinutes * 60_000L
         val ticks = mutableListOf<Long>()
         // Align in local time; recompute the offset per tick so DST changes stay on the hour.
         var localFirst = ceilDiv(startMs + zone.getOffset(startMs), step) * step

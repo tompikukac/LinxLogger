@@ -184,9 +184,10 @@ LinxLogger/
 │       │           ├── MainScreen.kt    # shell: bottom navigation Glucose (default) · Sensor · Settings, picker overlay, Back → Glucose
 │       │           ├── TimeInRangeCard.kt # 24 h time in range: vertical 92 dp bar, 4 bands (low/mid/mid-high/high), ranges left, % right aligned to the segments, bracket = 3.9–10.0 (2026-12-06)
 │       │           ├── AveragesCard.kt  # 24 h + overnight (03–07) averages on a 3–10 scale, typical range shaded (layout D, 2026-12-05)
-│       │           ├── GlucoseScreen.kt # tab 1, one scrolling page (plan C, 2026-12-06): glucose card, averages, time in range, connection hint, 24 h chart (fixed 170 dp) ⇄ short list (last 60 readings, non-lazy) + "Show all" → full lazy list screen (Back returns), server line at the end
+│       │           ├── GlucoseScreen.kt # tab 1, one scrolling page (plan C, 2026-12-06): glucose card, connection hint, **readings card right under the value** (heading + range buttons + list toggle + chart/list in one card), averages, time in range; chart fixed 170 dp ⇄ short list (last 60 readings, non-lazy) + "Show all" → full lazy list screen (Back returns), server line at the end
 │       │           ├── TrendArrow.kt    # trend arrow drawn as a vector (→ ↗ ↑ ⇈ …), next to the value on the glucose card
-│       │           ├── GlucoseChart.kt  # Canvas line chart, 24 h, line coloured by range, target band 3.9–10.0, breaks at gaps, 3-h time labels
+│       │           ├── ChartViewport.kt # pure: visible window (live = ends now), presets 2/8/24 h, pinch/drag transform clamped to 1–24 h inside the last 24 h, tick step (2026-12-06)
+│       │           ├── GlucoseChart.kt  # Canvas line chart, viewport from ChartViewport (range buttons + pinch/drag/double-tap; vertical drags left to the page scroll), line coloured by range, target band 3.9–10.0, breaks at gaps, 3-h time labels
 │       │           ├── ChartMath.kt     # pure: y range (≥ 3–12), y ticks, gap segments, range runs (split at boundaries), local-hour time ticks (DST-safe)
 │       │           ├── GlucoseRange.kt  # pure: 6 bands for the measurement colour (on the displayed value)
 │       │           ├── SensorScreen.kt  # tab 2: status card + sensor day, Connect/Disconnect, Refresh, event log
@@ -199,6 +200,7 @@ LinxLogger/
 │           ├── DeviceSelectionTest.kt # auto-selection rules
 │           ├── ReliabilityTest.kt     # backoff + loss classification
 │           ├── ChartMathTest.kt       # chart axes, gaps, range runs, DST ticks
+│           ├── ChartViewportTest.kt   # presets, live zoom, clamping, pan, focus zoom, tick steps
 │           ├── GlucoseRangeTest.kt    # range boundaries on the displayed value
 │           ├── NotificationContentTest.kt # notification text
 │           ├── PowerAdviceTest.kt     # vendor detection + battery steps

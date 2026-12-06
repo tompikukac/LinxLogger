@@ -59,6 +59,8 @@ fun MainScreen(
     }
 
     var tab by rememberSaveable { mutableStateOf(Tab.GLUCOSE) }
+    // Chart range button (2 / 8 / 24 h), kept while switching tabs.
+    var chartHours by rememberSaveable { mutableIntStateOf(24) }
     // Back from another tab returns to the glucose screen before leaving the app.
     BackHandler(enabled = tab != Tab.GLUCOSE) { tab = Tab.GLUCOSE }
 
@@ -96,7 +98,7 @@ fun MainScreen(
     ) { padding ->
         val modifier = Modifier.fillMaxSize().padding(padding)
         when (tab) {
-            Tab.GLUCOSE -> GlucoseScreen(state, readings, session, storedCount, measurement, sync, averages, modifier)
+            Tab.GLUCOSE -> GlucoseScreen(state, readings, session, storedCount, measurement, sync, averages, chartHours, { chartHours = it }, modifier)
             Tab.SENSOR -> SensorScreen(
                 state = state,
                 device = device,

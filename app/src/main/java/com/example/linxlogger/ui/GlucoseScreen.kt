@@ -2,6 +2,8 @@ package com.example.linxlogger.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -42,8 +44,9 @@ private const val SHORT_LIST = 60
 private val CHART_HEIGHT = 170.dp
 
 /**
- * Tab 1 (default), one scrolling page: current value, averages, time in range, then the readings
- * as a chart (fixed height) or a short list (last hour) with "Show all" → full list screen.
+ * Tab 1 (default), one scrolling page: current value, then the readings card (range buttons, list
+ * toggle, chart with fixed height or a short list with "Show all" → full list screen), averages,
+ * time in range, server line.
  * No connection controls here.
  */
 @Composable
@@ -55,6 +58,8 @@ fun GlucoseScreen(
     style: MeasurementStyle,
     sync: SyncStatus,
     averages: com.example.linxlogger.stats.GlucoseAverages,
+    chartHours: Int,
+    onChartHours: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showAll by rememberSaveable { mutableStateOf(false) }
@@ -76,35 +81,103 @@ fun GlucoseScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         GlucoseCard(readings = readings, session = session, style = style)
-        AveragesCard(averages)
-        TimeInRangeCard(averages)
         ConnectionHint(state)
         // Chart by default; the top-right button switches to the list and back.
         var showList by rememberSaveable { mutableStateOf(false) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Readings — last 24 h (${readings.size}) · $storedCount stored",
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.weight(1f)
-            )
-            IconButton(onClick = { showList = !showList }) {
-                if (showList) Icon(painterResource(R.drawable.ic_show_chart), contentDescription = "Show chart")
-                else Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Show list")
+        // Visible window: a range button (live, ending now) or a pinched / dragged window.
+        var viewport by remember(chartHours) { mutableStateOf(ChartViewport.preset(chartHours)) }
+        // Readings card right under the value: heading + range buttons + list toggle, then chart or list.
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.padding(start = 14.dp, end = 2.dp, top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    if (showList) "Last 24 h (${readings.size}) · $storedCount stored" else "Readings",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f)
+                )
+                if (!showList && readings.isNotEmpty()) {
+                    if (!viewport.isLive) {
+                        NowChip { viewport = ChartViewport(viewport.spanMs) }
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    RangeButtons(ChartViewport.activePreset(viewport)) { h ->
+                        onChartHours(h)
+                        viewport = ChartViewport.preset(h)
+                    }
+                }
+                IconButton(onClick = { showList = !showList }) {
+                    if (showList) Icon(painterResource(R.drawable.ic_show_chart), contentDescription = "Show chart")
+                    else Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Show list")
+                }
+            }
+            if (readings.isEmpty()) {
+                Text(
+                    "No readings yet",
+                    Modifier.padding(start = 14.dp, bottom = 14.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else if (showList) {
+                ShortHistory(readings, onShowAll = { showAll = true })
+            } else {
+                GlucoseChart(
+                    readings = readings,
+                    viewport = viewport,
+                    onViewportChange = { viewport = it },
+                    onReset = { viewport = ChartViewport.preset(chartHours) },
+                    modifier = Modifier.fillMaxWidth().height(CHART_HEIGHT),
+                )
             }
         }
-        if (readings.isEmpty()) {
-            Text(
-                "No readings yet",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        } else if (showList) {
-            ShortHistory(readings, onShowAll = { showAll = true })
-        } else {
-            GlucoseChart(readings = readings, modifier = Modifier.fillMaxWidth().height(CHART_HEIGHT))
-        }
+        AveragesCard(averages)
+        TimeInRangeCard(averages)
         // Server status at the end of the page, under the chart / list.
         SyncLine(sync)
+    }
+}
+
+/** 2 h · 8 h · 24 h segmented buttons; none highlighted after zooming / moving by hand. */
+@Composable
+private fun RangeButtons(active: Int?, onSelect: (Int) -> Unit) {
+    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+        Row(Modifier.padding(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            for (h in ChartViewport.PRESET_HOURS) {
+                val selected = h == active
+                Surface(
+                    onClick = { onSelect(h) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                ) {
+                    Text(
+                        "$h h",
+                        Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Shown when the chart was moved back in time: jumps back to the latest reading. */
+@Composable
+private fun NowChip(onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = Color.Transparent,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+    ) {
+        Text(
+            "now ›",
+            Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
     }
 }
 
@@ -229,7 +302,7 @@ private fun HistoryRowText(row: HistoryRow, fmt: SimpleDateFormat) {
     }
 }
 
-/** The last [SHORT_LIST] readings inside the scrolling page (no lazy list), then "Show all". */
+/** The last [SHORT_LIST] readings inside the readings card (no lazy list), then "Show all". */
 @Composable
 private fun ShortHistory(readings: List<GlucoseReading>, onShowAll: () -> Unit) {
     val fmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
@@ -238,13 +311,14 @@ private fun ShortHistory(readings: List<GlucoseReading>, onShowAll: () -> Unit) 
         var n = 0
         all.takeWhile { if (it is HistoryRow.Reading) ++n <= SHORT_LIST else n < SHORT_LIST }
     }
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            rows.forEach { HistoryRowText(it, fmt) }
-            if (readings.size > SHORT_LIST) {
-                TextButton(onClick = onShowAll, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                    Text("Show all ${readings.size} readings ›")
-                }
+    Column(
+        Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        rows.forEach { HistoryRowText(it, fmt) }
+        if (readings.size > SHORT_LIST) {
+            TextButton(onClick = onShowAll, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text("Show all ${readings.size} readings ›")
             }
         }
     }

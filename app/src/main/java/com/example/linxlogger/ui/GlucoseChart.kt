@@ -1,10 +1,22 @@
 package com.example.linxlogger.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import kotlin.math.abs
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -33,9 +45,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Window shown by the chart — the same 24 h as the list. */
-private const val CHART_WINDOW_MS = 24 * 3_600_000L
-
 private fun lineColor(range: GlucoseRange) = when (range) {
     GlucoseRange.VERY_LOW -> LineVeryLow
     GlucoseRange.LOW -> LineLow
@@ -45,9 +54,23 @@ private fun lineColor(range: GlucoseRange) = when (range) {
     GlucoseRange.VERY_HIGH -> LineVeryHigh
 }
 
-/** Glucose line chart (mmol/L) of the last 24 h, target range shaded, line coloured by range. */
+/** Space left of the plot (card padding + y labels) and right of it, in dp — used by the gestures. */
+private const val PLOT_LEFT_DP = 12 + 28
+private const val PLOT_RIGHT_DP = 12
+
+/**
+ * Glucose line chart (mmol/L) of [viewport] within the last 24 h, target range shaded, line
+ * coloured by range. Pinch to zoom (1–24 h), drag sideways to move back in time, double-tap to
+ * reset — vertical drags are left to the page's scrolling.
+ */
 @Composable
-fun GlucoseChart(readings: List<GlucoseReading>, modifier: Modifier = Modifier) {
+fun GlucoseChart(
+    readings: List<GlucoseReading>,
+    viewport: ChartViewport,
+    onViewportChange: (ChartViewport) -> Unit,
+    onReset: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val textMeasurer = rememberTextMeasurer()
     val labelStyle = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     val gridColor = MaterialTheme.colorScheme.outlineVariant
@@ -55,22 +78,75 @@ fun GlucoseChart(readings: List<GlucoseReading>, modifier: Modifier = Modifier) 
     val upperBandColor = TargetBand.copy(alpha = 0.07f)
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
-    // Recomputed whenever a new reading arrives (once a minute).
-    val endMs = remember(readings) { maxOf(System.currentTimeMillis(), readings.lastOrNull()?.epochMillis ?: 0L) }
-    val startMs = endMs - CHART_WINDOW_MS
-    val points = remember(readings, startMs) {
-        readings.filter { it.epochMillis >= startMs }.map { it.epochMillis to it.mmol }
-    }
-    val (yLo, yHi) = remember(points) { ChartMath.yRange(points.map { it.second }) }
+    // "Now" moves on whenever a new reading arrives (once a minute).
+    val nowMs = remember(readings) { maxOf(System.currentTimeMillis(), readings.lastOrNull()?.epochMillis ?: 0L) }
+    val endMs = viewport.end(nowMs)
+    val startMs = viewport.start(nowMs)
+    val spanMs = viewport.spanMs
+    val all = remember(readings) { readings.map { it.epochMillis to it.mmol } }
+    // Y axis over the whole day, so it doesn't jump while zooming / moving.
+    val (yLo, yHi) = remember(all) { ChartMath.yRange(all.map { it.second }) }
+    val margin = ChartMath.MAX_JOIN_GAP_MS
+    val points = remember(all, startMs, endMs) { all.filter { it.first in (startMs - margin)..(endMs + margin) } }
     val runs = remember(points) { ChartMath.segments(points).flatMap { ChartMath.rangeRuns(it) } }
+    val showDots = spanMs <= 3 * ChartViewport.HOUR_MS
 
-    Card(modifier = modifier.fillMaxWidth()) {
-        Canvas(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+    val currentViewport by rememberUpdatedState(viewport)
+    val currentNow by rememberUpdatedState(nowMs)
+    val change by rememberUpdatedState(onViewportChange)
+    val reset by rememberUpdatedState(onReset)
+
+    // No card of its own: it sits in the readings card with its buttons (GlucoseScreen).
+    Box(modifier = modifier.fillMaxWidth()) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) { detectTapGestures(onDoubleTap = { reset() }) }
+                .pointerInput(Unit) {
+                    val left = PLOT_LEFT_DP.dp.toPx()
+                    val right = PLOT_RIGHT_DP.dp.toPx()
+                    val slop = viewConfiguration.touchSlop
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        // 0 undecided · 1 drag sideways · 2 pinch · -1 left to the page scroll
+                        var mode = 0
+                        var drag = Offset.Zero
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (event.changes.none { it.pressed }) break
+                            if (mode == 0 && event.changes.any { it.isConsumed }) mode = -1
+                            if (mode == -1) continue
+                            if (event.changes.count { it.pressed } >= 2) mode = 2
+                            val plotW = (size.width - left - right).coerceAtLeast(1f)
+                            when (mode) {
+                                0 -> {
+                                    drag += event.calculatePan()
+                                    if (abs(drag.x) > slop && abs(drag.x) > abs(drag.y)) mode = 1
+                                    else if (abs(drag.y) > slop) mode = -1
+                                }
+                                1 -> {
+                                    val dx = event.calculatePan().x
+                                    change(ChartViewport.transform(currentViewport, 1.0, 0.5, (-dx / plotW).toDouble(), currentNow))
+                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                }
+                                2 -> {
+                                    val zoom = event.calculateZoom().toDouble()
+                                    val pan = event.calculatePan().x
+                                    val focus = ((event.calculateCentroid(useCurrent = true).x - left) / plotW).coerceIn(0f, 1f)
+                                    change(ChartViewport.transform(currentViewport, zoom, focus.toDouble(), (-pan / plotW).toDouble(), currentNow))
+                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(12.dp)
+        ) {
             val leftGutter = 28.dp.toPx()
             val bottomGutter = 18.dp.toPx()
             val plotW = size.width - leftGutter
             val plotH = size.height - bottomGutter
-            fun x(t: Long) = leftGutter + (t - startMs).toFloat() / CHART_WINDOW_MS * plotW
+            fun x(t: Long) = leftGutter + (t - startMs).toFloat() / spanMs * plotW
             fun y(v: Double) = ((yHi - v) / (yHi - yLo)).toFloat() * plotH
 
             // Target range: tight range 3.9–7.8 stronger, 7.8–10.0 lighter.
@@ -93,10 +169,10 @@ fun GlucoseChart(readings: List<GlucoseReading>, modifier: Modifier = Modifier) 
                 drawText(label, topLeft = Offset(leftGutter - label.size.width - 6.dp.toPx(), yy - label.size.height / 2f))
             }
 
-            // Vertical grid + time labels every 3 h; a label that would be cut off at
-            // the edges or overlap its neighbour is left out (its grid line stays).
+            // Vertical grid + time labels (step depends on the window); a label that would be cut
+            // off at the edges or overlap its neighbour is left out (its grid line stays).
             var lastLabelRight = Float.NEGATIVE_INFINITY
-            for (t in ChartMath.timeTicks(startMs, endMs, stepHours = 3)) {
+            for (t in ChartMath.timeTicksMinutes(startMs, endMs, ChartViewport.tickStepMinutes(spanMs))) {
                 val xx = x(t)
                 drawLine(gridColor, Offset(xx, 0f), Offset(xx, plotH), strokeWidth = 1f)
                 val label = textMeasurer.measure(timeFmt.format(Date(t)), labelStyle)
@@ -108,24 +184,29 @@ fun GlucoseChart(readings: List<GlucoseReading>, modifier: Modifier = Modifier) 
                 lastLabelRight = lx + label.size.width
             }
 
-            // Glucose line, broken at gaps, coloured by range (colour changes exactly at the boundary).
-            val stroke = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-            for ((range, run) in runs) {
-                val color = lineColor(range)
-                if (run.size == 1) {
-                    drawCircle(color, radius = 2.dp.toPx(), center = Offset(x(run[0].first), y(run[0].second)))
-                    continue
+            clipRect(left = leftGutter, top = 0f, right = size.width, bottom = plotH) {
+                // Glucose line, broken at gaps, coloured by range (colour changes exactly at the boundary).
+                val stroke = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                for ((range, run) in runs) {
+                    val color = lineColor(range)
+                    if (run.size == 1) {
+                        drawCircle(color, radius = 2.dp.toPx(), center = Offset(x(run[0].first), y(run[0].second)))
+                        continue
+                    }
+                    val path = Path().apply {
+                        moveTo(x(run[0].first), y(run[0].second))
+                        for (p in run.drop(1)) lineTo(x(p.first), y(p.second))
+                    }
+                    drawPath(path, color, style = stroke)
                 }
-                val path = Path().apply {
-                    moveTo(x(run[0].first), y(run[0].second))
-                    for (p in run.drop(1)) lineTo(x(p.first), y(p.second))
+                // Zoomed in (≤ 3 h): every reading as a dot.
+                if (showDots) for ((t, v) in points) {
+                    drawCircle(lineColor(GlucoseRange.of(v)), radius = 3.dp.toPx(), center = Offset(x(t), y(v)))
                 }
-                drawPath(path, color, style = stroke)
-            }
-
-            // Latest reading highlighted in its range colour.
-            points.lastOrNull()?.let { (t, v) ->
-                drawCircle(lineColor(GlucoseRange.of(v)), radius = 5.dp.toPx(), center = Offset(x(t), y(v)))
+                // Latest reading highlighted in its range colour.
+                all.lastOrNull()?.let { (t, v) ->
+                    drawCircle(lineColor(GlucoseRange.of(v)), radius = 5.dp.toPx(), center = Offset(x(t), y(v)))
+                }
             }
         }
     }
