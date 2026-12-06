@@ -1,0 +1,321 @@
+package com.example.linxlogger
+
+import com.example.linxlogger.ble.BleConstants
+import com.example.linxlogger.ble.BleState
+import com.example.linxlogger.ble.BluetoothEnvironment
+import com.example.linxlogger.ble.CgmConnection
+import com.example.linxlogger.ble.CgmParser
+import com.example.linxlogger.ble.CgmRecord
+import com.example.linxlogger.ble.EventLog
+import com.example.linxlogger.ble.GattClient
+import com.example.linxlogger.ble.GattEvents
+import com.example.linxlogger.ble.Racp
+import com.example.linxlogger.ble.ReconnectBackoff
+import com.example.linxlogger.ble.Scheduler
+import com.example.linxlogger.ble.WakeLock
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.random.Random
+
+/**
+ * Connection + polling logic against fakes (M14 / T4): join-only, setup, polling, link loss,
+ * Bluetooth off/on, session end. Real captured bytes from the sensor where data is involved.
+ */
+class CgmConnectionTest {
+
+    private fun hex(s: String) = s.split(" ").map { it.toInt(16).toByte() }.toByteArray()
+
+    // Captured from the sensor (CLAUDE.md / logs): session start 2026-11-25 18:07:38 UTC+1, 360 h.
+    private val sessionStartBytes = hex("EA 07 0B 19 12 07 26 04 00 7A 87")
+    private val runTimeBytes = hex("68 01 AD 8F")
+    private val measurement11777 = hex("0A A0 52 00 01 2E 00 00 EA 75")
+    private val sessionStart = CgmParser.parseSessionStart(sessionStartBytes)!!
+    private fun statusBytes(offset: Int, status: Int = 0) =
+        byteArrayOf((offset and 0xFF).toByte(), (offset shr 8).toByte(), status.toByte(), 0, 0, 0, 0)
+
+    // ── Fakes ────────────────────────────────────────────────────────────
+
+    private class FakeScheduler(var time: Long) : Scheduler {
+        private data class Task(val at: Long, val seq: Long, val r: Runnable)
+        private val tasks = mutableListOf<Task>()
+        private var seq = 0L
+        override fun now() = time
+        override fun post(task: Runnable) = postDelayed(task, 0)
+        override fun postDelayed(task: Runnable, delayMs: Long) { tasks += Task(time + delayMs, seq++, task) }
+        override fun cancel(task: Runnable) { tasks.removeAll { it.r === task } }
+        /** Run everything due within [ms] (in time order), advancing the clock. */
+        fun advance(ms: Long) {
+            val end = time + ms
+            while (true) {
+                val next = tasks.filter { it.at <= end }.minWithOrNull(compareBy({ it.at }, { it.seq })) ?: break
+                tasks.remove(next)
+                time = maxOf(time, next.at)
+                next.r.run()
+            }
+            time = end
+        }
+        fun runPending() = advance(0)
+    }
+
+    private class FakeWakeLock : WakeLock {
+        var held = false
+        override fun acquire(maxMs: Long) { held = true }
+        override fun release() { held = false }
+    }
+
+    private inner class FakeClient(val events: GattEvents) : GattClient {
+        val reads = mutableListOf<String>()
+        val writes = mutableListOf<Pair<String, ByteArray>>()
+        val notified = mutableListOf<String>()
+        var closed = false
+        var discovered = false
+        override fun discoverServices(): Boolean { discovered = true; return true }
+        override fun hasService() = true
+        override fun hasCharacteristic(uuid: String) = true
+        override fun read(uuid: String) { reads += uuid }
+        override fun write(uuid: String, value: ByteArray, label: String) { writes += uuid to value }
+        override fun enableNotifications(uuid: String) { notified += uuid }
+        override fun listenLocally(uuid: String) {}
+        override fun afterPending(action: () -> Unit) = scheduler.post { action() }
+        override fun disconnect() {}
+        override fun close() { closed = true }
+        val racpWrites get() = writes.filter { it.first == BleConstants.RECORD_ACCESS_CP }.map { it.second }
+    }
+
+    private inner class FakeEnv : BluetoothEnvironment {
+        override var isEnabled = true
+        var linkUp = false
+        val clients = mutableListOf<FakeClient>()
+        var events: BluetoothEnvironment.Listener? = null
+        override fun isLinkUp(mac: String) = linkUp
+        override fun connect(mac: String, events: GattEvents): GattClient = FakeClient(events).also { clients += it }
+        override fun setListener(listener: BluetoothEnvironment.Listener?) { events = listener }
+        override fun release() { events = null }
+    }
+
+    private val mac = "AA:BB:CC:DD:EE:FF"
+    private val scheduler = FakeScheduler(sessionStart.epochMillis + 11_780 * 60_000L)
+    private val env = FakeEnv()
+    private val pollLock = FakeWakeLock()
+    private val conn = CgmConnection(env, scheduler, FakeWakeLock(), pollLock, EventLog(logcat = false),
+        ReconnectBackoff(random = Random(1)))
+    private val stored = mutableListOf<CgmRecord>()
+
+    init {
+        conn.poller.recordSink = { _, _, records -> stored += records }
+    }
+
+    private val client get() = env.clients.last()
+
+    /** Link up, connect, run the whole setup until Ready. */
+    private fun connectReady(storedOffset: Int? = null) {
+        conn.poller.storedOffsetLookup = { _, done -> done(storedOffset) }
+        env.linkUp = true
+        conn.connect(mac)
+        val c = client
+        c.events.onConnected(c)
+        c.events.onServicesDiscovered(c, true, 0)
+        c.events.onRead(c, BleConstants.CGM_SESSION_START, sessionStartBytes, 0)
+        c.events.onRead(c, BleConstants.CGM_SESSION_RUN_TIME, runTimeBytes, 0)
+        c.events.onRead(c, BleConstants.CGM_STATUS, statusBytes(11_780), 0)
+        scheduler.runPending()
+    }
+
+    // ── Join only ────────────────────────────────────────────────────────
+
+    @Test fun neverConnectsWhileTheLinkIsDown() {
+        env.linkUp = false
+        conn.connect(mac)
+        assertTrue(env.clients.isEmpty())
+        assertTrue(conn.state.value is BleState.WaitingForSensor)
+        scheduler.advance(30 * 60_000L)   // all fallback checks: still no client of ours
+        assertTrue(env.clients.isEmpty())
+    }
+
+    @Test fun joinsTwoSecondsAfterTheLinxAppMadeTheLink() {
+        env.linkUp = false
+        conn.connect(mac)
+        env.linkUp = true
+        env.events!!.onLinkUp(mac)
+        scheduler.advance(1_900)
+        assertTrue(env.clients.isEmpty())
+        scheduler.advance(200)
+        assertEquals(1, env.clients.size)
+    }
+
+    @Test fun ignoresLinksToOtherDevices() {
+        env.linkUp = false
+        conn.connect(mac)
+        env.events!!.onLinkUp("11:22:33:44:55:66")
+        scheduler.advance(5_000)
+        assertTrue(env.clients.isEmpty())
+    }
+
+    // ── Setup + polling ──────────────────────────────────────────────────
+
+    @Test fun setupReadsSessionSubscribesAndBecomesReady() {
+        connectReady()
+        val c = client
+        assertTrue(c.discovered)
+        assertEquals(listOf(BleConstants.CGM_SESSION_START, BleConstants.CGM_SESSION_RUN_TIME, BleConstants.CGM_STATUS), c.reads.take(3))
+        assertEquals(listOf(BleConstants.CGM_MEASUREMENT, BleConstants.RECORD_ACCESS_CP), c.notified)
+        assertEquals(BleState.Ready, conn.state.value)
+        assertEquals(sessionStart.epochMillis + 360 * 3_600_000L, conn.session.info.value!!.endsAtMillis)
+    }
+
+    @Test fun firstPollBackfillsThreeHoursWithoutHistory() {
+        connectReady(storedOffset = null)
+        assertArrayEquals(Racp.reportFrom(11_780 - 179), client.racpWrites.single())
+    }
+
+    @Test fun resumesAfterTheStoredOffset() {
+        connectReady(storedOffset = 11_776)
+        assertArrayEquals(Racp.reportFrom(11_777), client.racpWrites.single())
+    }
+
+    @Test fun onlyRacpIsEverWritten_neverTheSpecificOpsControlPoint() {
+        connectReady(storedOffset = 11_776)
+        scheduler.advance(10 * 60_000L)
+        assertTrue(client.writes.isNotEmpty())
+        assertTrue(client.writes.all { it.first == BleConstants.RECORD_ACCESS_CP })
+        assertFalse(client.writes.any { it.first == BleConstants.CGM_SPECIFIC_OPS_CP })
+    }
+
+    @Test fun recordsAreStoredAndTheNextPollFollowsTheRecordClock() {
+        // Live: record 11777 was stored a few seconds ago, we are not behind.
+        scheduler.time = sessionStart.epochMillis + 11_777 * 60_000L + 5_000L
+        connectReady(storedOffset = 11_776)
+        val c = client
+        c.events.onChanged(c, BleConstants.CGM_MEASUREMENT, measurement11777)
+        c.events.onChanged(c, BleConstants.RECORD_ACCESS_CP, hex("06 00 01 01"))
+        assertEquals(listOf(11_777), stored.map { it.timeOffsetMin })
+        assertFalse(pollLock.held)
+        // Next record (11778) is due at start + 11778 min; poll 5 s after that, not earlier.
+        val due = sessionStart.epochMillis + 11_778 * 60_000L + 5_000L
+        scheduler.advance(due - scheduler.time - 1)
+        assertEquals(1, c.racpWrites.size)
+        scheduler.advance(1)
+        assertArrayEquals(Racp.reportFrom(11_778), c.racpWrites.last())
+    }
+
+    @Test fun emptyRoundRetriesIn15s() {
+        connectReady(storedOffset = 11_776)
+        val c = client
+        c.events.onChanged(c, BleConstants.RECORD_ACCESS_CP, hex("06 00 01 06"))
+        scheduler.advance(14_999)
+        assertEquals(1, c.racpWrites.size)
+        scheduler.advance(1)
+        assertEquals(2, c.racpWrites.size)
+    }
+
+    @Test fun racpBusyWriteFailureRetriesIn5s() {
+        connectReady(storedOffset = 11_776)
+        val c = client
+        c.events.onWrite(c, BleConstants.RECORD_ACCESS_CP, false, 0xFE)
+        assertFalse(pollLock.held)
+        scheduler.advance(5_000)
+        assertEquals(2, c.racpWrites.size)
+    }
+
+    @Test fun linxTickPollsOnlyIfTheLastPollIsOldEnough() {
+        connectReady(storedOffset = 11_776)
+        val c = client
+        c.events.onChanged(c, BleConstants.RECORD_ACCESS_CP, hex("06 00 01 06"))
+        c.events.onChanged(c, BleConstants.LINX_TICK, byteArrayOf(1))   // < 20 s after the last poll
+        assertEquals(1, c.racpWrites.size)
+        scheduler.time += 20_000
+        c.events.onChanged(c, BleConstants.LINX_TICK, byteArrayOf(1))
+        assertEquals(2, c.racpWrites.size)
+    }
+
+    @Test fun badCrcRecordsAreDropped() {
+        connectReady(storedOffset = 11_776)
+        val broken = measurement11777.copyOf().also { it[9] = 0 }
+        client.events.onChanged(client, BleConstants.CGM_MEASUREMENT, broken)
+        assertTrue(stored.isEmpty())
+    }
+
+    // ── Link loss ────────────────────────────────────────────────────────
+
+    @Test fun linkLossClosesOurClientAndWaitsForTheLinxApp() {
+        connectReady(storedOffset = 11_776)
+        val c = client
+        env.linkUp = false
+        c.events.onDisconnected(c, 8)
+        assertTrue(c.closed)
+        assertTrue(conn.state.value is BleState.WaitingForSensor)
+        scheduler.advance(10 * 60_000L)
+        assertEquals(1, env.clients.size)   // nothing of ours while the link is down
+        env.linkUp = true
+        env.events!!.onLinkUp(mac)
+        scheduler.advance(2_000)
+        assertEquals(2, env.clients.size)
+    }
+
+    @Test fun gattError133RejoinsAfterOneSecondIfTheLinkIsUp() {
+        connectReady(storedOffset = 11_776)
+        val c = client
+        c.events.onDisconnected(c, 133)
+        scheduler.advance(999)
+        assertEquals(1, env.clients.size)
+        scheduler.advance(1)
+        assertEquals(2, env.clients.size)
+    }
+
+    @Test fun lateCallbacksFromAnOldClientAreIgnored() {
+        connectReady(storedOffset = 11_776)
+        val old = client
+        old.events.onDisconnected(old, 133)
+        scheduler.advance(1_000)
+        assertEquals(2, env.clients.size)
+        old.events.onChanged(old, BleConstants.CGM_MEASUREMENT, measurement11777)
+        old.events.onConnected(old)
+        assertTrue(stored.isEmpty())
+        assertTrue(conn.state.value !is BleState.DiscoveringServices)
+    }
+
+    @Test fun linkLossAfterTheSessionEndEndsTheSession() {
+        connectReady(storedOffset = 11_776)
+        scheduler.time = sessionStart.epochMillis + 361 * 3_600_000L
+        client.events.onDisconnected(client, 8)
+        val st = conn.state.value
+        assertTrue(st is BleState.SessionEnded && !st.stoppedEarly)
+    }
+
+    @Test fun sessionStoppedStatusEndsTheSession() {
+        connectReady(storedOffset = 11_776)
+        client.events.onRead(client, BleConstants.CGM_STATUS, statusBytes(11_781, status = 0x01), 0)
+        val st = conn.state.value
+        assertTrue(st is BleState.SessionEnded && st.stoppedEarly)
+        assertTrue(client.closed)
+    }
+
+    // ── Bluetooth off/on, user disconnect ────────────────────────────────
+
+    @Test fun bluetoothOffAndOn() {
+        connectReady(storedOffset = 11_776)
+        env.isEnabled = false
+        env.events!!.onBluetoothOff()
+        assertEquals(BleState.BluetoothOff, conn.state.value)
+        assertTrue(client.closed)
+        env.isEnabled = true
+        env.events!!.onBluetoothOn()
+        assertEquals(BleState.Connecting, conn.state.value)
+        scheduler.advance(1_500)
+        assertEquals(2, env.clients.size)
+    }
+
+    @Test fun userDisconnectStopsEverything() {
+        connectReady(storedOffset = 11_776)
+        conn.disconnect()
+        assertEquals(BleState.Disconnected, conn.state.value)
+        assertTrue(client.closed)
+        env.events!!.onLinkUp(mac)
+        scheduler.advance(60 * 60_000L)
+        assertEquals(1, env.clients.size)
+        assertEquals(1, client.racpWrites.size)
+    }
+}

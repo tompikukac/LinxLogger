@@ -145,7 +145,16 @@ LinxLogger/
 │       │       ├── MainViewModel.kt   # thin UI layer over SensorController
 │       │       ├── ble/
 │       │       │   ├── BleConstants.kt    # all UUIDs as constants
-│       │       │   ├── BleManager.kt      # GATT op queue, adaptive RACP polling, record sink, state flows
+│       │       │   ├── BleManager.kt      # thin Android facade (M14): wires the Android implementations into CgmConnection/CgmPoller; public API for SensorController
+│       │       │   ├── CgmConnection.kt   # pure: join-only connection, setup (reads, CCCDs), backoff, 133 retry, Bluetooth off/on, session end; GattEvents + BluetoothEnvironment.Listener
+│       │       │   ├── CgmPoller.kt       # pure: RACP polling on the record clock / F003 tick, resume offset + DB lookup, watchdog, wake lock, record sink
+│       │       │   ├── SessionTracker.kt  # session start / run time / status / current offset → SessionInfo flow, end check
+│       │       │   ├── Platform.kt        # interfaces: Scheduler, WakeLock, BluetoothEnvironment, GattClient, GattEvents (fakes in CgmConnectionTest)
+│       │       │   ├── android/           # AndroidScheduler (main Handler), AndroidWakeLock, AndroidBluetooth (env + GattClient: op queue, callbacks hopped to main; F003 wake lock taken on the binder thread)
+│       │       │   ├── GattOpQueue.kt     # one outstanding GATT op at a time (generic, tested)
+│       │       │   ├── Racp.kt            # pure: RACP request bytes, response code, log text (tested)
+│       │       │   ├── BleModels.kt       # BleState, GlucoseReading, SessionInfo
+│       │       │   ├── EventLog.kt        # on-screen event log (last 300) + logcat
 │       │       │   ├── CgmParser.kt       # pure Kotlin: 2AA7/2AAA/2AA9/2AAB parsing, SFLOAT, CRC, status bits, gaps
 │       │       │   ├── Reliability.kt     # pure: ReconnectBackoff, LinkDiagnosis (temporary loss vs session over)
 │       │       │   ├── Backfill.kt        # pure: RACP start offset (resume / initial 3 h / 24 h cap)
@@ -212,6 +221,8 @@ LinxLogger/
 │           ├── CgmParserTest.kt       # parser + trend tests with real captured bytes
 │           ├── DeviceSelectionTest.kt # auto-selection rules
 │           ├── ReliabilityTest.kt     # backoff + loss classification
+│           ├── CgmConnectionTest.kt   # M14/T4 with fakes: join-only (no client while the link is down, join 2 s after link-up, other devices ignored), setup → Ready, backfill/resume offsets, only RACP written (never 0x2AAC), record clock, empty/busy retries, F003 tick gap, CRC drop, link loss, 133, stale callbacks, session end/stopped, Bluetooth off/on, user disconnect
+│           ├── RacpTest.kt / GattOpQueueTest.kt # RACP encoding; op queue order, skip, wait, clear
 │           ├── ChartMathTest.kt       # chart axes, gaps, range runs, DST ticks
 │           ├── ChartViewportTest.kt   # presets, live zoom, clamping, pan, focus zoom, tick steps
 │           ├── GlucoseRangeTest.kt    # range boundaries on the displayed value
@@ -550,6 +561,7 @@ Warn the user when glucose is too low or too high — **strictly secondary to th
 
 ### M14 — Code Refactor
 No behaviour change; verified by unit tests + a device run before/after.
+**Progress (started 2026-12-06):** ✅ step 1 — `BleManager` split (models, `GattOpQueue`, `Racp`, debug helpers, wake locks). ✅ steps 2+3 — `Platform.kt` interfaces (Scheduler, WakeLock, BluetoothEnvironment, GattClient/GattEvents) with Android implementations in `ble/android/`; logic ported 1:1 into pure `CgmConnection` + `CgmPoller` + `SessionTracker`; `BleManager` is a facade with the old API. Small intended differences: GATT callbacks are now all handled on the main thread (stale-client check there); "poll now" only polls while Ready. 18 fake-based tests (`CgmConnectionTest`) — T4 groundwork. Verified on the phone: join, setup, resume after stored offset, 15 s empty retries, F003-tick polling. Lint baseline: 5 `NewApi` + 2 `WrongConstant` errors, ~80 warnings. Next: step 4 `AppContainer`, step 5 threading/packages/dead code/lint.
 - **Split `BleManager`** (≈ 900 lines): GATT operation queue · connection/reconnect (backoff, Bluetooth receiver, watchdog entry) · CGM session + RACP polling · record hand-off.
 - **Abstract the GATT layer** behind an interface so connection logic can be unit-tested with a fake (enables T4).
 - Small manual DI container (`AppContainer` in `LinxApp`) instead of construction scattered across classes.
