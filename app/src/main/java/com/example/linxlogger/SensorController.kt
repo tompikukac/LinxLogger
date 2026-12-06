@@ -1,6 +1,5 @@
 package com.example.linxlogger
 
-import android.content.Context
 import android.util.Log
 import com.example.linxlogger.ble.BleManager
 import com.example.linxlogger.ble.BleState
@@ -39,7 +38,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
- * Process-wide owner of the sensor connection. Lives in [LinxApp] so it outlives
+ * Process-wide owner of the sensor connection. Built by [AppContainer] (held by [LinxApp]) so it outlives
  * activities; [GlucoseService] keeps the process alive in the background.
  * Everything runs on the main thread.
  */
@@ -47,21 +46,21 @@ import kotlinx.coroutines.launch
 data class StorageStats(val raw: Int, val hourly: Int, val daily: Int)
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class SensorController(context: Context, private val upload: UploadRepository) {
-
-    private val appContext = context.applicationContext
+class SensorController(
+    private val ble: BleManager,
+    private val deviceStore: DeviceStore,
+    private val scanner: DeviceScanner,
+    database: AppDatabase,
+    private val upload: UploadRepository,
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    private val bleManager = BleManager(appContext)
-    private val deviceStore = DeviceStore(appContext)
-    private val scanner = DeviceScanner(appContext)
-    private val database = AppDatabase.get(appContext)
     private val readingDao = database.readingDao()
     private val retentionDao = database.retentionDao()
 
-    val state: StateFlow<BleState> = bleManager.state
-    val log: StateFlow<List<String>> = bleManager.log
-    val session: StateFlow<SessionInfo?> = bleManager.session
+    val state: StateFlow<BleState> = ble.state
+    val log: StateFlow<List<String>> = ble.log
+    val session: StateFlow<SessionInfo?> = ble.session
 
     /**
      * Session to show: the newest one in the database right away (history is visible
@@ -171,7 +170,7 @@ class SensorController(context: Context, private val upload: UploadRepository) {
 
     init {
         // Persist every new record. Duplicates (backfill overlap) are ignored by the primary key.
-        bleManager.recordSink = { session, mac, records ->
+        ble.recordSink = { session, mac, records ->
             val now = System.currentTimeMillis()
             val rows = records.map { ReadingEntity.from(it, session, mac, now) }
             scope.launch {
@@ -181,7 +180,7 @@ class SensorController(context: Context, private val upload: UploadRepository) {
         }
         // Resume polling after the newest stored record instead of re-downloading, so
         // gaps of any length (up to 24 h) are filled. BleManager waits for this answer.
-        bleManager.storedOffsetLookup = { start, done ->
+        ble.storedOffsetLookup = { start, done ->
             scope.launch {
                 val offset = try {
                     readingDao.maxOffset(start)
@@ -230,14 +229,14 @@ class SensorController(context: Context, private val upload: UploadRepository) {
             val saved = deviceStore.current()
             val selection = DeviceSelection.choose(saved, candidates, BuildConfig.LINX_DEVICE_MAC)
             if (selection == null) {
-                bleManager.note("No sensor selected — choose one")
+                ble.note("No sensor selected — choose one")
                 onNeedsChoice()
                 return@launch
             }
             // Fill in the name if we only knew the MAC (e.g. saved from the BuildConfig fallback)
             val device = candidates.firstOrNull { it.device.mac.equals(selection.device.mac, true) }
                 ?.device ?: selection.device
-            bleManager.note(
+            ble.note(
                 when (selection.reason) {
                     SelectionReason.SENSOR_CHANGED -> "New sensor detected: ${device.label} (was ${saved?.label})"
                     SelectionReason.SAVED -> "Using saved sensor ${device.label}"
@@ -251,24 +250,24 @@ class SensorController(context: Context, private val upload: UploadRepository) {
             // Known-finished sensor (end time persisted earlier): don't connect, wait for a new one.
             val end = deviceStore.sessionEnd()
             if (selection.reason == SelectionReason.SAVED && end != null && System.currentTimeMillis() >= end) {
-                bleManager.showSessionEnded(device.mac, end)
+                ble.showSessionEnded(device.mac, end)
                 return@launch
             }
-            bleManager.connect(device.mac)
+            ble.connect(device.mac)
         }
     }
 
     /** User pressed Disconnect: stop monitoring until they connect again (also across reboots). */
     fun stop() {
         isStarted = false
-        bleManager.disconnect()
+        ble.disconnect()
         scope.launch { deviceStore.setMonitoringEnabled(false) }
     }
 
-    fun refreshNow() = bleManager.refreshNow()
+    fun refreshNow() = ble.refreshNow()
 
     /** Doze-safe watchdog alarm fired (see WatchdogAlarm). */
-    fun onWatchdog() = bleManager.onWatchdog()
+    fun onWatchdog() = ble.onWatchdog()
 
     fun startScan() = scanner.startScan()
     fun stopScan() = scanner.stopScan()
@@ -285,22 +284,22 @@ class SensorController(context: Context, private val upload: UploadRepository) {
         scope.launch {
             deviceStore.setMonitoringEnabled(true)
             deviceStore.save(device)
-            bleManager.note("Selected sensor ${device.label}")
-            bleManager.connect(device.mac)
+            ble.note("Selected sensor ${device.label}")
+            ble.connect(device.mac)
         }
         return true
     }
 
-    fun reportError(message: String) = bleManager.reportError(message)
-    fun note(message: String) = bleManager.note(message)
+    fun reportError(message: String) = ble.reportError(message)
+    fun note(message: String) = ble.note(message)
 
     private suspend fun checkForSensorChange() {
         val saved = deviceStore.current() ?: return
         val selection = DeviceSelection.choose(saved, scanner.refreshBonded(), fallbackMac = null)
         if (selection?.reason != SelectionReason.SENSOR_CHANGED) return
-        bleManager.note("New sensor detected: ${selection.device.label} (was ${saved.label})")
+        ble.note("New sensor detected: ${selection.device.label} (was ${saved.label})")
         deviceStore.save(selection.device)
-        bleManager.connect(selection.device.mac)
+        ble.connect(selection.device.mac)
     }
 
     private companion object {

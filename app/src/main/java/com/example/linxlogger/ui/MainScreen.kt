@@ -1,5 +1,7 @@
 package com.example.linxlogger.ui
 
+import com.example.linxlogger.container
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -42,7 +44,7 @@ fun MainScreen(
     val powerStatus = rememberPowerStatus()
     val alarmSettings by viewModel.alarmSettings.collectAsState()
     val alarmPermissions = rememberAlarmPermissions { ctx ->
-        val app = ctx.applicationContext as com.example.linxlogger.LinxApp
+        val app = ctx.container
         AlarmPermissions(app.alarms.canNotify(), app.alarms.canUseFullScreen())
     }
     // Current measurement colour: value card and top bar (all tabs) share it.

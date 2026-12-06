@@ -1,5 +1,6 @@
 package com.example.linxlogger.upload
 
+import com.example.linxlogger.container
 import android.content.Context
 import android.util.Log
 import androidx.work.BackoffPolicy
@@ -15,7 +16,6 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.example.linxlogger.ble.Trend
-import com.example.linxlogger.data.AppDatabase
 import com.example.linxlogger.data.ReadingDao
 import com.example.linxlogger.data.ReadingEntity
 import kotlinx.coroutines.sync.Mutex
@@ -30,13 +30,13 @@ import java.util.concurrent.TimeUnit
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = lock.withLock {
-        val store = UploadStore(applicationContext)
+        val store = applicationContext.container.uploadStore
         val config = store.config() ?: return Result.success()          // upload not set up
         val force = inputData.getBoolean(KEY_FORCE, false)
         if (!force && store.state().blockedConfig == config.fingerprint) {
             return Result.success()  // permanent error (e.g. wrong secret) — wait for a new config or "Upload now"
         }
-        val dao = AppDatabase.get(applicationContext).readingDao()
+        val dao = applicationContext.container.database.readingDao()
         val outcome = sync(dao, NightscoutUploader(config))
         val now = System.currentTimeMillis()
         when (outcome) {

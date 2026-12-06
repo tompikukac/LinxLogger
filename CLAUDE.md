@@ -139,7 +139,8 @@ LinxLogger/
 │       ├── main/
 │       │   ├── AndroidManifest.xml    # BLE permissions
 │       │   └── java/com/example/linxlogger/
-│       │       ├── LinxApp.kt         # Application; holds SensorController
+│       │       ├── LinxApp.kt         # Application; holds the AppContainer
+│       │       ├── AppContainer.kt    # M14 step 4: builds everything once (database, stores, BleManager, SensorController, UploadRepository, GlucoseAlarms), all lazy; `Context.container` for Android entry points (activities, services, receivers, workers)
 │       │       ├── SensorController.kt # process-wide owner: BLE, device selection, sensor-change watch
 │       │       ├── MainActivity.kt    # permissions (BT + notifications), setContent
 │       │       ├── MainViewModel.kt   # thin UI layer over SensorController
@@ -561,7 +562,7 @@ Warn the user when glucose is too low or too high — **strictly secondary to th
 
 ### M14 — Code Refactor
 No behaviour change; verified by unit tests + a device run before/after.
-**Progress (started 2026-12-06):** ✅ step 1 — `BleManager` split (models, `GattOpQueue`, `Racp`, debug helpers, wake locks). ✅ steps 2+3 — `Platform.kt` interfaces (Scheduler, WakeLock, BluetoothEnvironment, GattClient/GattEvents) with Android implementations in `ble/android/`; logic ported 1:1 into pure `CgmConnection` + `CgmPoller` + `SessionTracker`; `BleManager` is a facade with the old API. Small intended differences: GATT callbacks are now all handled on the main thread (stale-client check there); "poll now" only polls while Ready. 18 fake-based tests (`CgmConnectionTest`) — T4 groundwork. Verified on the phone: join, setup, resume after stored offset, 15 s empty retries, F003-tick polling. Lint baseline: 5 `NewApi` + 2 `WrongConstant` errors, ~80 warnings. Next: step 4 `AppContainer`, step 5 threading/packages/dead code/lint.
+**Progress (started 2026-12-06):** ✅ step 1 — `BleManager` split (models, `GattOpQueue`, `Racp`, debug helpers, wake locks). ✅ steps 2+3 — `Platform.kt` interfaces (Scheduler, WakeLock, BluetoothEnvironment, GattClient/GattEvents) with Android implementations in `ble/android/`; logic ported 1:1 into pure `CgmConnection` + `CgmPoller` + `SessionTracker`; `BleManager` is a facade with the old API. Small intended differences: GATT callbacks are now all handled on the main thread (stale-client check there); "poll now" only polls while Ready. 18 fake-based tests (`CgmConnectionTest`) — T4 groundwork. Verified on the phone: join, setup, resume after stored offset, 15 s empty retries, F003-tick polling. Lint baseline: 5 `NewApi` + 2 `WrongConstant` errors, ~80 warnings. ✅ step 4 — `AppContainer` (manual DI): `SensorController`, `UploadRepository`, `GlucoseAlarms` take their dependencies as constructor parameters; `AppDatabase.get`/stores are only called there; entry points use `context.container`. Verified on the phone (connect, polling, upload of a new reading). Next: step 5 threading/packages/dead code/lint.
 - **Split `BleManager`** (≈ 900 lines): GATT operation queue · connection/reconnect (backoff, Bluetooth receiver, watchdog entry) · CGM session + RACP polling · record hand-off.
 - **Abstract the GATT layer** behind an interface so connection logic can be unit-tested with a fake (enables T4).
 - Small manual DI container (`AppContainer` in `LinxApp`) instead of construction scattered across classes.

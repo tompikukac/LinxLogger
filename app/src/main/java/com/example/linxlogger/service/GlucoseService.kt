@@ -20,7 +20,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import com.example.linxlogger.LinxApp
+import com.example.linxlogger.container
 import com.example.linxlogger.MainActivity
 import com.example.linxlogger.R
 import androidx.compose.ui.graphics.toArgb
@@ -64,7 +64,7 @@ class GlucoseService : Service() {
             return START_NOT_STICKY
         }
 
-        val controller = (application as LinxApp).controller
+        val controller = application.container.controller
         val initial = NotificationContentBuilder.build(
             controller.state.value, controller.readings.value, System.currentTimeMillis(),
             controller.session.value?.status?.isSevere == true,
@@ -76,7 +76,7 @@ class GlucoseService : Service() {
         )
 
         controller.ensureStarted()
-        (application as LinxApp).alarms.start()
+        application.container.alarms.start()
         WatchdogAlarm.schedule(this)
 
         if (!collecting) {
@@ -131,7 +131,7 @@ class GlucoseService : Service() {
 
         fun stop(context: Context) {
             WatchdogAlarm.cancel(context)
-            (context.applicationContext as LinxApp).alarms.stop()
+            context.container.alarms.stop()
             context.stopService(Intent(context, GlucoseService::class.java))
         }
 

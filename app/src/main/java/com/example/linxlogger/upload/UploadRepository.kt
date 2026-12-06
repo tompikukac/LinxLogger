@@ -1,7 +1,7 @@
 package com.example.linxlogger.upload
 
 import android.content.Context
-import com.example.linxlogger.data.AppDatabase
+import com.example.linxlogger.data.ReadingDao
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -11,12 +11,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** Process-wide facade over upload settings, status and actions (held by LinxApp). */
-class UploadRepository(context: Context) {
-    private val appContext = context.applicationContext
+/** Process-wide facade over upload settings, status and actions (built by AppContainer). */
+class UploadRepository(
+    private val appContext: Context,
+    private val store: UploadStore,
+    private val dao: ReadingDao,
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val store = UploadStore(appContext)
-    private val dao = AppDatabase.get(appContext).readingDao()
 
     val status: StateFlow<SyncStatus> = combine(
         store.config, store.state, dao.observePendingCount(), dao.observeOldestPending()

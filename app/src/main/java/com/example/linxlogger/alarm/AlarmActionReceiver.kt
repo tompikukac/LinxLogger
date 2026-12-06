@@ -3,7 +3,7 @@ package com.example.linxlogger.alarm
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import com.example.linxlogger.LinxApp
+import com.example.linxlogger.container
 
 /** Snooze button / notification swiped away (both = snooze). Non-exported. */
 class AlarmActionReceiver : BroadcastReceiver() {
@@ -11,7 +11,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
         val type = intent.getStringExtra(EXTRA_TYPE)
             ?.let { name -> AlarmType.entries.firstOrNull { it.name == name } } ?: return
         if (intent.action == ACTION_SNOOZE || intent.action == ACTION_DISMISSED) {
-            (context.applicationContext as LinxApp).alarms.snooze(type)
+            context.container.alarms.snooze(type)
         }
     }
 

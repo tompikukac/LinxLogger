@@ -24,9 +24,9 @@ import kotlinx.coroutines.launch
  */
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val controller = (application as LinxApp).controller
-    private val upload = (application as LinxApp).upload
-    private val alarms = (application as LinxApp).alarms
+    private val controller = application.container.controller
+    private val upload = application.container.upload
+    private val alarms = application.container.alarms
 
     val state: StateFlow<BleState> = controller.state
     val readings: StateFlow<List<GlucoseReading>> = controller.readings

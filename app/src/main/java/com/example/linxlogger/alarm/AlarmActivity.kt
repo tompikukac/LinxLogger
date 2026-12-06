@@ -17,7 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.linxlogger.LinxApp
+import com.example.linxlogger.container
 import com.example.linxlogger.MainActivity
 import com.example.linxlogger.ui.rangeColor
 import com.example.linxlogger.ui.theme.LinxLoggerTheme
@@ -42,7 +42,7 @@ class AlarmActivity : ComponentActivity() {
             @Suppress("DEPRECATION")
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         }
-        val app = application as LinxApp
+        val app = application.container
         val type = intent.getStringExtra(AlarmActionReceiver.EXTRA_TYPE)
             ?.let { name -> AlarmType.entries.firstOrNull { it.name == name } } ?: AlarmType.URGENT_LOW
 

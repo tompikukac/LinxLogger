@@ -7,7 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import android.util.Log
-import com.example.linxlogger.LinxApp
+import com.example.linxlogger.container
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -45,12 +45,12 @@ object WatchdogAlarm {
 
     class Receiver : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            val controller = (context.applicationContext as LinxApp).controller
+            val controller = context.container.controller
             if (controller.isStarted) {
                 Log.d(TAG, "Watchdog fired")
                 controller.onWatchdog()
                 // Doze: the alarms' 30 s ticker is frozen — signal loss / snooze end are checked here.
-                (context.applicationContext as LinxApp).alarms.evaluateNow()
+                context.container.alarms.evaluateNow()
                 schedule(context)
                 return
             }

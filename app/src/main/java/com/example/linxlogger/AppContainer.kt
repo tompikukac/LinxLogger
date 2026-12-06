@@ -1,0 +1,49 @@
+package com.example.linxlogger
+
+import android.content.Context
+import com.example.linxlogger.alarm.AlarmNotifier
+import com.example.linxlogger.alarm.AlarmSettingsStore
+import com.example.linxlogger.alarm.GlucoseAlarms
+import com.example.linxlogger.ble.BleManager
+import com.example.linxlogger.data.AppDatabase
+import com.example.linxlogger.device.DeviceScanner
+import com.example.linxlogger.device.DeviceStore
+import com.example.linxlogger.upload.UploadRepository
+import com.example.linxlogger.upload.UploadStore
+
+/**
+ * The one place that builds the app's long-lived objects (M14 step 4, small manual DI).
+ * Held by [LinxApp]; everything else gets its dependencies through constructors or via
+ * [Context.container] (Android entry points: activities, services, receivers, workers).
+ * All lazy: a receiver or worker in a fresh process only builds what it uses.
+ */
+class AppContainer(context: Context) {
+    private val appContext: Context = context.applicationContext
+
+    val database: AppDatabase by lazy { AppDatabase.get(appContext) }
+    val deviceStore: DeviceStore by lazy { DeviceStore(appContext) }
+    val uploadStore: UploadStore by lazy { UploadStore(appContext) }
+    val alarmSettingsStore: AlarmSettingsStore by lazy { AlarmSettingsStore(appContext) }
+
+    /** M10b: upload settings, status and actions. */
+    val upload: UploadRepository by lazy { UploadRepository(appContext, uploadStore, database.readingDao()) }
+
+    /** Process-wide owner of the sensor connection. */
+    val controller: SensorController by lazy {
+        SensorController(
+            ble = BleManager(appContext),
+            deviceStore = deviceStore,
+            scanner = DeviceScanner(appContext),
+            database = database,
+            upload = upload,
+        )
+    }
+
+    /** M11: low/high alarms; started and stopped with the foreground service. */
+    val alarms: GlucoseAlarms by lazy {
+        GlucoseAlarms(alarmSettingsStore, AlarmNotifier(appContext)) { controller }
+    }
+}
+
+/** The app's [AppContainer], from any context. */
+val Context.container: AppContainer get() = (applicationContext as LinxApp).container

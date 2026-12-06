@@ -1,7 +1,6 @@
 package com.example.linxlogger.alarm
 
 import androidx.compose.ui.graphics.toArgb
-import com.example.linxlogger.LinxApp
 import com.example.linxlogger.ble.BleState
 import com.example.linxlogger.ui.rangeColor
 import com.example.linxlogger.ui.theme.RangeStale
@@ -19,19 +18,22 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
- * Process-wide alarm runner (held by [LinxApp], started/stopped with the foreground
+ * Process-wide alarm runner (built by [AppContainer], started/stopped with the foreground
  * service). Evaluates on every new stored reading, every 30 s (signal loss, snooze end)
  * and on each Doze-safe watchdog alarm (~5 min) when the CPU sleeps. Decisions come
  * from the pure [AlarmEvaluator]; this class only shows notifications and logs.
  * Alarm state is in memory: after a process restart a still-active alarm sounds again
  * (the safe direction).
  */
-class GlucoseAlarms(private val app: LinxApp) {
+class GlucoseAlarms(
+    private val store: AlarmSettingsStore,
+    private val notifier: AlarmNotifier,
+    /** Lazy: building the controller is not needed for e.g. a snooze in a fresh process until it logs. */
+    controllerProvider: () -> com.example.linxlogger.SensorController,
+) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val store = AlarmSettingsStore(app)
-    private val notifier = AlarmNotifier(app)
-    private val controller get() = app.controller
+    private val controller by lazy(controllerProvider)
 
     /** null until DataStore has answered — never evaluate with default settings by mistake. */
     val settings: StateFlow<AlarmSettings?> = store.settings.stateIn(scope, SharingStarted.Eagerly, null)
