@@ -71,4 +71,25 @@ class NotificationContentTest {
         assertFalse(none.grey)
         assertEquals(null, none.range)
     }
+
+    /** 16 readings one minute apart, rising from [from] to [to] mg/dL, the last [ageMin] min ago. */
+    private fun rising(from: Double, to: Double, ageMin: Int = 0, severeLast: Boolean = false) = (0..15).map { i ->
+        val t = now - ageMin * 60_000L - (15 - i) * 60_000L
+        val status = if (severeLast && i == 15) 0x08 else 0
+        GlucoseReading(CgmRecord(1000 + i, from + (to - from) * i / 15, status, 0, 0, true), t)
+    }
+
+    @Test fun changeShownWithAFreshReading() {
+        // 90 → 112 mg/dL = 5.0 → 6.2 mmol/L displayed
+        val c = NotificationContentBuilder.build(BleState.Ready, rising(90.0, 112.0), now)
+        assertEquals(1.2, c.delta!!, 1e-9)
+    }
+
+    @Test fun changeHiddenWhenStaleFaultyOrWithStatus() {
+        assertEquals(null, NotificationContentBuilder.build(BleState.Ready, rising(90.0, 112.0, ageMin = 7), now).delta)
+        assertEquals(null, NotificationContentBuilder.build(BleState.Ready, rising(90.0, 112.0), now, sensorFault = true).delta)
+        assertEquals(null, NotificationContentBuilder.build(BleState.Ready, rising(90.0, 112.0, severeLast = true), now).delta)
+        assertEquals(null, NotificationContentBuilder.build(BleState.WaitingForSensor(1, null), rising(90.0, 112.0), now).delta)
+        assertEquals(null, NotificationContentBuilder.build(BleState.Ready, readings().takeLast(12), now).delta)  // only 11 min of data
+    }
 }

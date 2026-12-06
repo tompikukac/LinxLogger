@@ -15,6 +15,7 @@ import android.util.Log
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
+import com.example.linxlogger.stats.GlucoseDelta
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -175,6 +176,18 @@ class GlucoseService : Service() {
                 }
                 setTextViewText(R.id.status, c.text)
                 setViewVisibility(R.id.status, if (c.text.isEmpty()) View.GONE else View.VISIBLE)
+                // 15-min change at the right edge: number + colour bar (version B).
+                val delta = c.delta
+                if (delta != null) {
+                    val text = GlucoseDelta.text(delta)
+                    setTextViewText(R.id.delta, text)
+                    setTextColor(R.id.delta, fg)
+                    setImageViewBitmap(R.id.delta_bar, ChangeBarBitmap.draw(context, delta))
+                    setContentDescription(R.id.delta_group, "Change in 15 minutes: $text mmol/L")
+                    setViewVisibility(R.id.delta_group, View.VISIBLE)
+                } else {
+                    setViewVisibility(R.id.delta_group, View.GONE)
+                }
             }
 
         private fun buildNotification(context: Context, c: NotificationContent) =

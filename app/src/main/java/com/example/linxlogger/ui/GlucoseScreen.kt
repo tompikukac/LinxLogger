@@ -201,6 +201,12 @@ fun GlucoseCard(readings: List<GlucoseReading>, session: SessionInfo?, style: Me
     val trend = remember(readings) {
         Trend.from(readings.takeLast(Trend.WINDOW_MIN).map { it.record.timeOffsetMin to it.mmol })
     }
+    // 15-minute change next to the value (null without a reading 13–17 min earlier, or severe).
+    val delta = remember(readings) {
+        com.example.linxlogger.stats.GlucoseDelta.of(readings.takeLast(30).map {
+            com.example.linxlogger.stats.DeltaPoint(it.epochMillis, it.mmol, it.record.annunciation.isSevere)
+        })
+    }
     // Card colour by glucose range; grey when the value is old or the sensor reports a fault.
     val cardColor = style.container ?: MaterialTheme.colorScheme.surfaceContainerHighest
     val textColor = style.content ?: MaterialTheme.colorScheme.onSurface
@@ -229,6 +235,11 @@ fun GlucoseCard(readings: List<GlucoseReading>, session: SessionInfo?, style: Me
                         style = MaterialTheme.typography.bodySmall,
                         color = secondaryText
                     )
+                }
+                // Right edge: change over 15 min. Hidden on old data, like the trend arrow.
+                if (!style.stale && delta != null) {
+                    Spacer(Modifier.weight(1f))
+                    ChangeIndicator(delta, textColor, secondaryText)
                 }
             }
         }

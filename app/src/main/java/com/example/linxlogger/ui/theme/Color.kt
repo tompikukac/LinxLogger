@@ -75,5 +75,13 @@ val TirHigh = Color(0xFFE8D58C)       // yellow
 val TirInRange = Color(0xFF7DBF7A)    // green
 val TirLow = Color(0xFFF0646C)        // red
 val TirVeryLow = Color(0xFFB0303F)    // dark red
+// 15-min change on the glucose card (plan B4, 2026-12-06): number in the card's text colour,
+// colour only on the small bar.
+val ChangeStable = Color(0xFF7DBF7A)     // green
+val ChangeChanging = Color(0xFFE8D58C)   // yellow
+val ChangeFast = Color(0xFFFF8A5C)       // orange
+val ChangeVeryFast = Color(0xFFF0646C)   // red
+val ChangeBarBackground = Color(0xFF1E1A1C)   // zero line across the bar
+val ChangeMarker = Color(0xFFF1E2E6)
 val NightZone = Color(0xFF8F9BEA)
 val MealZone = Color(0xFFE3C9A0)

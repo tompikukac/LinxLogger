@@ -3,6 +3,8 @@ package com.example.linxlogger.service
 import com.example.linxlogger.ble.BleState
 import com.example.linxlogger.ble.GlucoseReading
 import com.example.linxlogger.ble.Trend
+import com.example.linxlogger.stats.DeltaPoint
+import com.example.linxlogger.stats.GlucoseDelta
 import com.example.linxlogger.ui.GlucoseRange
 import java.util.Locale
 
@@ -23,6 +25,11 @@ data class NotificationContent(
      */
     val range: GlucoseRange? = null,
     val grey: Boolean = false,
+    /**
+     * 15-minute change (version B, 2026-12-06: number + colour bar at the right edge). Only with a
+     * current, reliable reading and no status text, so the row never gets crowded; null = hidden.
+     */
+    val delta: Double? = null,
 )
 
 object NotificationContentBuilder {
@@ -69,6 +76,9 @@ object NotificationContentBuilder {
 
         val grey = latest != null && (stale || sensorFault || latest.record.annunciation.isSevere)
         val range = if (latest != null && !grey) GlucoseRange.of(latest.mmol) else null
-        return NotificationContent(title, text, latest?.epochMillis, stale || state !is BleState.Ready, bigValue, range, grey)
+        val delta = if (latest != null && !grey && text.isEmpty()) {
+            GlucoseDelta.of(readings.takeLast(30).map { DeltaPoint(it.epochMillis, it.mmol, it.record.annunciation.isSevere) })
+        } else null
+        return NotificationContent(title, text, latest?.epochMillis, stale || state !is BleState.Ready, bigValue, range, grey, delta)
     }
 }

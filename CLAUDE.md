@@ -171,6 +171,7 @@ LinxLogger/
 │       │       │   ├── TimeInRange.kt     # pure: 24 h low / mid / mid-high / high shares + bar layout
 │       │       │   ├── Variability.kt     # pure: Moments (n, Σ, Σ²), SD/CV/GMI per period (7/14/30/90 d, ≥ 70 %), this vs previous 7 days, daily + rolling-7 CV trend (DST days), CvBand traffic light
 │       │       │   ├── Agp.kt             # pure: 96 local 15-min slots, 5/25/50/75/95th percentiles (≥ 5 readings, circular ±30 min smoothing), TirBand (5 consensus bands on the displayed value), covered days, mean/CV/GMI
+│       │       │   ├── GlucoseDelta.kt    # pure: 15-min change = displayed latest − displayed reading closest to 15 min earlier (13–17 min), null if missing/severe; DeltaBand (user spec: stable ±0.5, changing ≤ +1.5 / ≥ −1.0, fast ≤ +2.5 / ≥ −1.5, very fast beyond; boundary → calmer band, compared in tenths)
 │       │       │   └── Averages.kt        # pure: 24 h / overnight mean, ≥ 70 % coverage, severe excluded, last completed 03–07 window (DST-safe)
 │       │       ├── power/
 │       │       │   ├── PowerAdvice.kt         # pure: vendor detection + steps
@@ -178,7 +179,8 @@ LinxLogger/
 │       │       ├── service/
 │       │       │   ├── GlucoseService.kt      # foreground service + ongoing notification
 │       │       │   ├── WatchdogAlarm.kt       # Doze-safe 5-min watchdog alarm + receiver
-│       │       │   ├── NotificationContent.kt # pure notification text builder
+│       │       │   ├── NotificationContent.kt # pure notification text builder (+ 15-min change)
+│       │       │   ├── ChangeBarBitmap.kt     # change bar drawn as a bitmap for the notification
 │       │       │   └── BootReceiver.kt        # restart after boot / app update
 │       │       └── ui/
 │       │           ├── theme/           # Color.kt ("Muted Wine" palette), Theme.kt (fixed dark scheme), Type.kt
@@ -193,6 +195,7 @@ LinxLogger/
 │       │           ├── TimeInRangeCard.kt # 24 h time in range: vertical 92 dp bar, 4 bands (low/mid/mid-high/high), ranges left, % right aligned to the segments, bracket = 3.9–10.0 (2026-12-06)
 │       │           ├── AveragesCard.kt  # 24 h + overnight (03–07) averages on a 3–10 scale, typical range shaded (layout D, 2026-12-05)
 │       │           ├── GlucoseScreen.kt # tab 1, one scrolling page (plan C, 2026-12-06): glucose card, connection hint, **readings card right under the value** (heading + range buttons + list toggle + chart/list in one card), averages, time in range; chart fixed 170 dp ⇄ short list (last 60 readings, non-lazy) + "Show all" → full lazy list screen (Back returns), server line at the end
+│       │           ├── ChangeIndicator.kt # 15-min change on the glucose card (plan B4, 2026-12-06): signed number in the card's text colour + "mmol/L", small vertical colour bar (+3.0 top … −2.0 bottom, clamped) on a transparent background, white pointer on the LEFT of the bar; colours `Change*`
 │       │           ├── TrendArrow.kt    # trend arrow drawn as a vector (→ ↗ ↑ ⇈ …), next to the value on the glucose card
 │       │           ├── ChartViewport.kt # pure: visible window (live = ends now), presets 2/8/24 h, pinch/drag transform clamped to 1–24 h inside the last 24 h, tick step (2026-12-06)
 │       │           ├── GlucoseChart.kt  # Canvas line chart, viewport from ChartViewport (range buttons + pinch/drag/double-tap; vertical drags left to the page scroll), line coloured by range, target band 3.9–10.0, breaks at gaps, 3-h time labels
@@ -215,6 +218,7 @@ LinxLogger/
 │           ├── PersistenceTest.kt     # backfill offsets + entity mapping
 │           ├── RetentionTest.kt       # retention boundaries, DST days, weighting, severe exclusion
 │           ├── AveragesTest.kt        # averages, coverage, severe exclusion, night window incl. DST
+│           ├── GlucoseDeltaTest.kt # change bands + float noise, displayed-value difference, 13–17 min window, severe, signed text
 │           ├── AgpTest.kt             # percentiles, consensus bands, local slots, flat/spread profiles, severe + thin slots, period window
 │           ├── VariabilityTest.kt     # moments/merge, CV + GMI traffic lights on the displayed value, period coverage + GMI, week comparison, daily/rolling trend + 14-day mean, monthly GMI, DST day, retention Σ²
 │           ├── AlarmEvaluatorTest.kt  # alarm thresholds, in-a-row rule, hysteresis, snooze/re-alert, stale/severe, backfill, signal loss, texts
@@ -319,7 +323,7 @@ Remaining (needs the phone): link loss by distance (≥15 m for a few minutes), 
 ### M6 — Background Foreground Service (implemented, verified on device)
 **Architecture:** `LinxApp` (Application) holds a process-wide `SensorController`, which owns `BleManager`, `DeviceStore`, `DeviceScanner`, sensor selection and the sensor-change watcher (moved out of the ViewModel). `MainViewModel` is a thin UI layer (only picker visibility). `GlucoseService` keeps the process alive.
 - `GlucoseService` — foreground service, type `connectedDevice` (needs `FOREGROUND_SERVICE_CONNECTED_DEVICE` + granted `BLUETOOTH_CONNECT`, otherwise it stops itself). `START_STICKY`. Ongoing, silent notification on channel `glucose` (IMPORTANCE_LOW), **visible on the lock screen** (`VISIBILITY_PUBLIC`); tap opens the app.
-- **Look:** custom `RemoteViews` layout (`res/layout/notification_glucose.xml`) in `DecoratedCustomViewStyle`: value + arrow 34 sp bold, "mmol/L" + status beside it (collapsed custom views are ~48 dp tall on Android 12+ ⇒ one row). **Colour = the measurement card's** (range colour, grey when stale/faulty, dark text `#1E1A1C` on the pastel range colours, white on the alarming red; burgundy `#800020` + white only without a reading) via `setColorized(true)` (allowed for foreground-service notifications — Samsung honours it, whole card coloured) plus the same colour as layout background (`R.id.root`) as fallback. Verified 2026-12-05: in range ⇒ `color=0xff669664`. No filler text when all is well. Plain title/text are still set (accessibility, Wear OS).
+- **Look:** custom `RemoteViews` layout (`res/layout/notification_glucose.xml`) in `DecoratedCustomViewStyle`: value + arrow 34 sp bold, "mmol/L" + status beside it (collapsed custom views are ~48 dp tall on Android 12+ ⇒ one row). **Colour = the measurement card's** (range colour, grey when stale/faulty, dark text `#1E1A1C` on the pastel range colours, white on the alarming red; burgundy `#800020` + white only without a reading) via `setColorized(true)` (allowed for foreground-service notifications — Samsung honours it, whole card coloured) plus the same colour as layout background (`R.id.root`) as fallback. Verified 2026-12-05: in range ⇒ `color=0xff669664`. No filler text when all is well. **15-min change (version B, 2026-12-06):** `delta_group` at the right end of the row = signed number (20 sp, text colour) + `ChangeBarBitmap` (16 × 36 dp bitmap, same look as `ChangeIndicator`, RemoteViews can't draw shapes); `NotificationContent.delta` only with a current, non-grey reading and empty status text. Plain title/text are still set (accessibility, Wear OS).
 - Notification text is built by the pure `NotificationContentBuilder` (unit-tested): title `5.6 mmol/L →`, `bigValue` `5.6 →`; when the reading is > 5 min old the arrow is dropped and the text says "last reading N min ago"; otherwise status text ("Sensor out of reach — reconnecting", "Bluetooth is off", "Sensor session ended — insert a new sensor"). A 30 s ticker refreshes the age.
 - **Android drops notification updates above ~5/s per app** — a backfill produced ~18/s and the final state was lost (notification stuck on a 101-min-old value). Updates are now conflated and posted at most once per second.
 - Only mark a notification as shown after a successful `notify()` (otherwise content computed while notifications were blocked is never posted).
