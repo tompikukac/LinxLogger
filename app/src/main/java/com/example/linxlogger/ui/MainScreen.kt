@@ -17,7 +17,7 @@ import com.example.linxlogger.ui.theme.TitleBar
 
 private enum class Tab(val label: String) { GLUCOSE("Glucose"), STATS("Stats"), SETTINGS("Settings") }
 
-/** App shell: bottom navigation with Glucose (default) · Stats (sub-tabs Variability · GMI · AGP) · Settings (sensor + event log inside). */
+/** App shell: bottom navigation with Glucose (default) · Stats (sub-tabs AGP · Variability · GMI) · Settings (sensor + event log inside). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
@@ -57,7 +57,7 @@ fun MainScreen(
     var gmiPeriod by rememberSaveable { mutableIntStateOf(90) }
     var agpPeriod by rememberSaveable { mutableIntStateOf(14) }
     // Stats sub-page, kept while switching tabs.
-    var statsPage by rememberSaveable { mutableStateOf(StatsPage.VARIABILITY) }
+    var statsPage by rememberSaveable { mutableStateOf(StatsPage.AGP) }
     // Settings → Event log: full screen with a back arrow.
     var showLog by rememberSaveable { mutableStateOf(false) }
 

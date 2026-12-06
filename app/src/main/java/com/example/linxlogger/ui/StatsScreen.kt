@@ -17,10 +17,10 @@ import androidx.compose.ui.Modifier
 import kotlinx.coroutines.launch
 
 /** The sub-pages of the Stats tab, in order. */
-enum class StatsPage(val label: String) { VARIABILITY("Variability"), GMI("GMI"), AGP("AGP") }
+enum class StatsPage(val label: String) { AGP("AGP"), VARIABILITY("Variability"), GMI("GMI") }
 
 /**
- * Stats tab (2026-12-06, layout A): sub-tabs Variability · GMI · AGP under the title bar; tap a
+ * Stats tab (2026-12-06, layout A): sub-tabs AGP · Variability · GMI under the title bar (AGP first since 2026-12-06); tap a
  * sub-tab or swipe sideways between the pages. [page] is kept by the caller across tab switches.
  */
 @Composable
