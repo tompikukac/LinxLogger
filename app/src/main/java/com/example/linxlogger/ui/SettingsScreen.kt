@@ -51,7 +51,7 @@ fun SettingsScreen(
         sensor()
 
         Text("Settings", style = MaterialTheme.typography.titleSmall)
-        Card(Modifier.fillMaxWidth()) {
+        run {
             val alarmProblem = alarmSettings != null && (!alarmPermissions.notifications || !alarmPermissions.fullScreen)
             MenuRow(
                 SettingsPage.ALARMS.label,
@@ -62,20 +62,17 @@ fun SettingsScreen(
                 },
                 problem = alarmProblem,
             ) { onOpen(SettingsPage.ALARMS) }
-            HorizontalDivider()
             val config = sync.config
             MenuRow(
                 SettingsPage.SERVER.label,
                 if (config == null) "Off" else "${config.userName} · ${SyncStatusText.line(sync, now)}",
                 problem = SyncStatusText.isProblem(sync),
             ) { onOpen(SettingsPage.SERVER) }
-            HorizontalDivider()
             MenuRow(
                 SettingsPage.POWER.label,
                 if (powerStatus.androidOk) "Allowed ✓" else "Readings may stop when the screen is off — tap to fix",
                 problem = !powerStatus.androidOk,
             ) { onOpen(SettingsPage.POWER) }
-            HorizontalDivider()
             MenuRow(
                 SettingsPage.STORAGE.label,
                 SettingsSummary.storage(storage.raw, storage.hourly),
@@ -92,9 +89,10 @@ fun SettingsScreen(
 }
 
 @Composable
+/** One Settings entry as its own tappable card (2026-12-06, user: separate cards look nicer). */
 private fun MenuRow(title: String, summary: String, problem: Boolean = false, onClick: () -> Unit) {
-    Surface(onClick = onClick, color = Color.Transparent, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge)
                 Text(
