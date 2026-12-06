@@ -213,8 +213,9 @@ LinxLogger/
 │       │           ├── GlucoseChart.kt  # Canvas line chart, viewport from ChartViewport (range buttons + pinch/drag/double-tap; vertical drags left to the page scroll), line coloured by range, target band 3.9–10.0, breaks at gaps, 3-h time labels
 │       │           ├── ChartMath.kt     # pure: y range (≥ 3–12), y ticks, gap segments, range runs (split at boundaries), local-hour time ticks (DST-safe)
 │       │           ├── GlucoseRange.kt  # pure: 6 bands for the measurement colour (on the displayed value)
-│       │           ├── SensorScreen.kt  # SensorSection (top of Settings since 2026-12-06: status card + sensor day, Connect/Disconnect, Refresh, Event log row) + EventLogScreen (full screen, back arrow / BackHandler); the Sensor tab is gone
-│       │           ├── SettingsScreen.kt # last tab: sensor section (slot), alarms (AlarmCard), server upload (UploadCard), background running (PowerCard), storage, version
+│       │           ├── SensorScreen.kt  # SensorSection (top of Settings: status card with traffic-light dot CvGood/CvBorderline/CvHigh — Ready / on the way / stopped, sensor day, Connect/Disconnect, Event log row "Last reading HH:mm") + EventLogScreen (full screen, back arrow / BackHandler, "Refresh now" in the top bar while Ready, measurement colour)
+│       │           ├── SettingsScreen.kt # last tab (option B, 2026-12-06): sensor section (slot) + menu Alarms · Server upload · Background running · Storage (one-line summaries, problems in red) → `SettingsSubPage` (full screen, back arrow + BackHandler, measurement colour; page state `settingsPage` in MainScreen) with AlarmCard / UploadCard / PowerCard / StorageCard; version
+│       │           ├── SettingsSummary.kt # pure: menu summaries (alarms "Urgent low < 3.0 · High > 13.0" / "All off", storage "3 745 readings")
 │       │           ├── AlarmCard.kt     # alarm switches, threshold/snooze steppers, test, sound settings, permission warnings
 │       │           ├── DevicePicker.kt  # sensor picker screen (full-screen overlay)
 │       │           └── PowerCard.kt     # rememberPowerStatus() + background-running card (red badge on Settings tab when not OK)
@@ -224,6 +225,7 @@ LinxLogger/
 │           ├── ReliabilityTest.kt     # backoff + loss classification
 │           ├── CgmConnectionTest.kt   # M14/T4 with fakes: join-only (no client while the link is down, join 2 s after link-up, other devices ignored), setup → Ready, backfill/resume offsets, only RACP written (never 0x2AAC), record clock, empty/busy retries, F003 tick gap, CRC drop, link loss, 133, stale callbacks, session end/stopped, Bluetooth off/on, user disconnect
 │           ├── RacpTest.kt / GattOpQueueTest.kt # RACP encoding; op queue order, skip, wait, clear
+│           ├── SettingsSummaryTest.kt # Settings menu summaries
 │           ├── ChartMathTest.kt       # chart axes, gaps, range runs, DST ticks
 │           ├── ChartViewportTest.kt   # presets, live zoom, clamping, pan, focus zoom, tick steps
 │           ├── GlucoseRangeTest.kt    # range boundaries on the displayed value
@@ -573,6 +575,7 @@ No behaviour change; verified by unit tests + a device run before/after.
 
 ### M15 — UI Review & Refactor
 **Review 2026-12-06** (screenshots of every screen, 17 items agreed in order: 1–9 consistency/empty states/text → 12–13 Settings structure → 15–16 history features, 17 alongside). **✅ Items 1–9 done 2026-12-06:** one "full day" definition everywhere (= a *completed* local day with ≥ 70 % of its readings; AGP no longer counts today, "% active" removed); a period below 70 % says "Collecting data — N % of the last D days recorded, 70 % needed. Ready around <date>" (`collectingText`, date assumes recording continues); charts with < 3 daily points (`MIN_TREND_POINTS`) and the monthly GMI chart without a month show a short message instead; Variability hides SD/mean and the week card without data, GMI hides "GMI by period" without data; all Stats pages open on 14 d; AGP time-in-ranges title names its period (the Glucose card is 24 h, AGP 14 d — that was the 98 vs 97 %); event log title bar in the measurement colour; picker with back arrow + **system Back closes the picker** (it used to leave the app); title "LinxLogger"; Background running in a card; Storage text size; no-break spaces in durations/percentages; GMI table two-line headers, mg/dL column dropped.
+**✅ Items 12–13 done 2026-12-06 (option B, sub-pages — chosen over A, foldable cards):** Settings = Sensor section + menu with summaries → full-screen sub-pages; sensor dot green/amber/red; event log row in plain words; "Refresh now" moved into the event log's top bar. Next: 15–16 (history > 24 h, TIR per day — sketch first), 17 alongside.
 - **Review first:** screenshots of every screen and state (connected, waiting, Bluetooth off, session ended, picker, battery card, settings, sync status); list problems; agree the changes with the user before implementing.
 - Likely topics: navigation (e.g. Now · History · Settings), a clearer main screen, **glucose chart**, **long-range history** (14 days raw, 60 days hourly, daily beyond — from M9), event log moved to a **debug screen**, user name visible, empty/error states, dark mode, large-font/accessibility, Compose previews.
 - Split `MainScreen.kt` into per-screen files with a view-state per screen.

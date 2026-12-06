@@ -17,6 +17,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.linxlogger.ui.theme.OnTitleBar
 import com.example.linxlogger.ui.theme.TitleBar
+import com.example.linxlogger.ui.theme.CvHigh
+import com.example.linxlogger.ui.theme.CvBorderline
+import com.example.linxlogger.ui.theme.CvGood
 import androidx.compose.ui.unit.sp
 import com.example.linxlogger.ble.BleState
 import com.example.linxlogger.ble.SessionInfo
@@ -37,7 +40,7 @@ fun SensorSection(
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onChangeSensor: () -> Unit,
-    onRefresh: () -> Unit,
+    lastReadingMillis: Long?,
     onOpenLog: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -70,9 +73,6 @@ fun SensorSection(
                     }
                 )
             }
-            if (state is BleState.Ready) {
-                OutlinedButton(onClick = onRefresh, modifier = Modifier.weight(1f)) { Text("Refresh now") }
-            }
         }
 
         // Event log: one clickable row; the full log opens on its own screen.
@@ -81,7 +81,9 @@ fun SensorSection(
                 Column(Modifier.weight(1f)) {
                     Text("Event log", style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        log.lastOrNull() ?: "No events yet",
+                        // Plain words here; the technical lines are in the log itself.
+                        lastReadingMillis?.let { "Last reading " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it)) }
+                            ?: "No readings yet",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -101,7 +103,7 @@ fun SensorSection(
 
 /** Full-screen event log (from Settings → Event log); Back or the arrow returns. */
 @Composable
-fun EventLogScreen(log: List<String>, onBack: () -> Unit, measurement: MeasurementStyle) {
+fun EventLogScreen(log: List<String>, onBack: () -> Unit, measurement: MeasurementStyle, onRefresh: (() -> Unit)? = null) {
     BackHandler(onBack = onBack)
     Scaffold(
         topBar = {
@@ -111,6 +113,13 @@ fun EventLogScreen(log: List<String>, onBack: () -> Unit, measurement: Measureme
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
+                },
+                // "Refresh now" (poll at once) lives here since 2026-12-06 — only while connected.
+                actions = {
+                    if (onRefresh != null) TextButton(
+                        onClick = onRefresh,
+                        colors = ButtonDefaults.textButtonColors(contentColor = measurement.content ?: OnTitleBar)
+                    ) { Text("Refresh now") }
                 },
                 // Same colour as the tabs (burgundy only without a reading).
                 containerColor = measurement.container ?: TitleBar,
@@ -129,7 +138,7 @@ fun StatusCard(state: BleState, device: CgmDevice?, session: SessionInfo?, onCha
         is BleState.Connecting -> "Connecting…"
         is BleState.Connected -> "Connected"
         is BleState.DiscoveringServices -> "Discovering…"
-        is BleState.Ready -> "Ready — polling every minute"
+        is BleState.Ready -> "Connected — readings every minute"
         is BleState.WaitingForSensor -> waitingText(state)
         is BleState.BluetoothOff -> "Bluetooth is off — reconnects when it's turned on"
         is BleState.SessionEnded ->
@@ -137,12 +146,13 @@ fun StatusCard(state: BleState, device: CgmDevice?, session: SessionInfo?, onCha
                 " — switches automatically once the Linx app connects a new sensor"
         is BleState.Error -> "Error: ${state.message}"
     }
+    // Traffic light (2026-12-06): green = readings coming in, amber = on the way, red = stopped.
     val color = when (state) {
         is BleState.Disconnected, is BleState.Error, is BleState.BluetoothOff,
-        is BleState.SessionEnded -> MaterialTheme.colorScheme.error
-        is BleState.Connecting, is BleState.DiscoveringServices,
-        is BleState.WaitingForSensor -> MaterialTheme.colorScheme.tertiary
-        is BleState.Connected, is BleState.Ready -> MaterialTheme.colorScheme.primary
+        is BleState.SessionEnded -> CvHigh
+        is BleState.Connecting, is BleState.DiscoveringServices, is BleState.Connected,
+        is BleState.WaitingForSensor -> CvBorderline
+        is BleState.Ready -> CvGood
     }
 
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -151,7 +161,7 @@ fun StatusCard(state: BleState, device: CgmDevice?, session: SessionInfo?, onCha
                 Box(
                     modifier = Modifier
                         .size(10.dp)
-                        .background(color, shape = MaterialTheme.shapes.small)
+                        .background(color, shape = androidx.compose.foundation.shape.CircleShape)
                 )
                 Text(label, style = MaterialTheme.typography.bodyLarge)
             }

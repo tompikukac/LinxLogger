@@ -62,6 +62,8 @@ fun MainScreen(
     var statsPage by rememberSaveable { mutableStateOf(StatsPage.AGP) }
     // Settings → Event log: full screen with a back arrow.
     var showLog by rememberSaveable { mutableStateOf(false) }
+    // Settings sub-page (option B): full screen with a back arrow, null = the Settings menu.
+    var settingsPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
 
     if (showPicker) {
         DevicePickerScreen(
@@ -76,7 +78,25 @@ fun MainScreen(
     }
 
     if (showLog) {
-        EventLogScreen(log = log, onBack = { showLog = false }, measurement = measurement)
+        EventLogScreen(
+            log = log, onBack = { showLog = false }, measurement = measurement,
+            onRefresh = viewModel::refreshNow.takeIf { state is com.example.linxlogger.ble.BleState.Ready },
+        )
+        return
+    }
+
+    settingsPage?.let { page ->
+        SettingsSubPage(page.label, measurement, onBack = { settingsPage = null }) {
+            when (page) {
+                SettingsPage.ALARMS -> AlarmCard(alarmSettings, alarmPermissions, viewModel::setAlarmRule) { viewModel.testAlarm() }
+                SettingsPage.SERVER -> UploadCard(
+                    sync, { viewModel.saveUpload(it) }, { viewModel.disableUpload() },
+                    viewModel::testConnection, viewModel::uploadNow,
+                )
+                SettingsPage.POWER -> PowerCard(powerStatus)
+                SettingsPage.STORAGE -> StorageCard(storage)
+            }
+        }
         return
     }
 
@@ -140,19 +160,14 @@ fun MainScreen(
                         onConnect = onConnectClick,
                         onDisconnect = onDisconnectClick,
                         onChangeSensor = viewModel::openPicker,
-                        onRefresh = viewModel::refreshNow,
+                        lastReadingMillis = readings.lastOrNull()?.epochMillis,
                         onOpenLog = { showLog = true },
                     )
                 },
                 powerStatus,
                 alarmSettings, alarmPermissions,
-                onAlarmChange = viewModel::setAlarmRule,
-                onTestAlarm = { viewModel.testAlarm() },
                 storage = storage, sync = sync,
-                onSaveUpload = { viewModel.saveUpload(it) },
-                onDisableUpload = { viewModel.disableUpload() },
-                onTestUpload = viewModel::testConnection,
-                onUploadNow = viewModel::uploadNow,
+                onOpen = { settingsPage = it },
                 modifier = modifier,
             )
         }
