@@ -71,7 +71,7 @@ fun VariabilityScreen(
             SegmentedChoice(Variability.PERIOD_DAYS, periodDays, { "$it d" }, onPeriod)
         }
         CvCard(result, data.computed)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
+        if (result?.stats != null) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
             StatCard(
                 "Standard deviation", result?.stats?.sdMmol, "spread around the mean",
                 Modifier.weight(1f).fillMaxHeight()
@@ -81,7 +81,7 @@ fun VariabilityScreen(
                 ?: "GMI from ${Variability.GMI_MIN_DAYS} days"
             StatCard("Mean glucose", result?.stats?.meanMmol, gmi, Modifier.weight(1f).fillMaxHeight())
         }
-        WeekCard(data.thisWeek, data.lastWeek)
+        if (data.thisWeek != null || data.lastWeek != null) WeekCard(data.thisWeek, data.lastWeek)
         TrendCard(data.trend.takeLast(trendDays), trendDays, onTrendDays)
         InfoCard()
     }
@@ -102,7 +102,7 @@ private fun CvCard(result: PeriodResult?, computed: Boolean) {
                 Text(
                     when {
                         !computed || result == null -> "…"
-                        else -> "not enough data yet — ${(result.coverage * result.days).one()} of ${result.days} days covered (70 % needed)"
+                        else -> collectingText(result.coverage, result.days)
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -124,6 +124,20 @@ private fun CvCard(result: PeriodResult?, computed: Boolean) {
             CvStrip(cv)
         }
     }
+}
+
+/** A trend chart with fewer points than this is just a lone dot — show a message instead. */
+internal const val MIN_TREND_POINTS = 3
+
+/**
+ * "Collecting data" text for a period below 70 % coverage, with the day it should be ready
+ * if recording continues from now (exact while the period still reaches back before the first reading).
+ */
+internal fun collectingText(coverage: Double, days: Int, nowMs: Long = System.currentTimeMillis()): String {
+    val missingMin = ((com.example.linxlogger.stats.Averages.MIN_COVERAGE - coverage) * days * 1440).coerceAtLeast(0.0)
+    val ready = java.time.Instant.ofEpochMilli(nowMs + (missingMin * 60_000).toLong()).atZone(java.time.ZoneId.systemDefault())
+    val date = ready.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()))
+    return "Collecting data — ${(coverage * 100).roundToInt()} % of the last $days days recorded, 70 % needed. Ready around $date."
 }
 
 /** 20–50 % strip: green < 36, yellow 36–40, red > 40, marker at the value. */
@@ -224,9 +238,10 @@ private fun TrendCard(days: List<DayCv>, trendDays: Int, onTrendDays: (Int) -> U
                 SegmentedChoice(Variability.TREND_CHOICES, trendDays, { "$it d" }, onTrendDays)
             }
             Spacer(Modifier.height(8.dp))
-            if (days.none { it.cv != null || it.rolling7 != null }) {
+            val points = days.count { it.cv != null }
+            if (points < MIN_TREND_POINTS) {
                 Text(
-                    "not enough data yet — a point appears for every day with at least 70 % of its readings",
+                    "Collecting data — one point per full day, the chart starts at $MIN_TREND_POINTS days ($points so far).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

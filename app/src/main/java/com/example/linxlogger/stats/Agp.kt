@@ -41,8 +41,6 @@ data class AgpResult(
     val bands: Map<TirBand, Double>,
     /** Local days in the window with ≥ 70 % of their readings. */
     val coveredDays: Int,
-    /** Readings ÷ minutes of the window. */
-    val activeShare: Double,
     val firstDate: LocalDate?,
     val lastDate: LocalDate?,
     val meanMmol: Double?,
@@ -106,7 +104,10 @@ object Agp {
         val bands = TirBand.entries.associateWith { if (mmol.isEmpty()) 0.0 else (counts[it] ?: 0).toDouble() / mmol.size }
 
         val byDay = usable.groupingBy { Instant.ofEpochMilli(it.epochMillis).atZone(zone).toLocalDate() }.eachCount()
+        // Full days = completed local days (today doesn't count yet), as on the GMI/Variability pages.
+        val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
         val covered = byDay.count { (d, n) ->
+            if (!d.isBefore(today)) return@count false
             val minutes = (d.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - d.atStartOfDay(zone).toInstant().toEpochMilli()) / 60_000
             n >= Averages.MIN_COVERAGE * minutes
         }
@@ -117,7 +118,6 @@ object Agp {
             slots = slots,
             bands = bands,
             coveredDays = covered,
-            activeShare = (usable.size.toDouble() / (days * 1440)).coerceAtMost(1.0),
             firstDate = byDay.keys.minOrNull(),
             lastDate = byDay.keys.maxOrNull(),
             meanMmol = mean,

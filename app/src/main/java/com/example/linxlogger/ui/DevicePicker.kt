@@ -1,6 +1,9 @@
 package com.example.linxlogger.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -10,7 +13,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.linxlogger.device.CgmDevice
-import com.example.linxlogger.ui.theme.OnTitleBar
 import com.example.linxlogger.device.DeviceCandidate
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -27,15 +29,16 @@ fun DevicePickerScreen(
     val cgms = candidates.filter { it.looksLikeCgm }
     val others = candidates.filter { !it.looksLikeCgm }
 
+    // System Back closes the picker (it used to leave the app).
+    BackHandler(onBack = onClose)
     Scaffold(
         topBar = {
             LinxTopBar(
                 title = "Choose sensor",
                 navigationIcon = {
-                    TextButton(
-                        onClick = onClose,
-                        colors = ButtonDefaults.textButtonColors(contentColor = OnTitleBar)
-                    ) { Text("Back") }
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
                 },
             )
         }

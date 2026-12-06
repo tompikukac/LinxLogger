@@ -15,6 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.linxlogger.ui.theme.OnTitleBar
+import com.example.linxlogger.ui.theme.TitleBar
 import androidx.compose.ui.unit.sp
 import com.example.linxlogger.ble.BleState
 import com.example.linxlogger.ble.SessionInfo
@@ -99,7 +101,7 @@ fun SensorSection(
 
 /** Full-screen event log (from Settings → Event log); Back or the arrow returns. */
 @Composable
-fun EventLogScreen(log: List<String>, onBack: () -> Unit) {
+fun EventLogScreen(log: List<String>, onBack: () -> Unit, measurement: MeasurementStyle) {
     BackHandler(onBack = onBack)
     Scaffold(
         topBar = {
@@ -110,6 +112,9 @@ fun EventLogScreen(log: List<String>, onBack: () -> Unit) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
+                // Same colour as the tabs (burgundy only without a reading).
+                containerColor = measurement.container ?: TitleBar,
+                contentColor = measurement.content ?: OnTitleBar,
             )
         }
     ) { padding ->

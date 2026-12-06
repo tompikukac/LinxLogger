@@ -54,9 +54,10 @@ fun SettingsScreen(
         Text("Storage on this phone", style = MaterialTheme.typography.titleSmall)
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("${storage.raw} readings, one per minute (last 14 days)")
-                Text("${storage.hourly} hourly averages (14–60 days)")
-                Text("${storage.daily} daily averages (older)")
+                // Same text size as the other cards' body text.
+                Text("${storage.raw} readings, one per minute (last 14 days)", style = MaterialTheme.typography.bodyMedium)
+                Text("${storage.hourly} hourly averages (14–60 days)", style = MaterialTheme.typography.bodyMedium)
+                Text("${storage.daily} daily averages (older)", style = MaterialTheme.typography.bodyMedium)
                 Text(
                     "Older readings are averaged automatically, keeping the lowest and highest values.",
                     style = MaterialTheme.typography.bodySmall,

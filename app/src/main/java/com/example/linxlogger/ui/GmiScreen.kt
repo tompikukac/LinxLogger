@@ -71,7 +71,8 @@ fun GmiScreen(data: VariabilityData, periodDays: Int, onPeriod: (Int) -> Unit, m
         GmiCard(result, data.computed)
         Disclaimer()
         SufficiencyCard(data.coveredDays90, data.periods[TARGET_DAYS]?.coverage)
-        PeriodsCard(data.periods)
+        // Only once one period has a value (three "not enough data" placeholders say nothing).
+        if (data.periods.values.any { it.stats != null }) PeriodsCard(data.periods)
         AverageTrendCard(data.trend)
         MonthlyCard(data.months)
         TableCard(result?.stats?.gmiPercent)
@@ -88,7 +89,7 @@ private fun GmiCard(result: PeriodResult?, computed: Boolean) {
                 Spacer(Modifier.height(12.dp))
                 Text(
                     if (!computed || result == null) "…"
-                    else "not enough data yet — ${(result.coverage * result.days).one()} of ${result.days} days covered (70 % needed)",
+                    else collectingText(result.coverage, result.days),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -159,7 +160,7 @@ private fun SufficiencyCard(coveredDays: Int, coverage90: Double?) {
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("$coveredDays", fontSize = 22.sp, fontWeight = FontWeight.Medium, lineHeight = 24.sp)
-                        Text("of $TARGET_DAYS days", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 12.sp)
+                        Text(if (coveredDays == 1) "full day" else "full days", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 12.sp)
                     }
                 }
                 Spacer(Modifier.width(14.dp))
@@ -168,8 +169,8 @@ private fun SufficiencyCard(coveredDays: Int, coverage90: Double?) {
                     Step("Reliable", 30, coveredDays)
                     Step("Optimal", 90, coveredDays)
                     Text(
-                        "Days with at least 70 % of their readings" +
-                            (coverage90?.let { " · ${(it * 100).roundToInt()} % of 90 days' readings" } ?: ""),
+                        "Full day = a completed day with at least 70 % of its readings" +
+                            (coverage90?.let { " · ${(it * 100).roundToInt()} % of the last 90 days recorded" } ?: ""),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 4.dp)
@@ -228,8 +229,9 @@ private fun AverageTrendCard(days: List<DayCv>) {
         Column(Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 12.dp)) {
             Text("Average glucose · last 90 days", style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(8.dp))
-            if (days.none { it.meanMmol != null }) {
-                Text("not enough data yet — a point appears for every day with at least 70 % of its readings",
+            val points = days.count { it.meanMmol != null }
+            if (points < MIN_TREND_POINTS) {
+                Text("Collecting data — one point per full day, the chart starts at $MIN_TREND_POINTS days ($points so far).",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 return@Column
             }
@@ -288,6 +290,13 @@ private fun MonthlyCard(months: List<MonthGmi>) {
             Text("GMI history · monthly", style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(8.dp))
             val values = months.mapNotNull { it.gmi }
+            if (values.isEmpty()) {
+                Text(
+                    "Collecting data — a month gets a bar once it has ${Variability.MONTH_MIN_DAYS} full days.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                return@Column
+            }
             val yLo = 5.0
             val yHi = maxOf(10.0, ceil(values.maxOrNull() ?: 10.0))
             Canvas(Modifier.fillMaxWidth().height(170.dp)) {
@@ -319,7 +328,7 @@ private fun MonthlyCard(months: List<MonthGmi>) {
                 }
             }
             Text(
-                "A month needs at least ${Variability.MONTH_MIN_DAYS} days with enough readings · * this month so far (faded)",
+                "A month needs at least ${Variability.MONTH_MIN_DAYS} full days · * this month so far (faded)",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp)
@@ -339,7 +348,7 @@ private fun TableCard(current: Double?) {
             Text("GMI → estimated HbA1c", style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(6.dp))
             @Composable
-            fun RowOf(a: String, b: String, c: String, d: String, color: Color, mark: Color?, highlight: Boolean) {
+            fun RowOf(a: String, b: String, c: String, color: Color, mark: Color?, highlight: Boolean) {
                 Row(
                     Modifier.fillMaxWidth()
                         .background(if (highlight) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent, RoundedCornerShape(4.dp))
@@ -350,10 +359,9 @@ private fun TableCard(current: Double?) {
                     Text(a, Modifier.weight(1.3f), style = MaterialTheme.typography.bodySmall, color = color)
                     Text(b, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = color, textAlign = TextAlign.End)
                     Text(c, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = color, textAlign = TextAlign.End)
-                    Text(d, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.End)
                 }
             }
-            RowOf("GMI %", "mmol/mol", "avg mmol/L", "avg mg/dL", muted, null, false)
+            RowOf("GMI %", "HbA1c\nmmol/mol", "Average\nmmol/L", muted, null, false)
             HorizontalDivider()
             for (g in rows) {
                 val mean = Variability.meanForGmi(g)
@@ -361,7 +369,6 @@ private fun TableCard(current: Double?) {
                     g.one() + if (g == nearest) "  ◀ you" else "",
                     "${Variability.percentToMmolMol(g).roundToInt()}",
                     mean.one(),
-                    "${(mean * com.example.linxlogger.ble.MGDL_PER_MMOL).roundToInt()}",
                     MaterialTheme.colorScheme.onSurface, gmiColor(g), g == nearest,
                 )
             }

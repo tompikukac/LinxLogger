@@ -54,7 +54,6 @@ class AgpTest {
         assertEquals(1.0, r.bands[TirBand.IN_RANGE]!!, 1e-9)
         assertEquals(14, r.coveredDays)
         assertTrue(r.reliable)
-        assertEquals(1.0, r.activeShare, 1e-9)
         assertEquals(0.0, r.cv!!, 1e-9)
     }
 

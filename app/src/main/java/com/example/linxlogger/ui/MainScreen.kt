@@ -56,7 +56,7 @@ fun MainScreen(
     // Variability tab: period and trend length, kept while switching tabs.
     var cvPeriod by rememberSaveable { mutableIntStateOf(14) }
     var cvTrend by rememberSaveable { mutableIntStateOf(30) }
-    var gmiPeriod by rememberSaveable { mutableIntStateOf(90) }
+    var gmiPeriod by rememberSaveable { mutableIntStateOf(14) }  // same start as AGP/Variability
     var agpPeriod by rememberSaveable { mutableIntStateOf(14) }
     // Stats sub-page, kept while switching tabs.
     var statsPage by rememberSaveable { mutableStateOf(StatsPage.AGP) }
@@ -76,7 +76,7 @@ fun MainScreen(
     }
 
     if (showLog) {
-        EventLogScreen(log = log, onBack = { showLog = false })
+        EventLogScreen(log = log, onBack = { showLog = false }, measurement = measurement)
         return
     }
 
@@ -87,7 +87,7 @@ fun MainScreen(
         topBar = {
             LinxTopBar(
                 title = when (tab) {
-                    Tab.GLUCOSE -> "Linx Logger"
+                    Tab.GLUCOSE -> "LinxLogger"
                     Tab.STATS -> statsPage.label
                     else -> tab.label
                 },

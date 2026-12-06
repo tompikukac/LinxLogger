@@ -42,21 +42,24 @@ fun PowerCard(status: PowerStatus) {
     var expanded by remember { mutableStateOf(false) }
 
     if (status.androidOk) {
-        // Fine at the Android level; vendor tips on demand.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Allowed ✓",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f)
-            )
-            if (steps.isNotEmpty()) {
-                TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text(if (expanded) "Hide tips" else "Phone tips", style = MaterialTheme.typography.bodySmall)
+        // Fine at the Android level; vendor tips on demand. In a card like the other Settings sections.
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Allowed ✓ — readings continue with the screen off",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f).padding(vertical = 12.dp)
+                    )
+                    if (steps.isNotEmpty()) {
+                        TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                            Text(if (expanded) "Hide tips" else "Phone tips", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 }
+                if (expanded) Box(Modifier.padding(end = 8.dp, bottom = 12.dp)) { StepList(steps, status) }
             }
         }
-        if (expanded) StepList(steps, status)
         return
     }
 

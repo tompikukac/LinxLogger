@@ -99,13 +99,13 @@ private fun SummaryCard(r: AgpResult) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 12.dp, horizontal = 8.dp)) {
             Row(Modifier.fillMaxWidth()) {
-                Kv("Days", "${r.coveredDays}", "${(r.activeShare * 100).roundToInt()} % active", Modifier.weight(1f))
+                Kv(if (r.coveredDays == 1) "Full day" else "Full days", "${r.coveredDays}", "of ${r.days}", Modifier.weight(1f))
                 Kv("Average", r.meanMmol?.one() ?: "—", "mmol/L", Modifier.weight(1f))
                 Kv("GMI", r.gmi?.let { "${it.one()} %" } ?: "—", "estimate", Modifier.weight(1f), r.gmi?.let { gmiColor(it) })
                 Kv("CV", r.cv?.let { "${it.one()} %" } ?: "—", "target < 36 %", Modifier.weight(1f), r.cv?.let { cvColor(it) })
             }
             if (r.firstDate != null && r.lastDate != null) Text(
-                "${r.firstDate.format(fmt)} – ${r.lastDate.format(fmt)} · days = days with at least 70 % of their readings",
+                "${r.firstDate.format(fmt)} – ${r.lastDate.format(fmt)} · full day = a completed day with at least 70\u00A0% of its readings",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
@@ -130,7 +130,7 @@ private fun ProfileCard(r: AgpResult) {
         Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 12.dp)) {
             Text("Ambulatory Glucose Profile", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 4.dp))
             if (!r.reliable) Text(
-                "Preliminary — ${r.coveredDays} of ${Agp.MIN_DAYS} days with enough readings (the standard needs ${Agp.MIN_DAYS}).",
+                "Preliminary — ${r.coveredDays} of the ${Agp.MIN_DAYS} full days the standard needs.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.tertiary,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp)
@@ -242,7 +242,7 @@ private fun TirCard(r: AgpResult) {
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
-            Text("Time in ranges", style = MaterialTheme.typography.labelLarge)
+            Text("Time in ranges · last ${r.days} days", style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(116.dp), contentAlignment = Alignment.Center) {
@@ -275,7 +275,7 @@ private fun TirCard(r: AgpResult) {
                             Column(Modifier.weight(1f).padding(start = 6.dp)) {
                                 Text(b.label, style = MaterialTheme.typography.bodySmall)
                                 Text(
-                                    "${b.range} · ${if (mins >= 60) "${mins / 60} h ${mins % 60} min" else "$mins min"}/day",
+                                    "${b.range} · ${if (mins >= 60) "${mins / 60}\u00A0h\u00A0${mins % 60}\u00A0min" else "$mins\u00A0min"}/day",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
