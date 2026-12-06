@@ -27,7 +27,7 @@ import com.example.linxlogger.ble.Trend
  * [Trend]: → steady, ↗/↘ slowly, ↑/↓, ⇈/⇊ fast; "?" when unknown.
  */
 @Composable
-fun TrendArrow(trend: Trend, color: Color, size: Dp = 40.dp, modifier: Modifier = Modifier) {
+fun TrendArrow(trend: Trend, color: Color, modifier: Modifier = Modifier, size: Dp = 40.dp) {
     if (trend == Trend.UNKNOWN) {
         Box(modifier.size(size), contentAlignment = Alignment.Center) {
             Text("?", color = color, fontSize = (size.value * 0.75f).sp, fontWeight = FontWeight.Bold)

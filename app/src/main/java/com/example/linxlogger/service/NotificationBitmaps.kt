@@ -2,6 +2,7 @@ package com.example.linxlogger.service
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -58,7 +59,7 @@ object NotificationBitmaps {
         val wDp = contentWidthDp(context)
         val w = (wDp * s).toInt()
         val h = (CHART_HEIGHT_DP * s).toInt()
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
+        val bmp = createBitmap(w, h, Bitmap.Config.RGB_565)
         val c = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         c.drawColor(cornerColor)

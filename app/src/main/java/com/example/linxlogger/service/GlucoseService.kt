@@ -142,7 +142,6 @@ class GlucoseService : Service() {
         }
 
         private fun createChannel(context: Context) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
             val channel = NotificationChannel(CHANNEL_ID, "Glucose", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Latest glucose reading from the Linx sensor"
                 setShowBadge(false)

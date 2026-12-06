@@ -15,6 +15,7 @@ import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.net.toUri
 import androidx.core.content.ContextCompat
 import com.example.linxlogger.MainActivity
 import com.example.linxlogger.R
@@ -30,7 +31,6 @@ class AlarmNotifier(private val context: Context) {
     private val nm get() = NotificationManagerCompat.from(context)
 
     fun createChannels() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java)
         val alarmAudio = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
@@ -173,7 +173,7 @@ class AlarmNotifier(private val context: Context) {
         /** Android 14+: let the user allow full-screen alarms. */
         fun fullScreenSettingsIntent(context: Context): Intent =
             if (Build.VERSION.SDK_INT >= 34)
-                Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, android.net.Uri.parse("package:${context.packageName}"))
+                Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, "package:${context.packageName}".toUri())
             else soundSettingsIntent(context)
     }
 }

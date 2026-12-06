@@ -105,7 +105,7 @@ object Agp {
         val counts = mmol.groupingBy { TirBand.of(it) }.eachCount()
         val bands = TirBand.entries.associateWith { if (mmol.isEmpty()) 0.0 else (counts[it] ?: 0).toDouble() / mmol.size }
 
-        val byDay = usable.groupingBy { LocalDate.ofInstant(Instant.ofEpochMilli(it.epochMillis), zone) }.eachCount()
+        val byDay = usable.groupingBy { Instant.ofEpochMilli(it.epochMillis).atZone(zone).toLocalDate() }.eachCount()
         val covered = byDay.count { (d, n) ->
             val minutes = (d.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - d.atStartOfDay(zone).toInstant().toEpochMilli()) / 60_000
             n >= Averages.MIN_COVERAGE * minutes

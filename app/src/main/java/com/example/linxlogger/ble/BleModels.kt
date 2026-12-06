@@ -2,11 +2,11 @@ package com.example.linxlogger.ble
 
 /** Connection state of the sensor, shown in the UI and the notification. */
 sealed class BleState {
-    object Disconnected : BleState()
-    object Connecting : BleState()
-    object Connected : BleState()
-    object DiscoveringServices : BleState()
-    object Ready : BleState()
+    data object Disconnected : BleState()
+    data object Connecting : BleState()
+    data object Connected : BleState()
+    data object DiscoveringServices : BleState()
+    data object Ready : BleState()
     /**
      * Link lost (not by the user), or no link yet. We never make the link ourselves:
      * we wait for the Linx app to reconnect and then join its link (ACL broadcast).
@@ -14,7 +14,7 @@ sealed class BleState {
      */
     data class WaitingForSensor(val attempt: Int = 0, val nextRetryAtMillis: Long? = null) : BleState()
     /** Phone Bluetooth is off; we reconnect automatically when it's turned back on. */
-    object BluetoothOff : BleState()
+    data object BluetoothOff : BleState()
     /** The sensor's session is over (expired or stopped) — no point reconnecting. Waiting for a new sensor. */
     data class SessionEnded(val stoppedEarly: Boolean, val endedAtMillis: Long?) : BleState()
     data class Error(val message: String) : BleState()

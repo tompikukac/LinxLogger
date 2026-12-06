@@ -2,6 +2,8 @@ package com.example.linxlogger.service
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withSave
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -31,7 +33,7 @@ object ChangeBarBitmap {
         val d = context.resources.displayMetrics.density
         val w = (widthDp * d).toInt()
         val h = (heightDp * d).toInt()
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val bmp = createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val barW = 5f * d
@@ -40,16 +42,16 @@ object ChangeBarBitmap {
         val barH = h - 2 * inset
         fun y(v: Double) = inset + ((TOP - v.coerceIn(BOTTOM, TOP)) / (TOP - BOTTOM) * barH).toFloat()
 
-        c.save()
-        val pill = Path().apply { addRoundRect(RectF(barX, inset, barX + barW, inset + barH), barW / 2, barW / 2, Path.Direction.CW) }
-        c.clipPath(pill)
-        for ((hi, lo, band) in SECTIONS) {
-            paint.color = deltaColor(band).toArgb()
-            c.drawRect(barX, y(hi), barX + barW, y(lo), paint)
+        c.withSave {
+            val pill = Path().apply { addRoundRect(RectF(barX, inset, barX + barW, inset + barH), barW / 2, barW / 2, Path.Direction.CW) }
+            c.clipPath(pill)
+            for ((hi, lo, band) in SECTIONS) {
+                paint.color = deltaColor(band).toArgb()
+                c.drawRect(barX, y(hi), barX + barW, y(lo), paint)
+            }
+            paint.color = ChangeBarBackground.toArgb()
+            c.drawRect(barX, y(0.0) - 0.5f * d, barX + barW, y(0.0) + 0.5f * d, paint)
         }
-        paint.color = ChangeBarBackground.toArgb()
-        c.drawRect(barX, y(0.0) - 0.5f * d, barX + barW, y(0.0) + 0.5f * d, paint)
-        c.restore()
 
         val my = y(delta)
         paint.color = ChangeMarker.toArgb()

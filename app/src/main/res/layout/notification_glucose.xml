@@ -4,7 +4,9 @@
      code as well, in case the launcher ignores setColorized().
      Collapsed custom views are limited to ~48 dp on Android 12+, so this is one row. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/root"
+    tools:ignore="Overdraw,UseCompoundDrawables"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@color/notification_burgundy"
@@ -37,7 +39,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:maxLines="1"
-            android:text="mmol/L"
+            android:text="@string/unit_mmol"
             android:textColor="@color/white"
             android:textSize="13sp" />
 

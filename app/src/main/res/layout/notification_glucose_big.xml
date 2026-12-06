@@ -3,7 +3,9 @@
      3 hours (bitmap) over the full width (the 24 h panel was removed at the user's request).
      Same view ids for the row as notification_glucose.xml, filled by the same code. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/root"
+    tools:ignore="Overdraw,UseCompoundDrawables"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@color/notification_burgundy"
@@ -40,7 +42,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:maxLines="1"
-                android:text="mmol/L"
+                android:text="@string/unit_mmol"
                 android:textColor="@color/white"
                 android:textSize="13sp" />
 

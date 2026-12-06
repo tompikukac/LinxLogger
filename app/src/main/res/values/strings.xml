@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">LinxLogger</string>
+    <string name="unit_mmol" translatable="false">mmol/L</string>
 </resources>

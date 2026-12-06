@@ -106,7 +106,7 @@ object Variability {
 
     /** How far back the buckets must reach: the trend plus 13 days for its rolling means, and 12 months. */
     fun loadFrom(nowMs: Long, zone: ZoneId): Long {
-        val today = LocalDate.ofInstant(Instant.ofEpochMilli(nowMs), zone)
+        val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
         val trendStart = today.minusDays((TREND_DAYS + 14).toLong())
         val monthStart = today.withDayOfMonth(1).minusMonths((MONTHS - 1).toLong())
         return minOf(trendStart, monthStart).atStartOfDay(zone).toInstant().toEpochMilli()
@@ -142,7 +142,7 @@ object Variability {
     }
 
     private fun byDay(buckets: List<Bucket>, zone: ZoneId): Map<LocalDate, Moments> =
-        buckets.groupBy { LocalDate.ofInstant(Instant.ofEpochMilli(it.startMillis), zone) }
+        buckets.groupBy { Instant.ofEpochMilli(it.startMillis).atZone(zone).toLocalDate() }
             .mapValues { (_, list) -> list.fold(Moments.ZERO) { a, b -> a + b.m } }
 
     /** Minutes in a local day (1380 / 1440 / 1500 around DST changes). */
@@ -153,7 +153,7 @@ object Variability {
 
     /** Daily CV/mean + rolling 7-day CV and 14-day mean for the [days] completed local days before today. */
     fun daily(buckets: List<Bucket>, nowMs: Long, zone: ZoneId, days: Int = TREND_DAYS): List<DayCv> {
-        val today = LocalDate.ofInstant(Instant.ofEpochMilli(nowMs), zone)
+        val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
         val byDay = byDay(buckets, zone)
         fun pool(date: LocalDate, n: Long): Pair<Moments, Long> {
             val range = (0 until n).map { date.minusDays(it) }
@@ -179,7 +179,7 @@ object Variability {
      * ≥ [MONTH_MIN_DAYS] covered days. The running month counts its completed days.
      */
     fun monthly(buckets: List<Bucket>, nowMs: Long, zone: ZoneId): List<MonthGmi> {
-        val today = LocalDate.ofInstant(Instant.ofEpochMilli(nowMs), zone)
+        val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
         val byDay = byDay(buckets, zone)
         val thisMonth = YearMonth.from(today)
         return ((MONTHS - 1) downTo 0).map { back ->
