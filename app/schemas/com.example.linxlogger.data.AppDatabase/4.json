@@ -1,0 +1,236 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 4,
+    "identityHash": "00c8f5b8da1b5d1725a5b16574de5582",
+    "entities": [
+      {
+        "tableName": "readings",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`sessionStartMillis` INTEGER NOT NULL, `timeOffsetMin` INTEGER NOT NULL, `epochMillis` INTEGER NOT NULL, `mgdl` REAL NOT NULL, `status` INTEGER NOT NULL, `calTemp` INTEGER NOT NULL, `warning` INTEGER NOT NULL, `sensorMac` TEXT NOT NULL, `receivedAtMillis` INTEGER NOT NULL, `uploadedAt` INTEGER, PRIMARY KEY(`sessionStartMillis`, `timeOffsetMin`))",
+        "fields": [
+          {
+            "fieldPath": "sessionStartMillis",
+            "columnName": "sessionStartMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timeOffsetMin",
+            "columnName": "timeOffsetMin",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "epochMillis",
+            "columnName": "epochMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mgdl",
+            "columnName": "mgdl",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "calTemp",
+            "columnName": "calTemp",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "warning",
+            "columnName": "warning",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sensorMac",
+            "columnName": "sensorMac",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "receivedAtMillis",
+            "columnName": "receivedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "uploadedAt",
+            "columnName": "uploadedAt",
+            "affinity": "INTEGER",
+            "notNull": false
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "sessionStartMillis",
+            "timeOffsetMin"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_readings_epochMillis",
+            "unique": false,
+            "columnNames": [
+              "epochMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_readings_epochMillis` ON `${TABLE_NAME}` (`epochMillis`)"
+          },
+          {
+            "name": "index_readings_uploadedAt",
+            "unique": false,
+            "columnNames": [
+              "uploadedAt"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_readings_uploadedAt` ON `${TABLE_NAME}` (`uploadedAt`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "readings_hourly",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`hourStartMillis` INTEGER NOT NULL, `avgMgdl` REAL NOT NULL, `minMgdl` REAL NOT NULL, `maxMgdl` REAL NOT NULL, `count` INTEGER NOT NULL, `sensorMac` TEXT NOT NULL, `sumSqMgdl` REAL, PRIMARY KEY(`hourStartMillis`))",
+        "fields": [
+          {
+            "fieldPath": "hourStartMillis",
+            "columnName": "hourStartMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "avgMgdl",
+            "columnName": "avgMgdl",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "minMgdl",
+            "columnName": "minMgdl",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "maxMgdl",
+            "columnName": "maxMgdl",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "count",
+            "columnName": "count",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sensorMac",
+            "columnName": "sensorMac",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sumSqMgdl",
+            "columnName": "sumSqMgdl",
+            "affinity": "REAL",
+            "notNull": false
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "hourStartMillis"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "readings_daily",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`localDate` TEXT NOT NULL, `dayStartMillis` INTEGER NOT NULL, `avgMgdl` REAL NOT NULL, `minMgdl` REAL NOT NULL, `maxMgdl` REAL NOT NULL, `count` INTEGER NOT NULL, `sensorMac` TEXT NOT NULL, `sumSqMgdl` REAL, PRIMARY KEY(`localDate`))",
+        "fields": [
+          {
+            "fieldPath": "localDate",
+            "columnName": "localDate",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dayStartMillis",
+            "columnName": "dayStartMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "avgMgdl",
+            "columnName": "avgMgdl",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "minMgdl",
+            "columnName": "minMgdl",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "maxMgdl",
+            "columnName": "maxMgdl",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "count",
+            "columnName": "count",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sensorMac",
+            "columnName": "sensorMac",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sumSqMgdl",
+            "columnName": "sumSqMgdl",
+            "affinity": "REAL",
+            "notNull": false
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "localDate"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_readings_daily_dayStartMillis",
+            "unique": false,
+            "columnNames": [
+              "dayStartMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_readings_daily_dayStartMillis` ON `${TABLE_NAME}` (`dayStartMillis`)"
+          }
+        ],
+        "foreignKeys": []
+      }
+    ],
+    "views": [],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '00c8f5b8da1b5d1725a5b16574de5582')"
+    ]
+  }
+}

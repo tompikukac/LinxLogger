@@ -151,11 +151,11 @@ LinxLogger/
 │       │       │   ├── Backfill.kt        # pure: RACP start offset (resume / initial 3 h / 24 h cap)
 │       │       │   └── Trend.kt           # trend arrow from recent readings
 │       │       ├── data/
-│       │       │   ├── AppDatabase.kt     # Room DB v3 (singleton, MIGRATION_1_2, MIGRATION_2_3), schemas exported to app/schemas/
+│       │       │   ├── AppDatabase.kt     # Room DB v4 (singleton, MIGRATION_1_2, _2_3, _3_4), schemas exported to app/schemas/
 │       │       │   ├── ReadingEntity.kt   # readings table, PK (session start, time offset)
 │       │       │   ├── ReadingDao.kt      # insert-ignore, observe session, max offset
 │       │       │   ├── Retention.kt       # pure: 14 d raw / 60 d hourly / daily boundaries, aggregation (M9)
-│       │       │   ├── AggregateEntities.kt # readings_hourly + readings_daily
+│       │       │   ├── AggregateEntities.kt # readings_hourly + readings_daily (+ sumSqMgdl since v4)
 │       │       │   ├── RetentionDao.kt    # per-bucket roll-up transactions, tier counts
 │       │       │   ├── RetentionJob.kt    # applies the rules bucket by bucket (idempotent)
 │       │       │   └── RetentionWorker.kt # WorkManager: daily + on process start
@@ -168,6 +168,9 @@ LinxLogger/
 │       │       ├── alarm/             # M11: AlarmEvaluator (pure) + AlarmText, AlarmSettingsStore, AlarmNotifier (channels),
 │       │       │                      #      GlucoseAlarms (runner), AlarmActionReceiver (snooze), AlarmActivity (full screen)
 │       │       ├── stats/
+│       │       │   ├── TimeInRange.kt     # pure: 24 h low / mid / mid-high / high shares + bar layout
+│       │       │   ├── Variability.kt     # pure: Moments (n, Σ, Σ²), SD/CV/GMI per period (7/14/30/90 d, ≥ 70 %), this vs previous 7 days, daily + rolling-7 CV trend (DST days), CvBand traffic light
+│       │       │   ├── Agp.kt             # pure: 96 local 15-min slots, 5/25/50/75/95th percentiles (≥ 5 readings, circular ±30 min smoothing), TirBand (5 consensus bands on the displayed value), covered days, mean/CV/GMI
 │       │       │   └── Averages.kt        # pure: 24 h / overnight mean, ≥ 70 % coverage, severe excluded, last completed 03–07 window (DST-safe)
 │       │       ├── power/
 │       │       │   ├── PowerAdvice.kt         # pure: vendor detection + steps
@@ -181,7 +184,11 @@ LinxLogger/
 │       │           ├── theme/           # Color.kt ("Muted Wine" palette), Theme.kt (fixed dark scheme), Type.kt
 │       │           ├── LinxTopBar.kt    # top bar with the drop icon (all screens); colour passed in, status-bar icon contrast
 │       │           ├── MeasurementStyle.kt # current reading → range colour / stale grey, shared by value card + top bar
-│       │           ├── MainScreen.kt    # shell: bottom navigation Glucose (default) · Sensor · Settings, picker overlay, Back → Glucose
+│       │           ├── MainScreen.kt    # shell: bottom navigation Glucose (default) · Variability · GMI · AGP · Sensor · Settings (6 tabs — to be rearranged, user 2026-12-06), picker overlay, Back → Glucose
+│       │           ├── VariabilityScreen.kt # tab 2 (2026-12-06, from the Grafana-style sketch): period 7/14/30/90 d, big CV + traffic-light strip, SD, mean + GMI (≥ 14 d), this vs previous 7 days, CV trend 30/60/90 d (daily dots + rolling 7-day line), explanation
+│       │           ├── GmiScreen.kt     # tab 3 (2026-12-06, from the GMI dashboard sketch): period 14/30/90 d, big GMI + mmol/mol + traffic-light strip (< 7 / 7–8 / > 8 %), disclaimer, data sufficiency ring (covered days of 90), GMI per period, 90-day average trend (daily dots + 14-day line, GMI 7/8 % lines), monthly GMI bars (12 months, ≥ 14 covered days, running month faded), GMI → mmol/mol table
+│       │           ├── AgpScreen.kt     # tab 4 (2026-12-06, from the AGP dashboard sketch): period 14/30/90 d, summary (covered days, average, GMI, CV), AGP chart (median, 25–75 / 5–95 % bands, 0–22 mmol/L, 3.0/3.9/10.0 lines, night 23–06 + meal zones 7–9/12–14/18–20), five consensus TIR bands donut + table with goals, note
+│       │           ├── SegmentedChoice.kt # small segmented buttons (chart range, periods)
 │       │           ├── TimeInRangeCard.kt # 24 h time in range: vertical 92 dp bar, 4 bands (low/mid/mid-high/high), ranges left, % right aligned to the segments, bracket = 3.9–10.0 (2026-12-06)
 │       │           ├── AveragesCard.kt  # 24 h + overnight (03–07) averages on a 3–10 scale, typical range shaded (layout D, 2026-12-05)
 │       │           ├── GlucoseScreen.kt # tab 1, one scrolling page (plan C, 2026-12-06): glucose card, connection hint, **readings card right under the value** (heading + range buttons + list toggle + chart/list in one card), averages, time in range; chart fixed 170 dp ⇄ short list (last 60 readings, non-lazy) + "Show all" → full lazy list screen (Back returns), server line at the end
@@ -207,9 +214,11 @@ LinxLogger/
 │           ├── PersistenceTest.kt     # backfill offsets + entity mapping
 │           ├── RetentionTest.kt       # retention boundaries, DST days, weighting, severe exclusion
 │           ├── AveragesTest.kt        # averages, coverage, severe exclusion, night window incl. DST
+│           ├── AgpTest.kt             # percentiles, consensus bands, local slots, flat/spread profiles, severe + thin slots, period window
+│           ├── VariabilityTest.kt     # moments/merge, CV + GMI traffic lights on the displayed value, period coverage + GMI, week comparison, daily/rolling trend + 14-day mean, monthly GMI, DST day, retention Σ²
 │           ├── AlarmEvaluatorTest.kt  # alarm thresholds, in-a-row rule, hysteresis, snooze/re-alert, stale/severe, backfill, signal loss, texts
 │           └── UploadTest.kt          # URL/secret/name rules, Nightscout mapping, HTTP results, batches + trend, status text, upload guard
-│       └── androidTest/…/             # on device: ReadingDaoTest, MigrationTest (v1→v2→v3), RetentionJobTest (90 days synthetic), UploadSyncTest (fake server)
+│       └── androidTest/…/             # on device: ReadingDaoTest, MigrationTest (v1→v2→v3→v4), RetentionJobTest (90 days synthetic), UploadSyncTest (fake server)
 ```
 
 ## Server Project (InfluxDB + Grafana; Nightscout optional)
@@ -549,7 +558,10 @@ No behaviour change; verified by unit tests + a device run before/after.
 - **Already on the Glucose tab (2026-12-05):** 24 h average and overnight average 03:00–07:00 (stand-in for fasting glucose; the most recent *completed* window), each on a 3–10 mmol/L bar with the range typical without diabetes in **green** (24 h: 5.0–5.8, night: 3.9–5.5) over the target with diabetes in **yellow** (2026-12-06; 24 h: 5.0–8.6 = mean for GMI 7 % / 154 mg/dL; night: 4.4–7.2 = ADA pre-meal 80–130 mg/dL; `Averages.*_DIABETES_TARGET`). From the DB via `RetentionDao.rawPoints` (all sessions), severe readings excluded, shown only with ≥ 70 % coverage ("not enough data yet"), recomputed on each reading + every 10 min. Pure in `stats/Averages.kt`, reused by `GlucoseStats` later. **24 h time in range on the Glucose tab (2026-12-06):** `stats/TimeInRange.kt` (pure: 4 bands on the displayed value via `GlucoseRange` — low < 3.9 (both lows merged) · mid 3.9–7.8 · mid-high 7.8–10.0 · high > 10.0 (both highs merged); severe excluded; ≥ 70 % coverage; `TirLayout.segments` min segment height, `TirLayout.spread` label positions; `TimeInRangeTest`), shown by `ui/TimeInRangeCard.kt` under the averages: vertical bar 92 dp, name + range left, % right, each level with its segment (no connector lines), bracket over mid-high + mid with the 3.9–10.0 sum. Computed in `SensorController.averages` from the same 24 h points. Meal analysis (post-meal peaks) is not possible without meal times.
 - **TIR graph:** stacked bar per period — very low < 3.0 · low 3.0–3.9 · **in range 3.9–10.0** · high 10.0–13.9 · very high > 13.9 mmol/L (international consensus, same bands as the server's reports; app colours from `GlucoseRange`). Periods: 24 h, 7, 14, 30, 90 days, plus a per-day bar chart to see trends. Show % and hours/day; targets as reference (TIR > 70 %, TBR < 4 %, < 3.0 below 1 %, TAR < 25 %).
 - **Long-term value — estimated HbA1c as GMI** (Glucose Management Indicator, from the mean glucose): `GMI % = 3.31 + 0.02392 × mean mg/dL`; in mmol/mol = `12.71 + 4.70587 × mean mmol/L`. Show both units, the period (default 14 and 90 days), plus mean, SD and CV (target CV ≤ 36 %). Only show GMI with **≥ 14 days and ≥ 70 % coverage** ("not enough data yet" otherwise). Label it clearly as an estimate, not a lab HbA1c.
-- **Data gap to fix first:** the M9 aggregates store only avg/min/max/count, so TIR can't be computed for readings older than 14 days. Add per-band counts (`veryLowCount`, `lowCount`, `inRangeCount`, `highCount`, `veryHighCount`) to `readings_hourly`/`readings_daily` (Room migration v3 → v4, existing aggregates get NULL = "unknown", new ones are filled by the retention job). GMI/mean/coverage already work from `avgMgdl` × `count`.
+- **Variability tab (implemented 2026-12-06):** CV = SD ÷ mean × 100, traffic light on the displayed value: green < 36 %, yellow 36–40 %, red > 40 % (`CvGood/CvBorderline/CvHigh`). SD needs Σ²: **DB v4** adds `sumSqMgdl` (Σ mg/dL², nullable) to `readings_hourly`/`readings_daily`; `Retention.aggregate` fills it, `merge` adds it (null if either side unknown); aggregates from before v4 = NULL and are left out of SD/CV. Raw readings are grouped per UTC hour in SQL (`RetentionDao.rawHourMoments`, severe excluded via `SensorStatus.SEVERE_STATUS_BITS`), plus `hourlyMoments`/`dailyMoments`. Population SD. Periods = rolling windows ending now; a period/week/day/rolling-7 value only with ≥ 70 % coverage; GMI shown for ≥ 14 days. Trend = completed local days (DST days counted with their real length). Recomputed on start + every 10 min (`SensorController.variability`). Real DB migrated v3 → v4 on the phone 2026-12-06 (history intact, polling resumed); `MigrationTest` v3→v4 and v1→v4 pass on the device.
+- **GMI tab (implemented 2026-12-06):** same data as the Variability tab (`VariabilityData`: `periods`, `DayCv.meanMmol`/`rolling14Mmol`, `months` = `MonthGmi` per calendar month, `coveredDays90`). GMI colours on the displayed value via `gmiBand` (green < 7.0, yellow 7.0–8.0, red > 8.0; reuses `CvGood/CvBorderline/CvHigh`). mmol/mol: from the mean (`12.71 + 4.70587 × mmol/L`) for the measured value, `10.929 × (GMI − 2.15)` for the table (≤ 0.1 apart). A month shows a GMI only with ≥ 14 covered days (≥ 70 % of its readings); the running month counts completed days and is faded. Buckets are loaded from the earlier of trend start − 14 days and 12 months back (`Variability.loadFrom`). Daily aggregates before DB v4 would lack Σ² and are skipped — none exist (first roll-up 18 Dec 2026).
+- **AGP tab (implemented 2026-12-06):** `stats/Agp.kt` over **raw readings only** (percentiles need every reading) — `SensorController.agp` loads 90 days of `rawPoints` and computes 14/30/90 d every 10 min. Raw readings are kept 14 days (up to 60 while not uploaded), so 30/90 d show what is stored; "reliable" = ≥ 14 covered days (consensus), otherwise shown with a "Preliminary" note. TIR here uses the **five consensus bands** (very high > 13.9, so it differs from the card's 13.0 alarming red) with colours `TirVeryHigh…TirVeryLow`; AGP bands `AgpMedian`/`AgpBand`; zones `NightZone`/`MealZone`.
+- **Data gap to fix first:** the M9 aggregates store only avg/min/max/count, so TIR can't be computed for readings older than 14 days. Add per-band counts (`veryLowCount`, `lowCount`, `inRangeCount`, `highCount`, `veryHighCount`) to `readings_hourly`/`readings_daily` (Room migration v4 → v5, existing aggregates get NULL = "unknown", new ones are filled by the retention job). GMI/mean/coverage already work from `avgMgdl` × `count`.
 - Pure `GlucoseStats` (bands, %, mean, SD, CV, GMI, coverage) over raw rows + aggregates, unit-tested (band boundaries on the displayed value like `GlucoseRange`, weighting, coverage, period edges, DST days).
 
 ### M12a — App → InfluxDB Upload + Local Test Stack + `setup.sh`

@@ -61,3 +61,19 @@ val LineInRange = Color(0xFF7DBF7A)    // green
 val LineUpper = Color(0xFFE8D58C)      // yellow
 val LineHigh = Color(0xFFE89A9A)       // red
 val LineVeryHigh = Color(0xFFFF4D55)   // alarming red
+
+// Variability tab: CV traffic light (green < 36 % · yellow 36–40 % · red > 40 %), 2026-12-06.
+val CvGood = Color(0xFF7DBF7A)
+val CvBorderline = Color(0xFFE8D58C)
+val CvHigh = Color(0xFFF0646C)
+
+// AGP tab (2026-12-06): percentile bands in the app's blue, the five consensus TIR bands.
+val AgpMedian = Color(0xFF9EB8E8)
+val AgpBand = Color(0xFF6F8BC4)
+val TirVeryHigh = Color(0xFFFF8A5C)   // orange
+val TirHigh = Color(0xFFE8D58C)       // yellow
+val TirInRange = Color(0xFF7DBF7A)    // green
+val TirLow = Color(0xFFF0646C)        // red
+val TirVeryLow = Color(0xFFB0303F)    // dark red
+val NightZone = Color(0xFF8F9BEA)
+val MealZone = Color(0xFFE3C9A0)

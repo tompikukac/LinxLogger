@@ -108,6 +108,48 @@ class SensorController(context: Context, private val upload: UploadRepository) {
         }
         .stateIn(scope, SharingStarted.Eagerly, GlucoseAverages())
 
+    /**
+     * Variability tab: SD, CV, GMI per period, week comparison and the daily CV trend, from raw
+     * readings (per hour, in SQL) plus the hourly/daily aggregates with a known Σ². Recomputed on
+     * start and every 10 min (CV over days barely moves within minutes).
+     */
+    val variability: StateFlow<com.example.linxlogger.stats.VariabilityData> =
+        flow { while (true) { emit(Unit); delay(WINDOW_SLIDE_MS) } }
+            .mapLatest {
+                val now = System.currentTimeMillis()
+                val zone = ZoneId.systemDefault()
+                try {
+                    val from = com.example.linxlogger.stats.Variability.loadFrom(now, zone)
+                    val rows = retentionDao.rawHourMoments(from, now + 1, com.example.linxlogger.ble.SensorStatus.SEVERE_STATUS_BITS) +
+                        retentionDao.hourlyMoments(from, now + 1) + retentionDao.dailyMoments(from, now + 1)
+                    val buckets = rows.map {
+                        com.example.linxlogger.stats.Bucket(it.startMillis, com.example.linxlogger.stats.Moments(it.n.toLong(), it.sum, it.sumSq))
+                    }
+                    com.example.linxlogger.stats.Variability.compute(buckets, now, zone)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Variability failed", e)
+                    com.example.linxlogger.stats.VariabilityData(computed = true)
+                }
+            }
+            .stateIn(scope, SharingStarted.Eagerly, com.example.linxlogger.stats.VariabilityData())
+
+    /** AGP tab: profiles for 14 / 30 / 90 days from the raw readings; start + every 10 min. */
+    val agp: StateFlow<Map<Int, com.example.linxlogger.stats.AgpResult>?> =
+        flow { while (true) { emit(Unit); delay(WINDOW_SLIDE_MS) } }
+            .mapLatest {
+                val now = System.currentTimeMillis()
+                val zone = ZoneId.systemDefault()
+                try {
+                    val days = com.example.linxlogger.stats.Agp.PERIOD_DAYS
+                    val points = retentionDao.rawPoints(now - days.max() * 24 * 3_600_000L, now + 1)
+                    days.associateWith { com.example.linxlogger.stats.Agp.compute(points, now, zone, it) }
+                } catch (e: Exception) {
+                    Log.w(TAG, "AGP failed", e)
+                    emptyMap()
+                }
+            }
+            .stateIn(scope, SharingStarted.Eagerly, null)
+
     /** Total readings stored on the phone (all sessions). */
     val storedCount: StateFlow<Int> = readingDao.observeCount().stateIn(scope, SharingStarted.Eagerly, 0)
 

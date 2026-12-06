@@ -32,6 +32,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val readings: StateFlow<List<GlucoseReading>> = controller.readings
     val storedCount: StateFlow<Int> = controller.storedCount
     val averages: StateFlow<com.example.linxlogger.stats.GlucoseAverages> = controller.averages
+    val variability: StateFlow<com.example.linxlogger.stats.VariabilityData> = controller.variability
+    val agp: StateFlow<Map<Int, com.example.linxlogger.stats.AgpResult>?> = controller.agp
     val storage: StateFlow<StorageStats> = controller.storage
     val log: StateFlow<List<String>> = controller.log
     val session: StateFlow<SessionInfo?> = controller.session

@@ -58,4 +58,24 @@ class MigrationTest {
         helper.createDatabase(dbName, 1).close()
         helper.runMigrationsAndValidate(dbName, 3, true, *AppDatabase.MIGRATIONS).close()
     }
+
+    @Test fun v3ToV4AddsSumOfSquaresAndOldAggregatesAreUnknown() {
+        helper.createDatabase(dbName, 3).apply {
+            execSQL("INSERT INTO readings_hourly (hourStartMillis, avgMgdl, minMgdl, maxMgdl, count, sensorMac) VALUES (3600000, 100.0, 90.0, 110.0, 60, 'DE:AD:BE:EF:00:01')")
+            execSQL("INSERT INTO readings_daily (localDate, dayStartMillis, avgMgdl, minMgdl, maxMgdl, count, sensorMac) VALUES ('2026-01-01', 0, 100.0, 80.0, 120.0, 1440, 'DE:AD:BE:EF:00:01')")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(dbName, 4, true, *AppDatabase.MIGRATIONS)
+        db.query("SELECT avgMgdl, sumSqMgdl IS NULL FROM readings_hourly").use {
+            it.moveToFirst(); assertEquals(100.0, it.getDouble(0), 0.0); assertEquals(1, it.getInt(1))
+        }
+        db.query("SELECT count, sumSqMgdl IS NULL FROM readings_daily").use {
+            it.moveToFirst(); assertEquals(1440, it.getInt(0)); assertEquals(1, it.getInt(1))
+        }
+    }
+
+    @Test fun v1ToV4InOneGo() {
+        helper.createDatabase(dbName, 1).close()
+        helper.runMigrationsAndValidate(dbName, 4, true, *AppDatabase.MIGRATIONS).close()
+    }
 }

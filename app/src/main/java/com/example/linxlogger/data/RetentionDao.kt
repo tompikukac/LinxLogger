@@ -67,6 +67,29 @@ abstract class RetentionDao {
         return deleteHourly(dayStart, dayEnd)
     }
 
+    // ── variability (SD / CV) ────────────────────────────────────────────
+    /** Raw readings per UTC hour as count / Σ / Σ² (severe readings left out). */
+    @Query(
+        "SELECT (epochMillis / 3600000) * 3600000 AS startMillis, COUNT(*) AS n, SUM(mgdl) AS sum, SUM(mgdl * mgdl) AS sumSq " +
+            "FROM readings WHERE epochMillis >= :from AND epochMillis < :to AND (status & :severeMask) = 0 " +
+            "GROUP BY epochMillis / 3600000"
+    )
+    abstract suspend fun rawHourMoments(from: Long, to: Long, severeMask: Int): List<MomentRow>
+
+    /** Hourly aggregates with a known Σ² (written since DB v4). */
+    @Query(
+        "SELECT hourStartMillis AS startMillis, count AS n, avgMgdl * count AS sum, sumSqMgdl AS sumSq " +
+            "FROM readings_hourly WHERE sumSqMgdl IS NOT NULL AND hourStartMillis >= :from AND hourStartMillis < :to"
+    )
+    abstract suspend fun hourlyMoments(from: Long, to: Long): List<MomentRow>
+
+    /** Daily aggregates with a known Σ² (written since DB v4). */
+    @Query(
+        "SELECT dayStartMillis AS startMillis, count AS n, avgMgdl * count AS sum, sumSqMgdl AS sumSq " +
+            "FROM readings_daily WHERE sumSqMgdl IS NOT NULL AND dayStartMillis >= :from AND dayStartMillis < :to"
+    )
+    abstract suspend fun dailyMoments(from: Long, to: Long): List<MomentRow>
+
     // ── stats ────────────────────────────────────────────────────────────
     @Query("SELECT COUNT(*) FROM readings_hourly") abstract fun observeHourlyCount(): Flow<Int>
     @Query("SELECT COUNT(*) FROM readings_daily") abstract fun observeDailyCount(): Flow<Int>
@@ -75,3 +98,6 @@ abstract class RetentionDao {
     @Query("SELECT COUNT(*) FROM readings") abstract suspend fun rawCount(): Int
     @Query("SELECT MIN(epochMillis) FROM readings") abstract suspend fun oldestRaw(): Long?
 }
+
+/** count / Σ mg/dL / Σ mg/dL² of one bucket (hour or local day) starting at [startMillis]. */
+data class MomentRow(val startMillis: Long, val n: Int, val sum: Double, val sumSq: Double)

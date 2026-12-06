@@ -53,7 +53,8 @@ data class SensorStatus(val status: Int, val calTemp: Int, val warning: Int) {
         val NONE = SensorStatus(0, 0, 0)
 
         // session stopped | sensor type incorrect | sensor malfunction | general device fault
-        private const val SEVERE_STATUS_BITS = 0x01 or 0x04 or 0x08 or 0x20
+        /** Status-octet bits that make a reading unreliable (also used in SQL filters). */
+        const val SEVERE_STATUS_BITS = 0x01 or 0x04 or 0x08 or 0x20
 
         private val STATUS_TEXT = listOf(
             "Session stopped",

@@ -140,28 +140,8 @@ fun GlucoseScreen(
 
 /** 2 h · 8 h · 24 h segmented buttons; none highlighted after zooming / moving by hand. */
 @Composable
-private fun RangeButtons(active: Int?, onSelect: (Int) -> Unit) {
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-        Row(Modifier.padding(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            for (h in ChartViewport.PRESET_HOURS) {
-                val selected = h == active
-                Surface(
-                    onClick = { onSelect(h) },
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                ) {
-                    Text(
-                        "$h h",
-                        Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-    }
-}
+private fun RangeButtons(active: Int?, onSelect: (Int) -> Unit) =
+    SegmentedChoice(ChartViewport.PRESET_HOURS, active, { "$it h" }, onSelect)
 
 /** Shown when the chart was moved back in time: jumps back to the latest reading. */
 @Composable

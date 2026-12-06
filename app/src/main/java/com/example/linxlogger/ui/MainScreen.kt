@@ -15,9 +15,9 @@ import com.example.linxlogger.R
 import com.example.linxlogger.ui.theme.OnTitleBar
 import com.example.linxlogger.ui.theme.TitleBar
 
-private enum class Tab(val label: String) { GLUCOSE("Glucose"), SENSOR("Sensor"), SETTINGS("Settings") }
+private enum class Tab(val label: String) { GLUCOSE("Glucose"), VARIABILITY("Variability"), GMI("GMI"), AGP("AGP"), SENSOR("Sensor"), SETTINGS("Settings") }
 
-/** App shell: bottom navigation with Glucose (default) · Sensor · Settings. */
+/** App shell: bottom navigation with Glucose (default) · Variability · GMI · AGP · Sensor · Settings. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
@@ -31,6 +31,8 @@ fun MainScreen(
     val session by viewModel.session.collectAsState()
     val storedCount by viewModel.storedCount.collectAsState()
     val averages by viewModel.averages.collectAsState()
+    val variability by viewModel.variability.collectAsState()
+    val agp by viewModel.agp.collectAsState()
     val storage by viewModel.storage.collectAsState()
     val sync by viewModel.sync.collectAsState()
     val device by viewModel.device.collectAsState()
@@ -61,6 +63,11 @@ fun MainScreen(
     var tab by rememberSaveable { mutableStateOf(Tab.GLUCOSE) }
     // Chart range button (2 / 8 / 24 h), kept while switching tabs.
     var chartHours by rememberSaveable { mutableIntStateOf(24) }
+    // Variability tab: period and trend length, kept while switching tabs.
+    var cvPeriod by rememberSaveable { mutableIntStateOf(14) }
+    var cvTrend by rememberSaveable { mutableIntStateOf(30) }
+    var gmiPeriod by rememberSaveable { mutableIntStateOf(90) }
+    var agpPeriod by rememberSaveable { mutableIntStateOf(14) }
     // Back from another tab returns to the glucose screen before leaving the app.
     BackHandler(enabled = tab != Tab.GLUCOSE) { tab = Tab.GLUCOSE }
 
@@ -86,6 +93,9 @@ fun MainScreen(
                             }) {
                                 when (t) {
                                     Tab.GLUCOSE -> Icon(painterResource(R.drawable.ic_stat_glucose), contentDescription = null)
+                                    Tab.VARIABILITY -> Icon(painterResource(R.drawable.ic_nav_variability), contentDescription = null)
+                                    Tab.GMI -> Icon(painterResource(R.drawable.ic_nav_gmi), contentDescription = null)
+                                    Tab.AGP -> Icon(painterResource(R.drawable.ic_nav_agp), contentDescription = null)
                                     Tab.SENSOR -> Icon(painterResource(R.drawable.ic_nav_bluetooth), contentDescription = null)
                                     Tab.SETTINGS -> Icon(Icons.Filled.Settings, contentDescription = null)
                                 }
@@ -99,6 +109,9 @@ fun MainScreen(
         val modifier = Modifier.fillMaxSize().padding(padding)
         when (tab) {
             Tab.GLUCOSE -> GlucoseScreen(state, readings, session, storedCount, measurement, sync, averages, chartHours, { chartHours = it }, modifier)
+            Tab.VARIABILITY -> VariabilityScreen(variability, cvPeriod, { cvPeriod = it }, cvTrend, { cvTrend = it }, modifier)
+            Tab.GMI -> GmiScreen(variability, gmiPeriod, { gmiPeriod = it }, modifier)
+            Tab.AGP -> AgpScreen(agp, agpPeriod, { agpPeriod = it }, modifier)
             Tab.SENSOR -> SensorScreen(
                 state = state,
                 device = device,

@@ -12,12 +12,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *  1 — readings (M8)
  *  2 — readings_hourly + readings_daily (M9 retention)
  *  3 — readings.uploadedAt + index (M10b upload state; existing rows = waiting)
+ *  4 — readings_hourly/readings_daily.sumSqMgdl (Σ mg/dL² for SD/CV; existing aggregates = NULL = unknown)
  * Every version bump needs a Migration (+ a MigrationTestHelper test); never use
  * fallbackToDestructiveMigration (it would delete the user's glucose history).
  */
 @Database(
     entities = [ReadingEntity::class, HourlyEntity::class, DailyEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -41,7 +42,13 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_readings_uploadedAt` ON `readings` (`uploadedAt`)")
             }
         }
-        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `readings_hourly` ADD COLUMN `sumSqMgdl` REAL")
+                db.execSQL("ALTER TABLE `readings_daily` ADD COLUMN `sumSqMgdl` REAL")
+            }
+        }
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
 
         @Volatile private var instance: AppDatabase? = null
 

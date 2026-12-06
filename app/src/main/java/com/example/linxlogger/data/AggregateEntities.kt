@@ -14,12 +14,14 @@ data class HourlyEntity(
     /** Readings averaged (60 = full hour). */
     val count: Int,
     val sensorMac: String,
+    /** Σ mg/dL² (DB v4); null for rows written before = unknown. */
+    val sumSqMgdl: Double? = null,
 ) {
-    fun toAggregate() = Aggregate(avgMgdl, minMgdl, maxMgdl, count, sensorMac)
+    fun toAggregate() = Aggregate(avgMgdl, minMgdl, maxMgdl, count, sensorMac, sumSqMgdl)
 
     companion object {
         fun from(hourStartMillis: Long, a: Aggregate) =
-            HourlyEntity(hourStartMillis, a.avgMgdl, a.minMgdl, a.maxMgdl, a.count, a.sensorMac)
+            HourlyEntity(hourStartMillis, a.avgMgdl, a.minMgdl, a.maxMgdl, a.count, a.sensorMac, a.sumSqMgdl)
     }
 }
 
@@ -36,11 +38,13 @@ data class DailyEntity(
     /** Readings averaged (1440 = full day). */
     val count: Int,
     val sensorMac: String,
+    /** Σ mg/dL² (DB v4); null for rows written before = unknown. */
+    val sumSqMgdl: Double? = null,
 ) {
-    fun toAggregate() = Aggregate(avgMgdl, minMgdl, maxMgdl, count, sensorMac)
+    fun toAggregate() = Aggregate(avgMgdl, minMgdl, maxMgdl, count, sensorMac, sumSqMgdl)
 
     companion object {
         fun from(localDate: String, dayStartMillis: Long, a: Aggregate) =
-            DailyEntity(localDate, dayStartMillis, a.avgMgdl, a.minMgdl, a.maxMgdl, a.count, a.sensorMac)
+            DailyEntity(localDate, dayStartMillis, a.avgMgdl, a.minMgdl, a.maxMgdl, a.count, a.sensorMac, a.sumSqMgdl)
     }
 }

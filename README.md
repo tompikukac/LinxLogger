@@ -15,11 +15,17 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 ### Screens
 - ✅ **Dark "Muted Wine" look** — near-black background, soft pastel accents; the same on every phone (not taken from the wallpaper).
 - ✅ **Title bar in the colour of the current reading** (on every tab) — with the drop icon; burgundy until the first reading arrives.
-- ✅ **Bottom navigation with three tabs:**
+- ✅ **Bottom navigation with six tabs** (to be rearranged):
   - **Glucose** (default) — current value on a card coloured by range (blue < 3.0, turquoise 3.0–3.9, green 3.9–7.8, yellow 7.8–10.0, red 10.0–13.0, bright alarming red > 13.0 mmol/L; grey when the reading is old or the sensor reports a fault), trend and age, sensor warnings; right under it one card with the last 24 hours of readings as a **chart** (line coloured by range like the card, target range 3.9–10.0 mmol/L shaded, the tight range 3.9–7.8 a little stronger, gaps shown as breaks) or as a **list** of the last hour with **Show all** for the whole day — switch with the button next to the heading. The whole tab scrolls; the chart has a fixed height. Chart range buttons **2 h · 8 h · 24 h**; pinch to zoom (1–24 h), drag sideways to look back, double-tap or **now ›** to return (zoomed in to 3 h or less, every reading is a dot). Below that: the **24-hour average** and the **overnight average (03:00–07:00)**, each on a small scale: green = typical for people without diabetes (5.0–5.8 and 3.9–5.5 mmol/L), yellow behind it = the usual target with diabetes (24 h average up to 8.6 ≈ estimated HbA1c 7 %; fasting/overnight 4.4–7.2). Below that, **time in range for the last 24 hours** as a small vertical bar: low < 3.9 · mid 3.9–7.8 · mid-high 7.8–10.0 · high > 10.0 mmol/L with the % of each, plus mid + mid-high together (3.9–10.0, the usual target for people with diabetes). No connection controls here; a one-line notice appears if readings aren't flowing.
+  - **Variability** — how steady glucose is: the **CV** (spread ÷ average, target below 36 %) for the last 7, 14, 30 or 90 days in green / yellow / red, the spread (standard deviation) and average with the estimated HbA1c (GMI, from 14 days), this week vs the week before, and a CV trend over 30, 60 or 90 days (one dot per day plus a 7-day line). Values appear once at least 70 % of the readings of a period are there.
+  - **GMI** — the estimated HbA1c from the average glucose for the last 14, 30 or 90 days (green below 7 %, yellow 7–8 %, red above 8 %) with mmol/mol, a clear note that it is an estimate and not a lab HbA1c, how many of the last 90 days have enough data, the 90-day average glucose trend, monthly GMI for the last 12 months, and a GMI → HbA1c table.
+  - **AGP** (Ambulatory Glucose Profile, the standard report doctors use) — all days of the last 14, 30 or 90 days laid over one 24-hour timeline: median line, the typical range (25–75 %) and the extremes (5–95 %), lines at 3.0, 3.9 and 10.0, night and meal times shaded; plus days, average, GMI and CV, and time in the five standard ranges (very low · low · in range · high · very high) as a donut with the goals. Marked as preliminary until 14 days have enough readings.
   - **Sensor** — connection status, sensor name and day, Connect / Disconnect, Refresh now, and the Bluetooth event log.
   - **Settings** — alarms, server upload, background-running status with fixes (a red dot on the tab while Android may stop the app), and how many readings are stored.
 
+- 🧪 **AGP tab** — daily pattern over 24 hours (see above); usable from the first day, reliable from 14 days. 30 and 90 days show what the phone still holds in full detail (2 weeks, longer only until uploaded).
+- 🧪 **GMI tab** — estimated HbA1c per period and month (see above); the first value appears after 14 days of readings.
+- 🧪 **Variability tab** — CV, spread, average + estimated HbA1c and the CV trend (see above); needs at least 7 days of readings before the first values appear.
 - 🧪 **App icon** — the drop from the navigation bar on burgundy; also as a themed (single-colour) icon on Android 13+.
 
 ### Sensor connection
@@ -77,7 +83,7 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 
 ### Planned
 - 🔜 **Redesigned screens** — long-range history, settings, debug screen.
-- 🔜 **Glucose statistics** — time-in-range graph for longer periods (7 to 90 days, per-day bars), and an estimated HbA1c (GMI) with average and variability.
+- 🔜 **Glucose statistics** — time-in-range graph for longer periods (7 to 90 days, per-day bars).
 - 🔜 **Upload to InfluxDB + Grafana dashboards** — readings go straight into your existing InfluxDB and show up in Grafana: current value, 24 h, time in range, estimated HbA1c. Nightscout stays available as an alternative upload target (choose in Settings).
 - 🔜 **Local test setup** — a Docker Compose file with InfluxDB and Grafana (same versions as on the NAS) for testing on a computer.
 - 🔜 **One-command server setup** — `setup.sh` creates the database bucket, access tokens and Grafana dashboard, and rebuilds them after a disaster.
