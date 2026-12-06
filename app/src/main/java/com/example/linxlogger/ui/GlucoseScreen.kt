@@ -207,6 +207,10 @@ fun GlucoseCard(readings: List<GlucoseReading>, session: SessionInfo?, style: Me
             com.example.linxlogger.stats.DeltaPoint(it.epochMillis, it.mmol, it.record.annunciation.isSevere)
         })
     }
+    // Sensor time left, refreshed every 30 s ("3 hrs left" must tick over on time).
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); now = System.currentTimeMillis() } }
+    val timeLeft = com.example.linxlogger.stats.SensorTimeLeft.of(session?.endsAtMillis, now)
     // Card colour by glucose range; grey when the value is old or the sensor reports a fault.
     val cardColor = style.container ?: MaterialTheme.colorScheme.surfaceContainerHighest
     val textColor = style.content ?: MaterialTheme.colorScheme.onSurface
@@ -235,6 +239,15 @@ fun GlucoseCard(readings: List<GlucoseReading>, session: SessionInfo?, style: Me
                         style = MaterialTheme.typography.bodySmall,
                         color = secondaryText
                     )
+                    // Sensor time left on its own line; bold in the full text colour in the last 24 h.
+                    if (timeLeft != null) {
+                        Text(
+                            timeLeft.text,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (timeLeft.urgent) textColor else secondaryText,
+                            fontWeight = if (timeLeft.urgent) FontWeight.Bold else null,
+                        )
+                    }
                 }
                 // Right edge: change over 15 min. Hidden on old data, like the trend arrow.
                 if (!style.stale && delta != null) {

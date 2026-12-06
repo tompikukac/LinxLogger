@@ -171,6 +171,7 @@ LinxLogger/
 │       │       │   ├── TimeInRange.kt     # pure: 24 h low / mid / mid-high / high shares + bar layout
 │       │       │   ├── Variability.kt     # pure: Moments (n, Σ, Σ²), SD/CV/GMI per period (7/14/30/90 d, ≥ 70 %), this vs previous 7 days, daily + rolling-7 CV trend (DST days), CvBand traffic light
 │       │       │   ├── Agp.kt             # pure: 96 local 15-min slots, 5/25/50/75/95th percentiles (≥ 5 readings, circular ±30 min smoothing), TirBand (5 consensus bands on the displayed value), covered days, mean/CV/GMI
+│       │       │   ├── SensorTimeLeft.kt  # pure: one-line time left on the glucose card (≥ 24 h "N days left" rounded UP like the Linx app — 3 d 21 h = 4 days, < 24 h "N hrs left" / < 1 h "N min left" = urgent → bold, "Sensor ended"); from `SessionInfo.endsAtMillis`, 30 s ticker in `GlucoseCard`
 │       │       │   ├── GlucoseDelta.kt    # pure: 15-min change = displayed latest − displayed reading closest to 15 min earlier (13–17 min), null if missing/severe; DeltaBand (user spec: stable ±0.5, changing ≤ +1.5 / ≥ −1.0, fast ≤ +2.5 / ≥ −1.5, very fast beyond; boundary → calmer band, compared in tenths)
 │       │       │   └── Averages.kt        # pure: 24 h / overnight mean, ≥ 70 % coverage, severe excluded, last completed 03–07 window (DST-safe)
 │       │       ├── power/
@@ -218,6 +219,7 @@ LinxLogger/
 │           ├── PersistenceTest.kt     # backfill offsets + entity mapping
 │           ├── RetentionTest.kt       # retention boundaries, DST days, weighting, severe exclusion
 │           ├── AveragesTest.kt        # averages, coverage, severe exclusion, night window incl. DST
+│           ├── SensorTimeLeftTest.kt # wording per range, urgency, ended, unknown end
 │           ├── GlucoseDeltaTest.kt # change bands + float noise, displayed-value difference, 13–17 min window, severe, signed text
 │           ├── AgpTest.kt             # percentiles, consensus bands, local slots, flat/spread profiles, severe + thin slots, period window
 │           ├── VariabilityTest.kt     # moments/merge, CV + GMI traffic lights on the displayed value, period coverage + GMI, week comparison, daily/rolling trend + 14-day mean, monthly GMI, DST day, retention Σ²
