@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- App icon background: burgundy ("Muted Wine" title-bar colour #5E1A2C) with a soft
+<!-- App icon background: red-burgundy (redder than the title bar's #5E1A2C, user 2026-12-06) with a soft
      radial light from the upper left, so the flat colour doesn't look dull on the home screen. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
@@ -14,9 +14,9 @@
                 android:centerX="38"
                 android:centerY="32"
                 android:gradientRadius="90">
-                <item android:offset="0.0" android:color="#FF7A2539" />
-                <item android:offset="0.55" android:color="#FF5E1A2C" />
-                <item android:offset="1.0" android:color="#FF451322" />
+                <item android:offset="0.0" android:color="#FFB0283F" />
+                <item android:offset="0.55" android:color="#FF8C1A30" />
+                <item android:offset="1.0" android:color="#FF661222" />
             </gradient>
         </aapt:attr>
     </path>
