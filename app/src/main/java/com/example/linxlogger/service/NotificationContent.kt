@@ -30,12 +30,18 @@ data class NotificationContent(
      * current, reliable reading and no status text, so the row never gets crowded; null = hidden.
      */
     val delta: Double? = null,
+    /** Expanded view: last 3 h as (epoch ms, mmol), severe readings left out. */
+    val chart: List<Pair<Long, Double>> = emptyList(),
+    /** Right end of the chart: now, rounded down to the minute (so the picture changes at most once a minute). */
+    val chartEndMillis: Long = 0,
 )
 
 object NotificationContentBuilder {
 
     /** Readings older than this are called out as stale. */
     const val STALE_AFTER_MS = 5 * 60_000L
+    /** Hours in the expanded view's chart. */
+    const val CHART_HOURS = 3
 
     fun build(
         state: BleState,
@@ -79,6 +85,14 @@ object NotificationContentBuilder {
         val delta = if (latest != null && !grey && text.isEmpty()) {
             GlucoseDelta.of(readings.takeLast(30).map { DeltaPoint(it.epochMillis, it.mmol, it.record.annunciation.isSevere) })
         } else null
-        return NotificationContent(title, text, latest?.epochMillis, stale || state !is BleState.Ready, bigValue, range, grey, delta)
+        val chartEnd = nowMillis / 60_000L * 60_000L
+        val chartStart = chartEnd - CHART_HOURS * 3_600_000L
+        val chart = readings.filter { it.epochMillis >= chartStart && !it.record.annunciation.isSevere }
+            .map { it.epochMillis to it.mmol }
+        return NotificationContent(
+            title, text, latest?.epochMillis, stale || state !is BleState.Ready, bigValue, range, grey, delta,
+            chart = chart,
+            chartEndMillis = chartEnd,
+        )
     }
 }

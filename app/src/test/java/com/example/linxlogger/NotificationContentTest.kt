@@ -92,4 +92,17 @@ class NotificationContentTest {
         assertEquals(null, NotificationContentBuilder.build(BleState.WaitingForSensor(1, null), rising(90.0, 112.0), now).delta)
         assertEquals(null, NotificationContentBuilder.build(BleState.Ready, readings().takeLast(12), now).delta)  // only 11 min of data
     }
+
+    @Test fun chartHoldsTheLastThreeHoursWithoutSevere() {
+        val rs = (0..240).map { i ->   // 4 h, one per minute, the last one now; one severe reading
+            val status = if (i == 200) 0x08 else 0
+            GlucoseReading(CgmRecord(1000 + i, 100.0, status, 0, 0, true), now - (240 - i) * 60_000L)
+        }
+        val c = NotificationContentBuilder.build(BleState.Ready, rs, now + 30_000)
+        val end = (now + 30_000) / 60_000 * 60_000
+        assertEquals(end, c.chartEndMillis)                 // rounded down to the minute
+        val inWindow = rs.count { it.epochMillis >= end - 3 * 3_600_000L }
+        assertEquals(inWindow - 1, c.chart.size)            // the severe reading is left out
+        assertFalse(c.chart.any { it.first == now - 40 * 60_000L })
+    }
 }

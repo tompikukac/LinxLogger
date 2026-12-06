@@ -67,7 +67,7 @@ class GlucoseService : Service() {
         val controller = (application as LinxApp).controller
         val initial = NotificationContentBuilder.build(
             controller.state.value, controller.readings.value, System.currentTimeMillis(),
-            controller.session.value?.status?.isSevere == true
+            controller.session.value?.status?.isSevere == true,
         )
         ServiceCompat.startForeground(
             this, NOTIFICATION_ID, buildNotification(this, initial),
@@ -157,8 +157,8 @@ class GlucoseService : Service() {
             else -> ContextCompat.getColor(context, R.color.notification_burgundy) to android.graphics.Color.WHITE
         }
 
-        private fun glucoseView(context: Context, c: NotificationContent) =
-            RemoteViews(context.packageName, R.layout.notification_glucose).apply {
+        private fun glucoseView(context: Context, c: NotificationContent, layout: Int = R.layout.notification_glucose) =
+            RemoteViews(context.packageName, layout).apply {
                 val (bg, fg) = colours(context, c)
                 setInt(R.id.root, "setBackgroundColor", bg)
                 setTextColor(R.id.value, fg)
@@ -190,6 +190,18 @@ class GlucoseService : Service() {
                 }
             }
 
+        /** Expanded view: the folded row + last 3 h chart over the full width. */
+        private fun bigView(context: Context, c: NotificationContent) =
+            glucoseView(context, c, R.layout.notification_glucose_big).apply {
+                val (bg, _) = colours(context, c)
+                if (c.chart.size >= 2) {
+                    setImageViewBitmap(R.id.chart, NotificationBitmaps.chart(context, c.chart, c.chartEndMillis, bg))
+                    setViewVisibility(R.id.chart, View.VISIBLE)
+                } else {
+                    setViewVisibility(R.id.chart, View.GONE)
+                }
+            }
+
         private fun buildNotification(context: Context, c: NotificationContent) =
             NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_glucose)
@@ -200,7 +212,7 @@ class GlucoseService : Service() {
                 // notifications; the layout's own background covers launchers that ignore it.
                 .setStyle(NotificationCompat.DecoratedCustomViewStyle())
                 .setCustomContentView(glucoseView(context, c))
-                .setCustomBigContentView(glucoseView(context, c))
+                .setCustomBigContentView(bigView(context, c))
                 .setColor(colours(context, c).first)
                 .setColorized(true)
                 .setOngoing(true)
