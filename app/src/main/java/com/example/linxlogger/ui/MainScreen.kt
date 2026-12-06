@@ -15,9 +15,9 @@ import com.example.linxlogger.R
 import com.example.linxlogger.ui.theme.OnTitleBar
 import com.example.linxlogger.ui.theme.TitleBar
 
-private enum class Tab(val label: String) { GLUCOSE("Glucose"), VARIABILITY("Variability"), GMI("GMI"), AGP("AGP"), SENSOR("Sensor"), SETTINGS("Settings") }
+private enum class Tab(val label: String) { GLUCOSE("Glucose"), STATS("Stats"), SETTINGS("Settings") }
 
-/** App shell: bottom navigation with Glucose (default) · Variability · GMI · AGP · Sensor · Settings. */
+/** App shell: bottom navigation with Glucose (default) · Stats (sub-tabs Variability · GMI · AGP) · Settings (sensor + event log inside). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
@@ -48,6 +48,19 @@ fun MainScreen(
     // Current measurement colour: value card and top bar (all tabs) share it.
     val measurement = rememberMeasurementStyle(readings, session)
 
+    var tab by rememberSaveable { mutableStateOf(Tab.GLUCOSE) }
+    // Chart range button (2 / 8 / 24 h), kept while switching tabs.
+    var chartHours by rememberSaveable { mutableIntStateOf(24) }
+    // Variability tab: period and trend length, kept while switching tabs.
+    var cvPeriod by rememberSaveable { mutableIntStateOf(14) }
+    var cvTrend by rememberSaveable { mutableIntStateOf(30) }
+    var gmiPeriod by rememberSaveable { mutableIntStateOf(90) }
+    var agpPeriod by rememberSaveable { mutableIntStateOf(14) }
+    // Stats sub-page, kept while switching tabs.
+    var statsPage by rememberSaveable { mutableStateOf(StatsPage.VARIABILITY) }
+    // Settings → Event log: full screen with a back arrow.
+    var showLog by rememberSaveable { mutableStateOf(false) }
+
     if (showPicker) {
         DevicePickerScreen(
             candidates = candidates,
@@ -60,21 +73,22 @@ fun MainScreen(
         return
     }
 
-    var tab by rememberSaveable { mutableStateOf(Tab.GLUCOSE) }
-    // Chart range button (2 / 8 / 24 h), kept while switching tabs.
-    var chartHours by rememberSaveable { mutableIntStateOf(24) }
-    // Variability tab: period and trend length, kept while switching tabs.
-    var cvPeriod by rememberSaveable { mutableIntStateOf(14) }
-    var cvTrend by rememberSaveable { mutableIntStateOf(30) }
-    var gmiPeriod by rememberSaveable { mutableIntStateOf(90) }
-    var agpPeriod by rememberSaveable { mutableIntStateOf(14) }
+    if (showLog) {
+        EventLogScreen(log = log, onBack = { showLog = false })
+        return
+    }
+
     // Back from another tab returns to the glucose screen before leaving the app.
     BackHandler(enabled = tab != Tab.GLUCOSE) { tab = Tab.GLUCOSE }
 
     Scaffold(
         topBar = {
             LinxTopBar(
-                title = if (tab == Tab.GLUCOSE) "Linx Logger" else tab.label,
+                title = when (tab) {
+                    Tab.GLUCOSE -> "Linx Logger"
+                    Tab.STATS -> statsPage.label
+                    else -> tab.label
+                },
                 containerColor = measurement.container ?: TitleBar,
                 contentColor = measurement.content ?: OnTitleBar,
             )
@@ -93,10 +107,7 @@ fun MainScreen(
                             }) {
                                 when (t) {
                                     Tab.GLUCOSE -> Icon(painterResource(R.drawable.ic_stat_glucose), contentDescription = null)
-                                    Tab.VARIABILITY -> Icon(painterResource(R.drawable.ic_nav_variability), contentDescription = null)
-                                    Tab.GMI -> Icon(painterResource(R.drawable.ic_nav_gmi), contentDescription = null)
-                                    Tab.AGP -> Icon(painterResource(R.drawable.ic_nav_agp), contentDescription = null)
-                                    Tab.SENSOR -> Icon(painterResource(R.drawable.ic_nav_bluetooth), contentDescription = null)
+                                    Tab.STATS -> Icon(painterResource(R.drawable.ic_nav_stats), contentDescription = null)
                                     Tab.SETTINGS -> Icon(Icons.Filled.Settings, contentDescription = null)
                                 }
                             }
@@ -109,21 +120,28 @@ fun MainScreen(
         val modifier = Modifier.fillMaxSize().padding(padding)
         when (tab) {
             Tab.GLUCOSE -> GlucoseScreen(state, readings, session, storedCount, measurement, sync, averages, chartHours, { chartHours = it }, modifier)
-            Tab.VARIABILITY -> VariabilityScreen(variability, cvPeriod, { cvPeriod = it }, cvTrend, { cvTrend = it }, modifier)
-            Tab.GMI -> GmiScreen(variability, gmiPeriod, { gmiPeriod = it }, modifier)
-            Tab.AGP -> AgpScreen(agp, agpPeriod, { agpPeriod = it }, modifier)
-            Tab.SENSOR -> SensorScreen(
-                state = state,
-                device = device,
-                session = session,
-                log = log,
-                onConnect = onConnectClick,
-                onDisconnect = onDisconnectClick,
-                onChangeSensor = viewModel::openPicker,
-                onRefresh = viewModel::refreshNow,
-                modifier = modifier,
-            )
+            Tab.STATS -> StatsScreen(statsPage, { statsPage = it }, { page ->
+                val m = Modifier.fillMaxSize()
+                when (page) {
+                    StatsPage.VARIABILITY -> VariabilityScreen(variability, cvPeriod, { cvPeriod = it }, cvTrend, { cvTrend = it }, m)
+                    StatsPage.GMI -> GmiScreen(variability, gmiPeriod, { gmiPeriod = it }, m)
+                    StatsPage.AGP -> AgpScreen(agp, agpPeriod, { agpPeriod = it }, m)
+                }
+            }, modifier)
             Tab.SETTINGS -> SettingsScreen(
+                sensor = {
+                    SensorSection(
+                        state = state,
+                        device = device,
+                        session = session,
+                        log = log,
+                        onConnect = onConnectClick,
+                        onDisconnect = onDisconnectClick,
+                        onChangeSensor = viewModel::openPicker,
+                        onRefresh = viewModel::refreshNow,
+                        onOpenLog = { showLog = true },
+                    )
+                },
                 powerStatus,
                 alarmSettings, alarmPermissions,
                 onAlarmChange = viewModel::setAlarmRule,

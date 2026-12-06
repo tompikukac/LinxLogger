@@ -1,6 +1,9 @@
 package com.example.linxlogger.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,9 +22,12 @@ import com.example.linxlogger.device.CgmDevice
 import java.text.SimpleDateFormat
 import java.util.*
 
-/** Tab 2: everything Bluetooth — connection state, sensor, connect/disconnect, event log. */
+/**
+ * Sensor section at the top of Settings (was its own tab until 2026-12-06): connection state,
+ * sensor, Connect / Disconnect, Refresh, and the event log as a row that opens [EventLogScreen].
+ */
 @Composable
-fun SensorScreen(
+fun SensorSection(
     state: BleState,
     device: CgmDevice?,
     session: SessionInfo?,
@@ -30,9 +36,9 @@ fun SensorScreen(
     onDisconnect: () -> Unit,
     onChangeSensor: () -> Unit,
     onRefresh: () -> Unit,
-    modifier: Modifier = Modifier,
+    onOpenLog: () -> Unit,
 ) {
-    Column(modifier = modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         StatusCard(state = state, device = device, session = session, onChangeSensor = onChangeSensor)
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -67,8 +73,47 @@ fun SensorScreen(
             }
         }
 
-        Text("Event log", style = MaterialTheme.typography.titleSmall)
-        EventLog(log = log, modifier = Modifier.weight(1f))
+        // Event log: one clickable row; the full log opens on its own screen.
+        Card(onClick = onOpenLog, modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Event log", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        log.lastOrNull() ?: "No events yet",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    "${log.size} ›",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 8.dp)
+                )
+            }
+        }
+    }
+}
+
+/** Full-screen event log (from Settings → Event log); Back or the arrow returns. */
+@Composable
+fun EventLogScreen(log: List<String>, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    Scaffold(
+        topBar = {
+            LinxTopBar(
+                title = "Event log",
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+            )
+        }
+    ) { padding ->
+        EventLog(log = log, modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp))
     }
 }
 

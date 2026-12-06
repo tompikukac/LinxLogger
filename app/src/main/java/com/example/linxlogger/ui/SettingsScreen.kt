@@ -16,9 +16,10 @@ import com.example.linxlogger.power.PowerStatus
 import com.example.linxlogger.upload.SyncStatus
 import com.example.linxlogger.upload.UploadConfig
 
-/** Tab 3: general settings — alarms, server upload, background running, storage. */
+/** Settings tab: sensor (connection + event log), alarms, server upload, background running, storage. */
 @Composable
 fun SettingsScreen(
+    sensor: @Composable () -> Unit,
     powerStatus: PowerStatus,
     alarmSettings: AlarmSettings?,
     alarmPermissions: AlarmPermissions,
@@ -38,6 +39,9 @@ fun SettingsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        Text("Sensor", style = MaterialTheme.typography.titleSmall)
+        sensor()
+
         Text("Alarms", style = MaterialTheme.typography.titleSmall)
         AlarmCard(alarmSettings, alarmPermissions, onAlarmChange, onTestAlarm)
 

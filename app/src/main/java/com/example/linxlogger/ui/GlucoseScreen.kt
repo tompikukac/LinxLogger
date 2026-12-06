@@ -175,7 +175,7 @@ private fun SyncLine(sync: SyncStatus) {
     )
 }
 
-/** One line under the value when readings aren't flowing — details live on the Sensor tab. */
+/** One line under the value when readings aren't flowing — details live in Settings → Sensor. */
 @Composable
 private fun ConnectionHint(state: BleState) {
     val text = when (state) {
@@ -183,8 +183,8 @@ private fun ConnectionHint(state: BleState) {
         is BleState.Connecting, is BleState.DiscoveringServices, is BleState.Connected -> "Connecting to the sensor…"
         is BleState.WaitingForSensor -> "Waiting for the Linx app to reconnect to the sensor"
         is BleState.BluetoothOff -> "Bluetooth is off"
-        is BleState.SessionEnded -> "Sensor session ended — see the Sensor tab"
-        is BleState.Disconnected -> "Not connected — connect on the Sensor tab"
+        is BleState.SessionEnded -> "Sensor session ended — see Settings → Sensor"
+        is BleState.Disconnected -> "Not connected — connect in Settings → Sensor"
         is BleState.Error -> "Error: ${state.message}"
     }
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)

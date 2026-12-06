@@ -184,10 +184,11 @@ LinxLogger/
 │       │           ├── theme/           # Color.kt ("Muted Wine" palette), Theme.kt (fixed dark scheme), Type.kt
 │       │           ├── LinxTopBar.kt    # top bar with the drop icon (all screens); colour passed in, status-bar icon contrast
 │       │           ├── MeasurementStyle.kt # current reading → range colour / stale grey, shared by value card + top bar
-│       │           ├── MainScreen.kt    # shell: bottom navigation Glucose (default) · Variability · GMI · AGP · Sensor · Settings (6 tabs — to be rearranged, user 2026-12-06), picker overlay, Back → Glucose
-│       │           ├── VariabilityScreen.kt # tab 2 (2026-12-06, from the Grafana-style sketch): period 7/14/30/90 d, big CV + traffic-light strip, SD, mean + GMI (≥ 14 d), this vs previous 7 days, CV trend 30/60/90 d (daily dots + rolling 7-day line), explanation
-│       │           ├── GmiScreen.kt     # tab 3 (2026-12-06, from the GMI dashboard sketch): period 14/30/90 d, big GMI + mmol/mol + traffic-light strip (< 7 / 7–8 / > 8 %), disclaimer, data sufficiency ring (covered days of 90), GMI per period, 90-day average trend (daily dots + 14-day line, GMI 7/8 % lines), monthly GMI bars (12 months, ≥ 14 covered days, running month faded), GMI → mmol/mol table
-│       │           ├── AgpScreen.kt     # tab 4 (2026-12-06, from the AGP dashboard sketch): period 14/30/90 d, summary (covered days, average, GMI, CV), AGP chart (median, 25–75 / 5–95 % bands, 0–22 mmol/L, 3.0/3.9/10.0 lines, night 23–06 + meal zones 7–9/12–14/18–20), five consensus TIR bands donut + table with goals, note
+│       │           ├── MainScreen.kt    # shell: bottom navigation Glucose (default) · Stats · Settings (3 tabs since 2026-12-06: Variability/GMI/AGP as Stats sub-tabs, Sensor merged into Settings; tab state declared before the overlays so it survives them), picker + event-log overlays, Back → Glucose
+│       │           ├── VariabilityScreen.kt # Stats sub-page (2026-12-06, from the Grafana-style sketch): period 7/14/30/90 d, big CV + traffic-light strip, SD, mean + GMI (≥ 14 d), this vs previous 7 days, CV trend 30/60/90 d (daily dots + rolling 7-day line), explanation
+│       │           ├── GmiScreen.kt     # Stats sub-page (2026-12-06, from the GMI dashboard sketch): period 14/30/90 d, big GMI + mmol/mol + traffic-light strip (< 7 / 7–8 / > 8 %), disclaimer, data sufficiency ring (covered days of 90), GMI per period, 90-day average trend (daily dots + 14-day line, GMI 7/8 % lines), monthly GMI bars (12 months, ≥ 14 covered days, running month faded), GMI → mmol/mol table
+│       │           ├── AgpScreen.kt     # Stats sub-page (2026-12-06, from the AGP dashboard sketch): period 14/30/90 d, summary (covered days, average, GMI, CV), AGP chart (median, 25–75 / 5–95 % bands, 0–22 mmol/L, 3.0/3.9/10.0 lines, night 23–06 + meal zones 7–9/12–14/18–20), five consensus TIR bands donut + table with goals, note
+│       │           ├── StatsScreen.kt   # Stats tab (layout A, 2026-12-06): TabRow Variability · GMI · AGP + HorizontalPager (swipe); page kept in MainScreen, title bar shows the page name
 │       │           ├── SegmentedChoice.kt # small segmented buttons (chart range, periods)
 │       │           ├── TimeInRangeCard.kt # 24 h time in range: vertical 92 dp bar, 4 bands (low/mid/mid-high/high), ranges left, % right aligned to the segments, bracket = 3.9–10.0 (2026-12-06)
 │       │           ├── AveragesCard.kt  # 24 h + overnight (03–07) averages on a 3–10 scale, typical range shaded (layout D, 2026-12-05)
@@ -197,8 +198,8 @@ LinxLogger/
 │       │           ├── GlucoseChart.kt  # Canvas line chart, viewport from ChartViewport (range buttons + pinch/drag/double-tap; vertical drags left to the page scroll), line coloured by range, target band 3.9–10.0, breaks at gaps, 3-h time labels
 │       │           ├── ChartMath.kt     # pure: y range (≥ 3–12), y ticks, gap segments, range runs (split at boundaries), local-hour time ticks (DST-safe)
 │       │           ├── GlucoseRange.kt  # pure: 6 bands for the measurement colour (on the displayed value)
-│       │           ├── SensorScreen.kt  # tab 2: status card + sensor day, Connect/Disconnect, Refresh, event log
-│       │           ├── SettingsScreen.kt # tab 3: alarms (AlarmCard), server upload (UploadCard), background running (PowerCard), storage, version
+│       │           ├── SensorScreen.kt  # SensorSection (top of Settings since 2026-12-06: status card + sensor day, Connect/Disconnect, Refresh, Event log row) + EventLogScreen (full screen, back arrow / BackHandler); the Sensor tab is gone
+│       │           ├── SettingsScreen.kt # last tab: sensor section (slot), alarms (AlarmCard), server upload (UploadCard), background running (PowerCard), storage, version
 │       │           ├── AlarmCard.kt     # alarm switches, threshold/snooze steppers, test, sound settings, permission warnings
 │       │           ├── DevicePicker.kt  # sensor picker screen (full-screen overlay)
 │       │           └── PowerCard.kt     # rememberPowerStatus() + background-running card (red badge on Settings tab when not OK)
