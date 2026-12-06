@@ -34,6 +34,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val averages: StateFlow<com.example.linxlogger.stats.GlucoseAverages> = controller.averages
     val variability: StateFlow<com.example.linxlogger.stats.VariabilityData> = controller.variability
     val agp: StateFlow<Map<Int, com.example.linxlogger.stats.AgpResult>?> = controller.agp
+    val tir: StateFlow<Map<Int, com.example.linxlogger.stats.TirPeriod>?> = controller.tir
     val chartHistory: StateFlow<List<Pair<Long, Double>>> = controller.chartHistory
     val storage: StateFlow<StorageStats> = controller.storage
     val log: StateFlow<List<String>> = controller.log

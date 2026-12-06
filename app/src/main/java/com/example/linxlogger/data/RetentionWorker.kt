@@ -20,9 +20,8 @@ class RetentionWorker(context: Context, params: WorkerParameters) : CoroutineWor
         val c = applicationContext.container
         val keepUnuploaded = c.uploadStore.config() != null
         val r = RetentionJob(c.database.retentionDao(), keepUnuploaded = keepUnuploaded).run()
-        if (r.hoursRolledUp > 0 || r.daysRolledUp > 0) {
-            Log.i(TAG, "Retention: ${r.rawDeleted} readings → ${r.hoursRolledUp} hourly, " +
-                "${r.hourlyDeleted} hourly → ${r.daysRolledUp} daily")
+        if (r.hoursRolledUp > 0) {
+            Log.i(TAG, "Retention: ${r.rawDeleted} readings → ${r.hoursRolledUp} hourly")
         } else Log.d(TAG, "Retention: nothing to do")
         Result.success()
     } catch (e: Exception) {

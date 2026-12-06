@@ -29,7 +29,7 @@ class SettingsSummaryTest {
     )
 
     @Test fun storageGroupsThousandsAndHidesEmptyTiers() {
-        assertEquals("3 745 readings", SettingsSummary.storage(3745, 0, 0))
-        assertEquals("20 160 readings · 1 104 hourly · 30 daily", SettingsSummary.storage(20160, 1104, 30))
+        assertEquals("3 745 readings", SettingsSummary.storage(3745, 0))
+        assertEquals("129 600 readings · 1 104 hourly", SettingsSummary.storage(129600, 1104))
     }
 }

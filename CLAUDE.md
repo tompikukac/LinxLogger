@@ -161,13 +161,13 @@ LinxLogger/
 │       │       │   ├── Backfill.kt        # pure: RACP start offset (resume / initial 3 h / 24 h cap)
 │       │       │   └── Trend.kt           # trend arrow from recent readings
 │       │       ├── data/
-│       │       │   ├── AppDatabase.kt     # Room DB v4 (singleton, MIGRATION_1_2, _2_3, _3_4), schemas exported to app/schemas/
+│       │       │   ├── AppDatabase.kt     # Room DB v5 (singleton, MIGRATION_1_2 … _4_5), schemas exported to app/schemas/
 │       │       │   ├── ReadingEntity.kt   # readings table, PK (session start, time offset)
 │       │       │   ├── ReadingDao.kt      # insert-ignore, observe session, max offset
-│       │       │   ├── Retention.kt       # pure: 14 d raw / 60 d hourly / daily boundaries, aggregation (M9)
-│       │       │   ├── AggregateEntities.kt # readings_hourly + readings_daily (+ sumSqMgdl since v4)
-│       │       │   ├── RetentionDao.kt    # per-bucket roll-up transactions, tier counts
-│       │       │   ├── RetentionJob.kt    # applies the rules bucket by bucket (idempotent)
+│       │       │   ├── Retention.kt       # pure: 90 d raw → hourly forever (no daily since v5), aggregation + `TirCounts` (M9, revised 2026-12-06)
+│       │       │   ├── AggregateEntities.kt # readings_hourly (+ sumSqMgdl since v4, 5 TIR band counts since v5)
+│       │       │   ├── RetentionDao.kt    # per-hour roll-up transactions, tier counts, moments
+│       │       │   ├── RetentionJob.kt    # applies the rules hour by hour (idempotent)
 │       │       │   └── RetentionWorker.kt # WorkManager: daily + on process start
 │       │       ├── device/
 │       │       │   ├── DeviceScanner.kt   # bonded + connected + scan → candidates
@@ -178,6 +178,7 @@ LinxLogger/
 │       │       ├── alarm/             # M11: AlarmEvaluator (pure) + AlarmText, AlarmSettingsStore, AlarmNotifier (channels),
 │       │       │                      #      GlucoseAlarms (runner), AlarmActionReceiver (snooze), AlarmActivity (full screen)
 │       │       ├── stats/
+│       │       │   ├── DailyTir.kt        # pure: TIR per period (7/14/30/90 calendar days incl. today) + per local day, five `TirBand`s on the displayed value, coverage, severe excluded (`TirPeriod`, `DayTir`)
 │       │       │   ├── TimeInRange.kt     # pure: 24 h low / mid / mid-high / high shares + bar layout
 │       │       │   ├── Variability.kt     # pure: Moments (n, Σ, Σ²), SD/CV/GMI per period (7/14/30/90 d, ≥ 70 %), this vs previous 7 days, daily + rolling-7 CV trend (DST days), CvBand traffic light
 │       │       │   ├── Agp.kt             # pure: 96 local 15-min slots, 5/25/50/75/95th percentiles (≥ 5 readings, circular ±30 min smoothing), TirBand (5 consensus bands on the displayed value), covered days, mean/CV/GMI
@@ -202,7 +203,8 @@ LinxLogger/
 │       │           ├── VariabilityScreen.kt # Stats sub-page (2026-12-06, from the Grafana-style sketch): period 7/14/30/90 d, big CV + traffic-light strip, SD, mean + GMI (≥ 14 d), this vs previous 7 days, CV trend 30/60/90 d (daily dots + rolling 7-day line), explanation
 │       │           ├── GmiScreen.kt     # Stats sub-page (2026-12-06, from the GMI dashboard sketch): period 14/30/90 d, big GMI + mmol/mol + traffic-light strip (< 7 / 7–8 / > 8 %), disclaimer, data sufficiency ring (covered days of 90), GMI per period, 90-day average trend (daily dots + 14-day line, GMI 7/8 % lines), monthly GMI bars (12 months, ≥ 14 covered days, running month faded), GMI → mmol/mol table
 │       │           ├── AgpScreen.kt     # Stats sub-page (2026-12-06, from the AGP dashboard sketch): period 14/30/90 d, summary (covered days, average, GMI, CV), AGP chart (median, 25–75 / 5–95 % bands, 0–22 mmol/L, 3.0/3.9/10.0 lines, night 23–06 + meal zones 7–9/12–14/18–20), five consensus TIR bands donut + table with goals, note
-│       │           ├── StatsScreen.kt   # Stats tab (layout A, 2026-12-06): TabRow AGP · Variability · GMI (AGP first, default page) + HorizontalPager (swipe); page kept in MainScreen, title bar shows the page name
+│       │           ├── TirScreen.kt     # Stats sub-page TIR (M15 item 16, 2026-12-06): period 7/14/30/90 d (calendar days incl. today), big % in range + coverage / collecting text, stacked bar, five consensus bands with time/day + goals (`goal` shared with AGP), per-day stacked bars (% in range on top for ≤ 14 d, today and days < 70 % faded, baseline), note
+│       │           ├── StatsScreen.kt   # Stats tab (layout A, 2026-12-06): TabRow AGP · TIR · Variability · GMI (AGP first, default page) + HorizontalPager (swipe); page kept in MainScreen, title bar shows the page name
 │       │           ├── SegmentedChoice.kt # small segmented buttons (chart range, periods)
 │       │           ├── TimeInRangeCard.kt # 24 h time in range: vertical 92 dp bar, 4 bands (low/mid/mid-high/high), ranges left, % right aligned to the segments, bracket = 3.9–10.0 (2026-12-06)
 │       │           ├── AveragesCard.kt  # 24 h + overnight (03–07) averages on a 3–10 scale, typical range shaded (layout D, 2026-12-05)
@@ -232,15 +234,16 @@ LinxLogger/
 │           ├── NotificationContentTest.kt # notification text
 │           ├── PowerAdviceTest.kt     # vendor detection + battery steps
 │           ├── PersistenceTest.kt     # backfill offsets + entity mapping
-│           ├── RetentionTest.kt       # retention boundaries, DST days, weighting, severe exclusion
+│           ├── RetentionTest.kt       # 90-day boundary, weighting, severe exclusion, sensor label
 │           ├── AveragesTest.kt        # averages, coverage, severe exclusion, night window incl. DST
 │           ├── SensorTimeLeftTest.kt # wording per range, urgency, ended, unknown end
 │           ├── GlucoseDeltaTest.kt # change bands + float noise, displayed-value difference, 13–17 min window, severe, signed text
+│           ├── DailyTirTest.kt        # band counts on the displayed value, per-day bars + totals + coverage, severe excluded, aggregate TIR counts merge (unknown stays unknown)
 │           ├── AgpTest.kt             # percentiles, consensus bands, local slots, flat/spread profiles, severe + thin slots, period window
 │           ├── VariabilityTest.kt     # moments/merge, CV + GMI traffic lights on the displayed value, period coverage + GMI, week comparison, daily/rolling trend + 14-day mean, monthly GMI, DST day, retention Σ²
 │           ├── AlarmEvaluatorTest.kt  # alarm thresholds, in-a-row rule, hysteresis, snooze/re-alert, stale/severe, backfill, signal loss, texts
 │           └── UploadTest.kt          # URL/secret/name rules, Nightscout mapping, HTTP results, batches + trend, status text, upload guard
-│       └── androidTest/…/             # on device: ReadingDaoTest, MigrationTest (v1→v2→v3→v4), RetentionJobTest (90 days synthetic), UploadSyncTest (fake server)
+│       └── androidTest/…/             # on device: ReadingDaoTest, MigrationTest (v1→…→v5), RetentionJobTest (100 days synthetic → 90 d raw + 240 hourly with TIR counts), UploadSyncTest (fake server)
 ```
 
 ## Server Project (InfluxDB + Grafana; Nightscout optional)
@@ -293,7 +296,7 @@ server/
 ### Disaster recovery
 `git clone` + fill `server/influx/.env` + `./setup.sh` = **full restore of the configuration** (bucket, tokens, datasource, dashboard), no manual steps. **Data:**
 - **InfluxDB** is the original: regular `influx backup` (operator token, via `backup.sh` / scheduled) and Hyper Backup of InfluxDB's data folder; restore with `influx restore`.
-- Without a backup, the phones re-send what they still hold (14 days raw, up to 60 days if not yet uploaded — "Re-sync all").
+- Without a backup, the phones re-send what they still hold (90 days raw, up to 180 days if not yet uploaded — "Re-sync all").
 - New tokens after a restore ⇒ the phones need the new write token (Settings).
 
 ## Milestones
@@ -374,7 +377,7 @@ Order and dependencies — **the table is in execution order: M11 → M14 → M1
 
 | # | Milestone | Depends on | Why this order |
 |---|---|---|---|
-| M9 | Data retention & downsampling | M8 | Keeps the DB small; the 14-day raw window is the buffer for infrequent uploads (M10b) |
+| M9 | Data retention & downsampling | M8 | Keeps the DB small; the 90-day raw window (14 days until 2026-12-06) is the buffer for infrequent uploads (M10b) |
 | M10a | Server: Nightscout in Docker on the dev notebook, one instance per user | — | Server built and tested on its own (scripts, browser) before any app code |
 | M10b | App → server upload: multi-user, incremental | M8, M9, M10a | First server integration in the app; upload happens when phone and notebook are home |
 | M11 | Low / high glucose alarms (implemented 2026-12-05) | M8 | Independent of the server. Uses the existing Settings tab; prioritised before the server moves (user, 2026-12-04) |
@@ -386,27 +389,22 @@ Order and dependencies — **the table is in execution order: M11 → M14 → M1
 | M16 | Extras: CSV export, mg/dL toggle | M15 | Lowest priority |
 | T | Testing track (independent) | — | Run any time; items unlock as milestones land |
 
-### M9 — Data Retention & Downsampling (implemented 2026-12-04, verified with on-device tests)
+### M9 — Data Retention & Downsampling (implemented 2026-12-04, **revised 2026-12-06**, verified with on-device tests)
 Keep the database bounded while keeping full detail where it matters.
 
-**Implementation:** pure rules in `data/Retention.kt` (boundaries, local days, `aggregate` excluding severe, weighted `Aggregate.merge`); tables `HourlyEntity` (PK `hourStartMillis`) / `DailyEntity` (PK `localDate`, index `dayStartMillis`) in `AggregateEntities.kt`; `RetentionDao` with one `@Transaction` per bucket (`rollUpHour`, `rollUpDay`: aggregate → merge into an existing row → upsert → delete sources); `RetentionJob` walks the data bucket by bucket (gaps skipped); `RetentionWorker` (WorkManager 2.10) daily + once per process start (`LinxApp.onCreate`). `AppDatabase` is now a process singleton (`AppDatabase.get`) shared by the controller and the worker. Raw boundary = whole UTC hour ≥ 14 days ago (raw kept 14 d to 14 d + 59 min). Settings tab shows the row count per tier.
-**Verified:** real DB migrated v1 → v2 on the phone (692 readings intact, polling resumed); `MigrationTest` (`MigrationTestHelper`, schemas are androidTest assets) and `RetentionJobTest` (90 days synthetic in memory: 20 160 raw / 1 116 hourly / 30 daily, DST day = 1 500 readings, severe excluded, second run no-op) pass on the device. Not yet observed: the first real roll-up (data is < 1 day old; first hourly rows on 18 Dec).
+**Revised 2026-12-06 (M15 item 16, user decision after a size estimate):** raw readings are kept **90 days** (AGP and TIR need every reading; 90 d is their longest period), then **hourly aggregates forever** with the five TIR band counts — **no daily level** any more. Estimated ~18 MB raw (constant) + ~0.9 MB/year hourly ⇒ ~27 MB after 10 years. Alternatives considered: 180 days raw (~44 MB after 10 y — rejected, nothing in the app uses 91–180 d in detail), everything raw forever (~75 MB/year — rejected), the old 14 d / 60 d hourly / daily (~3 MB, but TIR/AGP limited to 14 days). The retention period is one constant (`Retention.RAW_KEEP_DAYS`).
 
 | Age of reading | Stored as | Rows (approx.) |
 |---|---|---|
-| 0 – 14 days | **raw, 1 per minute** (`readings`, unchanged) | ≤ 20 160 |
-| 14 – 60 days | **hourly** aggregate (`readings_hourly`) | ≤ 1 104 |
-| > 60 days | **daily** aggregate (`readings_daily`), kept forever | 365 / year |
+| 0 – 90 days | **raw, 1 per minute** (`readings`) | ≤ 129 600 |
+| > 90 days | **hourly** aggregate (`readings_hourly`), kept forever | 8 760 / year |
 
-Steady state ≈ 2–3 MB instead of ~0.2 MB/day growing forever.
-- **Aggregate columns:** bucket start, `avgMgdl`, `minMgdl`, `maxMgdl`, `count` (coverage — 60 = full hour), `sensorMac`. Min/max keep highs and lows visible after averaging.
-- **Buckets:** hourly = UTC epoch hour (DST-proof). Daily = **local calendar day** (store the local date, e.g. `2026-12-04`, plus its start millis; DST days have 23/25 h). Daily is built from hourly rows, weighted by `count`.
-- **Excluded from averages:** CRC failures (never stored) and readings flagged **severe** (`SensorStatus.isSevere`).
-- **Job:** WorkManager periodic (daily) + once on app start; idempotent. In one transaction per bucket: write the aggregate, then delete its source rows. Only complete buckets older than the boundary are processed.
-- **Upload guard (added in M10b, ✅ implemented):** raw readings that are **not yet uploaded** are not downsampled at 14 days; they're kept raw until uploaded, hard cap 60 days. **Decided 2026-12-04: keep raw until uploaded** (strict 14-day rule rejected); only while upload is configured. M9 applies the strict 14-day rule (there is no upload yet); M10b adds the `uploadedAt` condition to `RetentionDao.oldestRawBefore`/`rollUpHour`.
-- **Room migration v1 → v2** (adds the two tables) with a `MigrationTestHelper` test. Never destructive.
-- UI: the 24 h history keeps reading raw rows. Longer ranges come in M15.
-- **Done when:** unit tests cover bucket boundaries, DST days, weighting and severe exclusion; migration test passes on the device; a DB seeded with 90 days of synthetic data ends up with the expected row counts and no raw row older than 14 days.
+**Implementation:** pure rules in `data/Retention.kt` (`rawBoundary`, `canRollUpHour`, `aggregate` excluding severe, weighted `Aggregate.merge`, `TirCounts` = readings per `TirBand` on the displayed value); table `HourlyEntity` (PK `hourStartMillis`; `avgMgdl`, `minMgdl`, `maxMgdl`, `count` (60 = full hour), `sensorMac`, `sumSqMgdl` (v4), `veryLowCount`/`lowCount`/`inRangeCount`/`highCount`/`veryHighCount` (v5; NULL = unknown, `tir` null unless all five are set)); `RetentionDao.rollUpHour` = one `@Transaction` per hour (aggregate → merge into an existing row → upsert → delete raw); `RetentionJob` walks the data hour by hour (gaps skipped); `RetentionWorker` (WorkManager 2.10) daily + once per process start. `AppDatabase` is a process singleton. Raw boundary = whole UTC hour ≥ 90 days ago. Settings › Storage shows readings + hourly summaries.
+- **Buckets:** UTC epoch hours (DST-proof). Local days, weeks and months are summed from hours in the stats code.
+- **Excluded from aggregates:** CRC failures (never stored) and readings flagged **severe** (`SensorStatus.isSevere`).
+- **Upload guard (M10b, ✅):** while upload is configured, an hour holding readings **not yet uploaded** stays raw until they are uploaded, hard cap **180 days** (was 60). Decided 2026-12-04: keep raw until uploaded.
+- **DB v5 migration (2026-12-06):** adds the five count columns to `readings_hourly` (existing rows NULL) and **drops `readings_daily`** — safe because no daily row existed anywhere (the first roll-up would have been 18 Dec). Real DB migrated on the phone 2026-12-06 (history intact, polling resumed). Never destructive otherwise; never `fallbackToDestructiveMigration`.
+- **Verified:** unit tests (`RetentionTest`, `DailyTirTest`, `UploadGuardTest`); on the device `MigrationTest` (7 tests incl. v4→v5 and v1→v5), `RetentionJobTest` (100 days synthetic: 90 d raw, 240 hourly rows, each with TIR counts summing to its count, severe excluded, second run no-op), `UploadSyncTest` (guard at 100 days). Not yet observed: the first real roll-up (data from 4 Dec 2026 ⇒ early March 2027).
 
 ### M10a — Server: Nightscout in Docker on the Dev Notebook (testable on its own) — ✅ done 2026-12-04
 **Result:** `server/` = `docker-compose.yml` (Mongo 4.4 + `nightscout/cgm-remote-monitor:15.0.9` per user, both native arm64; Mongo port not published), `.env.example` (committed) / `.env` (git-ignored, random secrets generated locally, values with spaces quoted — the scripts source it), `smoke-test.sh`, `seed.sh`, `README.md`. Settings: `AUTH_DEFAULT_ROLES=denied` (nothing readable without the secret; the browser needs ☰ → Authenticate once), `DISPLAY_UNITS=mmol`, `INSECURE_USE_HTTP=true`, minimal plugins. **No sound (user request 2026-12-04):** `ALARM_URGENT_HIGH/HIGH/LOW/URGENT_LOW/TIMEAGO_WARN/TIMEAGO_URGENT=off`, `ERRORCODES_*=off`, `ALARM_TYPES=simple`, `DISABLE: ar2 simplealarms treatmentnotify errorcodes` — `status.json` shows all `alarm*` false and none of those plugins enabled. Note: `ALARM_TYPES=simple` auto-enables `simplealarms`, hence it's in `DISABLE` too. **Range (2026-12-04):** `BG_TARGET_BOTTOM=70`, `BG_TARGET_TOP=180`, `BG_LOW=54`, `BG_HIGH=250` (mg/dL = 3.9 / 10.0 / 3.0 / 13.9 mmol/L, international consensus, same bands as the app) — Nightscout's defaults were 80/180/55/260. Used by Reports → Distribution (TIR/TAR/TBR) and the chart lines.
@@ -454,7 +452,7 @@ The app side, against the server from **M10a**. The server (**self-hosted Nights
 - **Batches:** oldest first, 500 per POST (2 weeks ≈ 20 000 readings ≈ 40 requests). Rows are marked uploaded only after a 2xx.
 - **Trend direction per reading** computed at upload time from the stored 15 min *before* that reading (backfilled readings get their own historical trend).
 - **When:** WorkManager unique work, constraint network CONNECTED, triggered (a) when new readings are stored, (b) periodically every 15 min, (c) by an **"Upload now"** button. Server unreachable (away from home) is **not an error**: status shows "Server not reachable · 1 234 waiting since 3 Dec", retry with backoff (WorkManager exponential, start 30 s, max 5 h, plus the 15-min periodic check).
-- **Retention guard:** see M9 — un-uploaded raw readings aren't downsampled (cap 60 days).
+- **Retention guard:** see M9 — un-uploaded raw readings aren't downsampled (cap 180 days since 2026-12-06, was 60).
 - Readings flagged **severe** are not uploaded (marked as skipped).
 
 #### Nightscout API
@@ -575,9 +573,9 @@ No behaviour change; verified by unit tests + a device run before/after.
 
 ### M15 — UI Review & Refactor
 **Review 2026-12-06** (screenshots of every screen, 17 items agreed in order: 1–9 consistency/empty states/text → 12–13 Settings structure → 15–16 history features, 17 alongside). **✅ Items 1–9 done 2026-12-06:** one "full day" definition everywhere (= a *completed* local day with ≥ 70 % of its readings; AGP no longer counts today, "% active" removed); a period below 70 % says "Collecting data — N % of the last D days recorded, 70 % needed. Ready around <date>" (`collectingText`, date assumes recording continues); charts with < 3 daily points (`MIN_TREND_POINTS`) and the monthly GMI chart without a month show a short message instead; Variability hides SD/mean and the week card without data, GMI hides "GMI by period" without data; all Stats pages open on 14 d; AGP time-in-ranges title names its period (the Glucose card is 24 h, AGP 14 d — that was the 98 vs 97 %); event log title bar in the measurement colour; picker with back arrow + **system Back closes the picker** (it used to leave the app); title "LinxLogger"; Background running in a card; Storage text size; no-break spaces in durations/percentages; GMI table two-line headers, mg/dL column dropped.
-**✅ Items 12–13 done 2026-12-06 (option B, sub-pages — chosen over A, foldable cards):** Settings = Sensor section + menu with summaries → full-screen sub-pages; sensor dot green/amber/red; event log row in plain words; "Refresh now" moved into the event log's top bar. **✅ Item 15 done 2026-12-06 (option A — 7 d / 14 d buttons on the Glucose chart, chosen over a Stats › History page):** only the 14 days of raw readings, no aggregates. Next: item 16 (TIR per day) — to discuss; 17 alongside.
+**✅ Items 12–13 done 2026-12-06 (option B, sub-pages — chosen over A, foldable cards):** Settings = Sensor section + menu with summaries → full-screen sub-pages; sensor dot green/amber/red; event log row in plain words; "Refresh now" moved into the event log's top bar. **✅ Item 15 done 2026-12-06 (option A — 7 d / 14 d buttons on the Glucose chart, chosen over a Stats › History page):** only the 14 days of raw readings, no aggregates. **✅ Item 16 done 2026-12-06:** new Stats › **TIR** sub-tab (7/14/30/90 d, per-day bars) + retention changed to 90 d raw → hourly with TIR counts forever (DB v5, see M9). Next: item 17 alongside; 10, 11, 14 optional.
 - **Review first:** screenshots of every screen and state (connected, waiting, Bluetooth off, session ended, picker, battery card, settings, sync status); list problems; agree the changes with the user before implementing.
-- Likely topics: navigation (e.g. Now · History · Settings), a clearer main screen, **glucose chart**, **long-range history** (14 days raw, 60 days hourly, daily beyond — from M9), event log moved to a **debug screen**, user name visible, empty/error states, dark mode, large-font/accessibility, Compose previews.
+- Likely topics: navigation (e.g. Now · History · Settings), a clearer main screen, **glucose chart**, **long-range history** (90 days raw, then hourly — from M9), event log moved to a **debug screen**, user name visible, empty/error states, dark mode, large-font/accessibility, Compose previews.
 - Split `MainScreen.kt` into per-screen files with a view-state per screen.
 
 #### Glucose statistics (requested 2026-12-04)
@@ -585,9 +583,9 @@ No behaviour change; verified by unit tests + a device run before/after.
 - **TIR graph:** stacked bar per period — very low < 3.0 · low 3.0–3.9 · **in range 3.9–10.0** · high 10.0–13.9 · very high > 13.9 mmol/L (international consensus, same bands as the server's reports; app colours from `GlucoseRange`). Periods: 24 h, 7, 14, 30, 90 days, plus a per-day bar chart to see trends. Show % and hours/day; targets as reference (TIR > 70 %, TBR < 4 %, < 3.0 below 1 %, TAR < 25 %).
 - **Long-term value — estimated HbA1c as GMI** (Glucose Management Indicator, from the mean glucose): `GMI % = 3.31 + 0.02392 × mean mg/dL`; in mmol/mol = `12.71 + 4.70587 × mean mmol/L`. Show both units, the period (default 14 and 90 days), plus mean, SD and CV (target CV ≤ 36 %). Only show GMI with **≥ 14 days and ≥ 70 % coverage** ("not enough data yet" otherwise). Label it clearly as an estimate, not a lab HbA1c.
 - **Variability tab (implemented 2026-12-06):** CV = SD ÷ mean × 100, traffic light on the displayed value: green < 36 %, yellow 36–40 %, red > 40 % (`CvGood/CvBorderline/CvHigh`). SD needs Σ²: **DB v4** adds `sumSqMgdl` (Σ mg/dL², nullable) to `readings_hourly`/`readings_daily`; `Retention.aggregate` fills it, `merge` adds it (null if either side unknown); aggregates from before v4 = NULL and are left out of SD/CV. Raw readings are grouped per UTC hour in SQL (`RetentionDao.rawHourMoments`, severe excluded via `SensorStatus.SEVERE_STATUS_BITS`), plus `hourlyMoments`/`dailyMoments`. Population SD. Periods = rolling windows ending now; a period/week/day/rolling-7 value only with ≥ 70 % coverage; GMI shown for ≥ 14 days. Trend = completed local days (DST days counted with their real length). Recomputed on start + every 10 min (`SensorController.variability`). Real DB migrated v3 → v4 on the phone 2026-12-06 (history intact, polling resumed); `MigrationTest` v3→v4 and v1→v4 pass on the device.
-- **GMI tab (implemented 2026-12-06):** same data as the Variability tab (`VariabilityData`: `periods`, `DayCv.meanMmol`/`rolling14Mmol`, `months` = `MonthGmi` per calendar month, `coveredDays90`). GMI colours on the displayed value via `gmiBand` (green < 7.0, yellow 7.0–8.0, red > 8.0; reuses `CvGood/CvBorderline/CvHigh`). mmol/mol: from the mean (`12.71 + 4.70587 × mmol/L`) for the measured value, `10.929 × (GMI − 2.15)` for the table (≤ 0.1 apart). A month shows a GMI only with ≥ 14 covered days (≥ 70 % of its readings); the running month counts completed days and is faded. Buckets are loaded from the earlier of trend start − 14 days and 12 months back (`Variability.loadFrom`). Daily aggregates before DB v4 would lack Σ² and are skipped — none exist (first roll-up 18 Dec 2026).
-- **AGP tab (implemented 2026-12-06):** `stats/Agp.kt` over **raw readings only** (percentiles need every reading) — `SensorController.agp` loads 90 days of `rawPoints` and computes 14/30/90 d every 10 min. Raw readings are kept 14 days (up to 60 while not uploaded), so 30/90 d show what is stored; "reliable" = ≥ 14 covered days (consensus), otherwise shown with a "Preliminary" note. TIR here uses the **five consensus bands** (very high > 13.9, so it differs from the card's 13.0 alarming red) with colours `TirVeryHigh…TirVeryLow`; AGP bands `AgpMedian`/`AgpBand`; zones `NightZone`/`MealZone`.
-- **Data gap to fix first:** the M9 aggregates store only avg/min/max/count, so TIR can't be computed for readings older than 14 days. Add per-band counts (`veryLowCount`, `lowCount`, `inRangeCount`, `highCount`, `veryHighCount`) to `readings_hourly`/`readings_daily` (Room migration v4 → v5, existing aggregates get NULL = "unknown", new ones are filled by the retention job). GMI/mean/coverage already work from `avgMgdl` × `count`.
+- **GMI tab (implemented 2026-12-06):** same data as the Variability tab (`VariabilityData`: `periods`, `DayCv.meanMmol`/`rolling14Mmol`, `months` = `MonthGmi` per calendar month, `coveredDays90`). GMI colours on the displayed value via `gmiBand` (green < 7.0, yellow 7.0–8.0, red > 8.0; reuses `CvGood/CvBorderline/CvHigh`). mmol/mol: from the mean (`12.71 + 4.70587 × mmol/L`) for the measured value, `10.929 × (GMI − 2.15)` for the table (≤ 0.1 apart). A month shows a GMI only with ≥ 14 covered days (≥ 70 % of its readings); the running month counts completed days and is faded. Buckets are loaded from the earlier of trend start − 14 days and 12 months back (`Variability.loadFrom`). Hourly aggregates before DB v4 would lack Σ² and are skipped — none exist (the daily level was dropped in v5; first hourly roll-up early March 2027).
+- **AGP tab (implemented 2026-12-06):** `stats/Agp.kt` over **raw readings only** (percentiles need every reading) — `SensorController.agp` loads 90 days of `rawPoints` and computes 14/30/90 d every 10 min. Raw readings are kept 90 days (since 2026-12-06), so all three periods use every reading; "reliable" = ≥ 14 covered days (consensus), otherwise shown with a "Preliminary" note. TIR here uses the **five consensus bands** (very high > 13.9, so it differs from the card's 13.0 alarming red) with colours `TirVeryHigh…TirVeryLow`; AGP bands `AgpMedian`/`AgpBand`; zones `NightZone`/`MealZone`.
+- **TIR tab (implemented 2026-12-06, M15 item 16):** Stats sub-tab after AGP (the Glucose page's 24 h TIR card stays). `stats/DailyTir.kt` over the raw readings from the same 90-day load as AGP (`SensorController.rawStats` → `agp` + `tir`, every 10 min): five consensus `TirBand`s (same as AGP's donut), periods 7/14/30/90 = calendar days incl. today (so the totals equal the bars), per-day `DayTir` with coverage; < 70 % coverage ⇒ `collectingText`. The hourly aggregates now carry the band counts (DB v5), so periods longer than 90 days (e.g. 6/12 months, per month) can be added later without losing accuracy — not built yet.
 - Pure `GlucoseStats` (bands, %, mean, SD, CV, GMI, coverage) over raw rows + aggregates, unit-tested (band boundaries on the displayed value like `GlucoseRange`, weighting, coverage, period edges, DST days).
 
 ### M12a — App → InfluxDB Upload + Local Test Stack + `setup.sh`
@@ -620,7 +618,7 @@ Server plan MS1–MS3 (option A, decided 2026-12-05). The app writes straight in
 Server plan MS4. Same repo, same `setup.sh`, Synology values in `.env` — **no new containers**, only configuration in the existing InfluxDB 2.8 + Grafana 10.0.3.
 - **Check first:** InfluxDB/Grafana container names, the Grafana provisioning folder path on the NAS, an InfluxDB admin (all-access) token, the Grafana restart policy.
 - **Run via SSH** (`git clone` into `/volume1/docker/linxlogger`, fill `.env`, `./setup.sh`).
-- **Data migration:** none needed from InfluxDB on the notebook — point each phone at the NAS (URL + token); changing the URL re-sends everything still on the phone (up to 14 days raw / 60 if not uploaded). Optional: `influx backup` on the notebook → `influx restore --bucket` on the NAS to keep test history.
+- **Data migration:** none needed from InfluxDB on the notebook — point each phone at the NAS (URL + token); changing the URL re-sends everything still on the phone (up to 90 days raw / 180 if not uploaded). Optional: `influx backup` on the notebook → `influx restore --bucket` on the NAS to keep test history.
 - **Address:** DHCP reservation for the NAS; phones use `http://<nas-ip>:8086`.
 - **Backup:** scheduled `influx backup` (Task Scheduler running `backup.sh`) into a Hyper Backup folder + the `.env` stored safely outside the NAS (admin token, created tokens).
 - **Done when:** all phones upload to the NAS, the Grafana dashboard on the NAS shows them, a NAS reboot brings everything back by itself, and a **disaster-recovery drill** works (delete the bucket/tokens/provisioning → `setup.sh` + `influx restore` → data and dashboard back, phones only need the new token).

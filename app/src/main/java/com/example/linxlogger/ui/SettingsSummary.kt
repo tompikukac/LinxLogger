@@ -21,13 +21,9 @@ object SettingsSummary {
         return if (on.isEmpty()) "All off" else on.joinToString(" · ")
     }
 
-    /** "3 745 readings · 14 days" (+ the older summaries once there are any). */
-    fun storage(raw: Int, hourly: Int, daily: Int): String {
-        val parts = mutableListOf("${grouped(raw)} readings")
-        if (hourly > 0) parts += "${grouped(hourly)} hourly"
-        if (daily > 0) parts += "${grouped(daily)} daily"
-        return parts.joinToString(" · ")
-    }
+    /** "3 745 readings" (+ the hourly summaries once there are any). */
+    fun storage(raw: Int, hourly: Int): String =
+        if (hourly > 0) "${grouped(raw)} readings · ${grouped(hourly)} hourly" else "${grouped(raw)} readings"
 
     private fun one(v: Double) = String.format(Locale.US, "%.1f", v)
     /** Thin no-break space as thousands separator: "3 745". */

@@ -19,7 +19,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.time.ZoneId
 
 /** Upload loop + retention guard against an in-memory DB and a fake server (no network). */
 @RunWith(AndroidJUnit4::class)
@@ -102,29 +101,28 @@ class UploadSyncTest {
     }
 
     @Test fun retentionKeepsWaitingReadingsRawUntilUploaded() = runTest {
-        val zone = ZoneId.of("UTC")
         val now = 1_800_000_000_000L - 1_800_000_000_000L % Retention.HOUR_MS
         val dao = db.readingDao()
-        // 2 hours of readings 20 days old; the first hour uploaded, the second still waiting.
-        val start = now - 20 * Retention.DAY_MS
+        // 2 hours of readings 100 days old; the first hour uploaded, the second still waiting.
+        val start = now - 100 * Retention.DAY_MS
         dao.insertAll((0 until 120).map { row(it, epoch = start + it * 60_000L) })
         dao.markUploaded(session, (0 until 60).toList(), now)
 
-        val r = RetentionJob(db.retentionDao(), zone, keepUnuploaded = true).run(now)
+        val r = RetentionJob(db.retentionDao(), keepUnuploaded = true).run(now)
         assertEquals(1, r.hoursRolledUp)
         assertEquals(60, db.retentionDao().rawCount())          // the waiting hour stays raw
 
         // Once uploaded, the next run rolls it up too.
         dao.markUploaded(session, (60 until 120).toList(), now)
-        assertEquals(1, RetentionJob(db.retentionDao(), zone, keepUnuploaded = true).run(now).hoursRolledUp)
+        assertEquals(1, RetentionJob(db.retentionDao(), keepUnuploaded = true).run(now).hoursRolledUp)
         assertEquals(0, db.retentionDao().rawCount())
     }
 
     @Test fun retentionIgnoresUploadStateWhenUploadIsOff() = runTest {
         val now = 1_800_000_000_000L - 1_800_000_000_000L % Retention.HOUR_MS
-        val start = now - 20 * Retention.DAY_MS
+        val start = now - 100 * Retention.DAY_MS
         db.readingDao().insertAll((0 until 60).map { row(it, epoch = start + it * 60_000L) })
-        RetentionJob(db.retentionDao(), ZoneId.of("UTC"), keepUnuploaded = false).run(now)
+        RetentionJob(db.retentionDao(), keepUnuploaded = false).run(now)
         assertEquals(0, db.retentionDao().rawCount())
     }
 }

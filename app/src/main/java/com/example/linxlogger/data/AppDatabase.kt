@@ -13,12 +13,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *  2 — readings_hourly + readings_daily (M9 retention)
  *  3 — readings.uploadedAt + index (M10b upload state; existing rows = waiting)
  *  4 — readings_hourly/readings_daily.sumSqMgdl (Σ mg/dL² for SD/CV; existing aggregates = NULL = unknown)
+ *  5 — readings_hourly + 5 time-in-range counts (NULL = unknown); readings_daily dropped (raw kept
+ *      90 days, then hourly forever — 2026-12-06; no daily row existed anywhere yet)
  * Every version bump needs a Migration (+ a MigrationTestHelper test); never use
  * fallbackToDestructiveMigration (it would delete the user's glucose history).
  */
 @Database(
-    entities = [ReadingEntity::class, HourlyEntity::class, DailyEntity::class],
-    version = 4,
+    entities = [ReadingEntity::class, HourlyEntity::class],
+    version = 5,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -48,7 +50,16 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `readings_daily` ADD COLUMN `sumSqMgdl` REAL")
             }
         }
-        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (c in listOf("veryLowCount", "lowCount", "inRangeCount", "highCount", "veryHighCount")) {
+                    db.execSQL("ALTER TABLE `readings_hourly` ADD COLUMN `$c` INTEGER")
+                }
+                // Daily rows only ever came from hourly rows > 60 days old — none existed yet.
+                db.execSQL("DROP TABLE IF EXISTS `readings_daily`")
+            }
+        }
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 
         @Volatile private var instance: AppDatabase? = null
 

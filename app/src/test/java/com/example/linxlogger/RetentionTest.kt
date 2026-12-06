@@ -6,7 +6,6 @@ import com.example.linxlogger.data.Retention
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -29,51 +28,22 @@ class RetentionTest {
         assertEquals(Retention.hourStart(t), Retention.hourStart(Retention.hourStart(t)))  // already aligned
     }
 
-    @Test fun rawBoundaryIsAWholeHourAtLeast14DaysAgo() {
+    @Test fun rawBoundaryIsAWholeHourAtLeast90DaysAgo() {
         val now = millis(2026, 12, 4, 19, 42)
         val b = Retention.rawBoundary(now)
-        assertEquals(millis(2026, 11, 20, 19, 0), b)
-        assert(now - b >= 14 * day && now - b < 14 * day + hour)
+        assertEquals(Retention.hourStart(now - 90 * day), b)
+        assert(now - b >= 90 * day && now - b < 90 * day + hour)
     }
 
-    @Test fun readingJustInside14DaysIsKeptRaw() {
+    @Test fun readingJustInside90DaysIsKeptRaw() {
         val now = millis(2026, 12, 4, 19, 42)
         val b = Retention.rawBoundary(now)
-        // 13 d 23 h 59 min old → not before the boundary
-        assert(now - (14 * day - 60_000) >= b)
-        // the last complete hour older than 14 days is processed
-        assert(Retention.hourStart(now - 14 * day - hour) < b)
-    }
-
-    @Test fun hourlyBoundaryIsLocalMidnight60DaysAgo() {
-        val now = millis(2026, 12, 4, 19, 42)
-        assertEquals(millis(2026, 10, 5, 0, 0), Retention.hourlyBoundary(now, budapest))
-    }
-
-    // ── DST days ─────────────────────────────────────────────────────────
-    @Test fun springForwardDayHas23Hours() {
-        val d = LocalDate.of(2026, 3, 29)
-        val len = Retention.dayStart(d.plusDays(1), budapest) - Retention.dayStart(d, budapest)
-        assertEquals(23 * hour, len)
-    }
-
-    @Test fun fallBackDayHas25Hours() {
-        val d = LocalDate.of(2026, 10, 25)
-        val len = Retention.dayStart(d.plusDays(1), budapest) - Retention.dayStart(d, budapest)
-        assertEquals(25 * hour, len)
-    }
-
-    @Test fun everyHourOfADstDayMapsToThatDay() {
-        val d = LocalDate.of(2026, 10, 25)
-        val start = Retention.dayStart(d, budapest)
-        val hours = (0 until 25).map { start + it * hour }
-        assert(hours.all { Retention.localDate(it, budapest) == d })
-        assertEquals(d.plusDays(1), Retention.localDate(start + 25 * hour, budapest))
-    }
-
-    @Test fun localDateUsesLocalNotUtcMidnight() {
-        // 00:30 local on 4 Dec = 23:30 UTC on 3 Dec
-        assertEquals(LocalDate.of(2026, 12, 4), Retention.localDate(millis(2026, 12, 4, 0, 30), budapest))
+        // 89 d 23 h 59 min old → not before the boundary
+        assert(now - (90 * day - 60_000) >= b)
+        // the last complete hour older than 90 days is processed
+        assert(Retention.hourStart(now - 90 * day - hour) < b)
+        // 14–89 days old is no longer rolled up (was the old 14-day rule)
+        assert(now - 20 * day >= b)
     }
 
     // ── aggregation ──────────────────────────────────────────────────────
@@ -103,11 +73,11 @@ class RetentionTest {
         assertNull(Retention.aggregate(emptyList()))
     }
 
-    @Test fun dailyIsWeightedByCount() {
-        // A full hour at 100 and a 6-minute hour at 200: weighted ≠ simple mean (150).
+    @Test fun mergeIsWeightedByCount() {
+        // A full hour at 100 and a 6-minute part at 200: weighted ≠ simple mean (150).
         val full = Aggregate(100.0, 80.0, 120.0, 60, mac)
         val partial = Aggregate(200.0, 190.0, 250.0, 6, mac)
-        val d = Retention.combine(listOf(full, partial))!!
+        val d = full.merge(partial)
         assertEquals((100.0 * 60 + 200.0 * 6) / 66, d.avgMgdl, 1e-9)
         assertEquals(80.0, d.minMgdl, 0.0)
         assertEquals(250.0, d.maxMgdl, 0.0)
@@ -127,5 +97,4 @@ class RetentionTest {
         assertEquals("B", a.sensorMac)
     }
 
-    @Test fun combineOfNothingIsNull() = assertNull(Retention.combine(emptyList()))
 }

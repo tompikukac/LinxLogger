@@ -43,7 +43,7 @@ import kotlinx.coroutines.launch
  * Everything runs on the main thread.
  */
 /** Stored rows: per-minute readings (≤ 14 days), hourly (≤ 60 days) and daily aggregates. */
-data class StorageStats(val raw: Int, val hourly: Int, val daily: Int)
+data class StorageStats(val raw: Int, val hourly: Int)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SensorController(
@@ -120,7 +120,7 @@ class SensorController(
                 try {
                     val from = com.example.linxlogger.stats.Variability.loadFrom(now, zone)
                     val rows = retentionDao.rawHourMoments(from, now + 1, com.example.linxlogger.ble.SensorStatus.SEVERE_STATUS_BITS) +
-                        retentionDao.hourlyMoments(from, now + 1) + retentionDao.dailyMoments(from, now + 1)
+                        retentionDao.hourlyMoments(from, now + 1)
                     val buckets = rows.map {
                         com.example.linxlogger.stats.Bucket(it.startMillis, com.example.linxlogger.stats.Moments(it.n.toLong(), it.sum, it.sumSq))
                     }
@@ -132,22 +132,40 @@ class SensorController(
             }
             .stateIn(scope, SharingStarted.Eagerly, com.example.linxlogger.stats.VariabilityData())
 
-    /** AGP tab: profiles for 14 / 30 / 90 days from the raw readings; start + every 10 min. */
-    val agp: StateFlow<Map<Int, com.example.linxlogger.stats.AgpResult>?> =
+    private class RawStats(
+        val agp: Map<Int, com.example.linxlogger.stats.AgpResult>,
+        val tir: Map<Int, com.example.linxlogger.stats.TirPeriod>,
+    )
+
+    /** AGP + TIR tabs: one load of the last 90 days of raw readings; start + every 10 min. */
+    private val rawStats: StateFlow<RawStats?> =
         flow { while (true) { emit(Unit); delay(WINDOW_SLIDE_MS) } }
             .mapLatest {
                 val now = System.currentTimeMillis()
                 val zone = ZoneId.systemDefault()
                 try {
-                    val days = com.example.linxlogger.stats.Agp.PERIOD_DAYS
-                    val points = retentionDao.rawPoints(now - days.max() * 24 * 3_600_000L, now + 1)
-                    days.associateWith { com.example.linxlogger.stats.Agp.compute(points, now, zone, it) }
+                    val agpDays = com.example.linxlogger.stats.Agp.PERIOD_DAYS
+                    val tirDays = com.example.linxlogger.stats.DailyTir.PERIOD_DAYS
+                    // TIR periods are calendar days incl. today ⇒ up to one extra day back.
+                    val longest = maxOf(agpDays.max(), tirDays.max()) + 1
+                    val points = retentionDao.rawPoints(now - longest * 24 * 3_600_000L, now + 1)
+                    RawStats(
+                        agp = agpDays.associateWith { com.example.linxlogger.stats.Agp.compute(points, now, zone, it) },
+                        tir = tirDays.associateWith { com.example.linxlogger.stats.DailyTir.compute(points, now, zone, it) },
+                    )
                 } catch (e: Exception) {
-                    Log.w(TAG, "AGP failed", e)
-                    emptyMap()
+                    Log.w(TAG, "AGP/TIR failed", e)
+                    RawStats(emptyMap(), emptyMap())
                 }
             }
             .stateIn(scope, SharingStarted.Eagerly, null)
+
+    val agp: StateFlow<Map<Int, com.example.linxlogger.stats.AgpResult>?> =
+        rawStats.map { it?.agp }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** TIR tab: 7 / 14 / 30 / 90 days, per day. */
+    val tir: StateFlow<Map<Int, com.example.linxlogger.stats.TirPeriod>?> =
+        rawStats.map { it?.tir }.stateIn(scope, SharingStarted.Eagerly, null)
 
     /**
      * Glucose chart 7 d / 14 d: every stored reading of the last 14 days (all sensors), (time, mmol/L),
@@ -174,9 +192,9 @@ class SensorController(
 
     /** Rows per retention tier (Settings → Storage). */
     val storage: StateFlow<StorageStats> = combine(
-        storedCount, retentionDao.observeHourlyCount(), retentionDao.observeDailyCount()
-    ) { raw, hourly, daily -> StorageStats(raw, hourly, daily) }
-        .stateIn(scope, SharingStarted.Eagerly, StorageStats(0, 0, 0))
+        storedCount, retentionDao.observeHourlyCount()
+    ) { raw, hourly -> StorageStats(raw, hourly) }
+        .stateIn(scope, SharingStarted.Eagerly, StorageStats(0, 0))
 
     /** The sensor we're using (persisted). */
     val device: StateFlow<CgmDevice?> = deviceStore.saved.stateIn(scope, SharingStarted.Eagerly, null)

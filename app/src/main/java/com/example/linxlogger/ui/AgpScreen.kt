@@ -54,7 +54,7 @@ fun tirColor(b: TirBand): Color = when (b) {
 }
 
 /** Consensus goals: (text, met?) per band; bands without their own goal → null. */
-private fun goal(b: TirBand, share: Double): Pair<String, Boolean>? = when (b) {
+internal fun goal(b: TirBand, share: Double): Pair<String, Boolean>? = when (b) {
     TirBand.VERY_HIGH -> "< 5 %" to (share < 0.05)
     TirBand.IN_RANGE -> "> 70 %" to (share > 0.70)
     TirBand.VERY_LOW -> "< 1 %" to (share < 0.01)
@@ -305,7 +305,7 @@ private fun NoteCard() {
                 "Narrow bands = the same pattern every day; wide bands = days differ (look where they widen). " +
                     "A median above 10.0 after meals or below 3.9 at night is the usual thing to discuss. " +
                     "The standard needs at least ${Agp.MIN_DAYS} days with 70 % of readings. The phone keeps every reading " +
-                    "for 14 days (longer only until uploaded), so 30 and 90 days show what is stored. Readings flagged by the sensor are left out.",
+                    "for 90 days, so all three periods use every reading. Readings flagged by the sensor are left out.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

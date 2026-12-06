@@ -19,7 +19,7 @@ import com.example.linxlogger.ui.theme.TitleBar
 
 private enum class Tab(val label: String) { GLUCOSE("Glucose"), STATS("Stats"), SETTINGS("Settings") }
 
-/** App shell: bottom navigation with Glucose (default) · Stats (sub-tabs AGP · Variability · GMI) · Settings (sensor + event log inside). */
+/** App shell: bottom navigation with Glucose (default) · Stats (sub-tabs AGP · TIR · Variability · GMI) · Settings (sensor + event log inside). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
@@ -35,6 +35,7 @@ fun MainScreen(
     val averages by viewModel.averages.collectAsState()
     val variability by viewModel.variability.collectAsState()
     val agp by viewModel.agp.collectAsState()
+    val tir by viewModel.tir.collectAsState()
     // 14 days of readings for the 7 d / 14 d chart (loaded only while the app is on screen).
     val chartHistory by viewModel.chartHistory.collectAsState()
     val storage by viewModel.storage.collectAsState()
@@ -60,6 +61,7 @@ fun MainScreen(
     var cvTrend by rememberSaveable { mutableIntStateOf(30) }
     var gmiPeriod by rememberSaveable { mutableIntStateOf(14) }  // same start as AGP/Variability
     var agpPeriod by rememberSaveable { mutableIntStateOf(14) }
+    var tirPeriod by rememberSaveable { mutableIntStateOf(14) }
     // Stats sub-page, kept while switching tabs.
     var statsPage by rememberSaveable { mutableStateOf(StatsPage.AGP) }
     // Settings → Event log: full screen with a back arrow.
@@ -150,6 +152,7 @@ fun MainScreen(
                     StatsPage.VARIABILITY -> VariabilityScreen(variability, cvPeriod, { cvPeriod = it }, cvTrend, { cvTrend = it }, m)
                     StatsPage.GMI -> GmiScreen(variability, gmiPeriod, { gmiPeriod = it }, m)
                     StatsPage.AGP -> AgpScreen(agp, agpPeriod, { agpPeriod = it }, m)
+                    StatsPage.TIR -> TirScreen(tir, tirPeriod, { tirPeriod = it }, m)
                 }
             }, modifier)
             Tab.SETTINGS -> SettingsScreen(

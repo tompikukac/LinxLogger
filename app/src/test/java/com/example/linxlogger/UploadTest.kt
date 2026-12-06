@@ -218,11 +218,11 @@ class UploadGuardTest {
     private val now = 1_800_000_000_000L
     private val day = Retention.DAY_MS
 
-    @Test fun uploadedHourRollsUp() = assertTrue(Retention.canRollUpHour(Retention.hourStart(now - 20 * day), false, now))
+    @Test fun uploadedHourRollsUp() = assertTrue(Retention.canRollUpHour(Retention.hourStart(now - 100 * day), false, now))
 
-    @Test fun waitingHourStaysRawUnder60Days() =
-        assertFalse(Retention.canRollUpHour(Retention.hourStart(now - 20 * day), true, now))
+    @Test fun waitingHourStaysRawUnder180Days() =
+        assertFalse(Retention.canRollUpHour(Retention.hourStart(now - 100 * day), true, now))
 
-    @Test fun waitingHourRollsUpAfter60Days() =
-        assertTrue(Retention.canRollUpHour(Retention.hourStart(now - 61 * day), true, now))
+    @Test fun waitingHourRollsUpAfter180Days() =
+        assertTrue(Retention.canRollUpHour(Retention.hourStart(now - 181 * day), true, now))
 }

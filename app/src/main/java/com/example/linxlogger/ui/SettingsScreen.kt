@@ -78,7 +78,7 @@ fun SettingsScreen(
             HorizontalDivider()
             MenuRow(
                 SettingsPage.STORAGE.label,
-                SettingsSummary.storage(storage.raw, storage.hourly, storage.daily),
+                SettingsSummary.storage(storage.raw, storage.hourly),
             ) { onOpen(SettingsPage.STORAGE) }
         }
 
@@ -146,11 +146,11 @@ fun SettingsSubPage(
 fun StorageCard(storage: StorageStats) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("${storage.raw} readings, one per minute (last 14 days)", style = MaterialTheme.typography.bodyMedium)
-            Text("${storage.hourly} hourly averages (14–60 days)", style = MaterialTheme.typography.bodyMedium)
-            Text("${storage.daily} daily averages (older)", style = MaterialTheme.typography.bodyMedium)
+            Text("${storage.raw} readings, one per minute (last 90 days)", style = MaterialTheme.typography.bodyMedium)
+            Text("${storage.hourly} hourly summaries (older)", style = MaterialTheme.typography.bodyMedium)
             Text(
-                "Older readings are averaged automatically, keeping the lowest and highest values.",
+                "Readings older than 90 days are summarised per hour — average, lowest and highest value, " +
+                    "and the minutes in each range, so time in range stays exact. About 1 MB per year.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

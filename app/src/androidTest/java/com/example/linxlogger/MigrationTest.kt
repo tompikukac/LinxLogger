@@ -78,4 +78,28 @@ class MigrationTest {
         helper.createDatabase(dbName, 1).close()
         helper.runMigrationsAndValidate(dbName, 4, true, *AppDatabase.MIGRATIONS).close()
     }
+
+    @Test fun v4ToV5AddsTirCountsAndDropsDaily() {
+        helper.createDatabase(dbName, 4).apply {
+            execSQL("INSERT INTO readings_hourly (hourStartMillis, avgMgdl, minMgdl, maxMgdl, count, sensorMac, sumSqMgdl) VALUES (3600000, 100.0, 90.0, 110.0, 60, 'DE:AD:BE:EF:00:01', 600000.0)")
+            execSQL(
+                """INSERT INTO readings (sessionStartMillis, timeOffsetMin, epochMillis, mgdl, status, calTemp, warning, sensorMac, receivedAtMillis)
+                   VALUES (1000, 9, 541000, 95.0, 0, 0, 0, 'DE:AD:BE:EF:00:01', 0)"""
+            )
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(dbName, 5, true, *AppDatabase.MIGRATIONS)
+        db.query("SELECT avgMgdl, sumSqMgdl, inRangeCount IS NULL, veryLowCount IS NULL FROM readings_hourly").use {
+            it.moveToFirst()
+            assertEquals(100.0, it.getDouble(0), 0.0); assertEquals(600000.0, it.getDouble(1), 0.0)
+            assertEquals(1, it.getInt(2)); assertEquals(1, it.getInt(3))   // older rows: unknown
+        }
+        db.query("SELECT mgdl FROM readings WHERE timeOffsetMin = 9").use { it.moveToFirst(); assertEquals(95.0, it.getDouble(0), 0.0) }
+        db.query("SELECT COUNT(*) FROM sqlite_master WHERE name = 'readings_daily'").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+    }
+
+    @Test fun v1ToV5InOneGo() {
+        helper.createDatabase(dbName, 1).close()
+        helper.runMigrationsAndValidate(dbName, 5, true, *AppDatabase.MIGRATIONS).close()
+    }
 }

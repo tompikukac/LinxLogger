@@ -1,10 +1,9 @@
 package com.example.linxlogger.data
 
 import androidx.room.Entity
-import androidx.room.Index
 import androidx.room.PrimaryKey
 
-/** One UTC epoch hour of readings (14–60 days old), see [Retention]. */
+/** One UTC epoch hour of readings (older than 90 days), kept forever, see [Retention]. */
 @Entity(tableName = "readings_hourly")
 data class HourlyEntity(
     @PrimaryKey val hourStartMillis: Long,
@@ -16,35 +15,23 @@ data class HourlyEntity(
     val sensorMac: String,
     /** Σ mg/dL² (DB v4); null for rows written before = unknown. */
     val sumSqMgdl: Double? = null,
+    /** Readings per time-in-range band (DB v5); null for rows written before = unknown. */
+    val veryLowCount: Int? = null,
+    val lowCount: Int? = null,
+    val inRangeCount: Int? = null,
+    val highCount: Int? = null,
+    val veryHighCount: Int? = null,
 ) {
-    fun toAggregate() = Aggregate(avgMgdl, minMgdl, maxMgdl, count, sensorMac, sumSqMgdl)
+    val tir: TirCounts?
+        get() = if (veryLowCount == null || lowCount == null || inRangeCount == null || highCount == null || veryHighCount == null) null
+        else TirCounts(veryLowCount, lowCount, inRangeCount, highCount, veryHighCount)
+
+    fun toAggregate() = Aggregate(avgMgdl, minMgdl, maxMgdl, count, sensorMac, sumSqMgdl, tir)
 
     companion object {
-        fun from(hourStartMillis: Long, a: Aggregate) =
-            HourlyEntity(hourStartMillis, a.avgMgdl, a.minMgdl, a.maxMgdl, a.count, a.sensorMac, a.sumSqMgdl)
-    }
-}
-
-/** One local calendar day of readings (> 60 days old), kept forever, see [Retention]. */
-@Entity(tableName = "readings_daily", indices = [Index("dayStartMillis")])
-data class DailyEntity(
-    /** Local date, ISO "2026-12-04". */
-    @PrimaryKey val localDate: String,
-    /** Local midnight of that day (the day may be 23/25 h long). */
-    val dayStartMillis: Long,
-    val avgMgdl: Double,
-    val minMgdl: Double,
-    val maxMgdl: Double,
-    /** Readings averaged (1440 = full day). */
-    val count: Int,
-    val sensorMac: String,
-    /** Σ mg/dL² (DB v4); null for rows written before = unknown. */
-    val sumSqMgdl: Double? = null,
-) {
-    fun toAggregate() = Aggregate(avgMgdl, minMgdl, maxMgdl, count, sensorMac, sumSqMgdl)
-
-    companion object {
-        fun from(localDate: String, dayStartMillis: Long, a: Aggregate) =
-            DailyEntity(localDate, dayStartMillis, a.avgMgdl, a.minMgdl, a.maxMgdl, a.count, a.sensorMac, a.sumSqMgdl)
+        fun from(hourStartMillis: Long, a: Aggregate) = HourlyEntity(
+            hourStartMillis, a.avgMgdl, a.minMgdl, a.maxMgdl, a.count, a.sensorMac, a.sumSqMgdl,
+            a.tir?.veryLow, a.tir?.low, a.tir?.inRange, a.tir?.high, a.tir?.veryHigh,
+        )
     }
 }
