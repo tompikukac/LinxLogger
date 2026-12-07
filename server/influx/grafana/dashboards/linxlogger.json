@@ -583,6 +583,14 @@
           },
           "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"mmol\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\"])\n  |> rename(columns: {_value: \"mmol/L\"})",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "linxlogger-influxdb"
+          },
+          "query": "import \"array\"\narray.from(rows: [{_time: v.timeRangeStart, b39: 3.9, b78: 7.8, b100: 10.0},\n                  {_time: v.timeRangeStop, b39: 3.9, b78: 7.8, b100: 10.0}])",
+          "refId": "B"
         }
       ],
       "fieldConfig": {
@@ -590,8 +598,7 @@
           "unit": "none",
           "decimals": 1,
           "color": {
-            "mode": "fixed",
-            "fixedColor": "#D7B4C4"
+            "mode": "thresholds"
           },
           "custom": {
             "axisSoftMin": 3,
@@ -601,33 +608,174 @@
             "fillOpacity": 0,
             "spanNulls": 180000,
             "showPoints": "never",
+            "gradientMode": "scheme",
             "thresholdsStyle": {
-              "mode": "area"
+              "mode": "off"
             }
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "transparent",
+                "color": "#9EB8E8",
                 "value": null
               },
               {
-                "color": "rgba(169, 196, 176, 0.14)",
-                "value": 3.9
+                "color": "#94D3CC",
+                "value": 2.95
               },
               {
-                "color": "rgba(169, 196, 176, 0.07)",
-                "value": 7.8
+                "color": "#7DBF7A",
+                "value": 3.85
               },
               {
-                "color": "transparent",
-                "value": 10.0
+                "color": "#E8D58C",
+                "value": 7.85
+              },
+              {
+                "color": "#E89A9A",
+                "value": 10.05
+              },
+              {
+                "color": "#FF4D55",
+                "value": 13.05
               }
             ]
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "b39"
+            },
+            "properties": [
+              {
+                "id": "custom.lineWidth",
+                "value": 0
+              },
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "tooltip": true,
+                  "legend": true,
+                  "viz": false
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#A9C4B0"
+                }
+              },
+              {
+                "id": "custom.gradientMode",
+                "value": "none"
+              },
+              {
+                "id": "custom.thresholdsStyle",
+                "value": {
+                  "mode": "off"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "b78"
+            },
+            "properties": [
+              {
+                "id": "custom.lineWidth",
+                "value": 0
+              },
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "tooltip": true,
+                  "legend": true,
+                  "viz": false
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#A9C4B0"
+                }
+              },
+              {
+                "id": "custom.gradientMode",
+                "value": "none"
+              },
+              {
+                "id": "custom.thresholdsStyle",
+                "value": {
+                  "mode": "off"
+                }
+              },
+              {
+                "id": "custom.fillBelowTo",
+                "value": "b39"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 14
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "b100"
+            },
+            "properties": [
+              {
+                "id": "custom.lineWidth",
+                "value": 0
+              },
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "tooltip": true,
+                  "legend": true,
+                  "viz": false
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#A9C4B0"
+                }
+              },
+              {
+                "id": "custom.gradientMode",
+                "value": "none"
+              },
+              {
+                "id": "custom.thresholdsStyle",
+                "value": {
+                  "mode": "off"
+                }
+              },
+              {
+                "id": "custom.fillBelowTo",
+                "value": "b78"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 7
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -640,11 +788,11 @@
           "sort": "none"
         }
       },
-      "description": "The axis follows the readings (always at least 3–12). Target range shaded: 3.9–7.8 stronger, 7.8–10.0 lighter. Gaps longer than 3 minutes break the line."
+      "description": "Coloured by range like the phone's chart: blue < 3.0 · turquoise 3.0–3.8 · green 3.9–7.8 · yellow 7.9–10.0 · red 10.1–13.0 · bright red > 13.0. The axis follows the readings (always at least 3–12). Target range shaded: 3.9–7.8 stronger, 7.8–10.0 lighter. Gaps longer than 3 minutes break the line."
     },
     {
       "id": 8,
-      "type": "bargauge",
+      "type": "piechart",
       "title": "Time in ranges (selected period)",
       "datasource": {
         "type": "influxdb",
@@ -653,7 +801,7 @@
       "gridPos": {
         "x": 0,
         "y": 16,
-        "w": 10,
+        "w": 7,
         "h": 9
       },
       "targets": [
@@ -684,20 +832,9 @@
         "defaults": {
           "unit": "percent",
           "decimals": 1,
-          "min": 0,
-          "max": 100,
           "color": {
             "mode": "fixed",
             "fixedColor": "#669664"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#669664",
-                "value": null
-              }
-            ]
           }
         },
         "overrides": [
@@ -779,21 +916,27 @@
         ]
       },
       "options": {
-        "orientation": "horizontal",
-        "displayMode": "basic",
-        "showUnfilled": true,
-        "valueMode": "color",
+        "pieType": "donut",
+        "displayLabels": [],
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "right",
+          "values": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        },
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
           ],
           "fields": "",
           "values": false
-        },
-        "minVizHeight": 10,
-        "minVizWidth": 0
+        }
       },
-      "description": "Top to bottom: very high, high, mid-high, in range, low — the phone's 24 h card bands plus very high > 13.9. Goals: 3.9–10.0 (in range + mid-high) > 70 %, below 3.9 < 4 %, above 10.0 < 25 %, above 13.9 < 5 %. On the displayed (1-decimal) value, like the app."
+      "description": "**Time in ranges** over the dashboard's time range. Bands top to bottom: very high > 13.9 · high 10.1–13.9 · mid-high 7.9–10.0 · in range 3.9–7.8 · low < 3.9 — the phone's 24 h card bands plus very high. On the displayed (1-decimal) value, like the app.\n\nConsensus goals: **3.9–10.0 > 70 %** (in range + mid-high), below 3.9 < 4 %, above 10.0 < 25 %, above 13.9 < 5 %."
     },
     {
       "id": 9,
@@ -804,10 +947,10 @@
         "uid": "linxlogger-influxdb"
       },
       "gridPos": {
-        "x": 10,
-        "y": 16,
-        "w": 14,
-        "h": 9
+        "x": 0,
+        "y": 25,
+        "w": 24,
+        "h": 10
       },
       "timeFrom": "now/d",
       "timeShift": "1d/d",
@@ -957,19 +1100,260 @@
     },
     {
       "id": 10,
+      "type": "table",
+      "title": "Share, time per day and goals",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "linxlogger-influxdb"
+      },
+      "gridPos": {
+        "x": 7,
+        "y": 16,
+        "w": 17,
+        "h": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "linxlogger-influxdb"
+          },
+          "query": "import \"array\"\nimport \"math\"\nimport \"strings\"\none = (x) => {\n  s = string(v: math.round(x: x * 10.0) / 10.0)\n  return if strings.containsStr(v: s, substr: \".\") then s else s + \".0\"\n}\nperday = (p) => {\n  m = int(v: math.round(x: p * 14.4))\n  h = m / 60\n  return if h > 0 then string(v: h) + \" h \" + string(v: m % 60) + \" min\" else string(v: m) + \" min\"\n}\nt = from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"mmol\")\n  |> group()\n  |> reduce(identity: {n: 0.0, vh: 0.0, hi: 0.0, mh: 0.0, ir: 0.0, lo: 0.0},\n            fn: (r, accumulator) => ({n: accumulator.n + 1.0, vh: accumulator.vh + (if r._value > 13.9 then 1.0 else 0.0), hi: accumulator.hi + (if r._value > 10.0 and r._value <= 13.9 then 1.0 else 0.0), mh: accumulator.mh + (if r._value > 7.8 and r._value <= 10.0 then 1.0 else 0.0), ir: accumulator.ir + (if r._value >= 3.9 and r._value <= 7.8 then 1.0 else 0.0), lo: accumulator.lo + (if r._value < 3.9 then 1.0 else 0.0)}))\n  |> map(fn: (r) => ({vh: r.vh * 100.0 / r.n, hi: r.hi * 100.0 / r.n, mh: r.mh * 100.0 / r.n, ir: r.ir * 100.0 / r.n, lo: r.lo * 100.0 / r.n}))\n  |> findRecord(fn: (key) => true, idx: 0)\np0 = t.vh\nd0 = perday(p: p0)\ng0 = if t.vh < 5.0 then \"✓ < 5 %\" else \"✗ < 5 %\"\np1 = t.hi\nd1 = perday(p: p1)\ng1 = \"–\"\np2 = t.mh\nd2 = perday(p: p2)\ng2 = \"–\"\np3 = t.ir\nd3 = perday(p: p3)\ng3 = \"–\"\np4 = t.lo\nd4 = perday(p: p4)\ng4 = if t.lo < 4.0 then \"✓ < 4 %\" else \"✗ < 4 %\"\np5 = (t.hi + t.vh)\nd5 = perday(p: p5)\ng5 = if t.hi + t.vh < 25.0 then \"✓ < 25 %\" else \"✗ < 25 %\"\np6 = (t.mh + t.ir)\nd6 = perday(p: p6)\ng6 = if t.mh + t.ir > 70.0 then \"✓ > 70 %\" else \"✗ > 70 %\"\narray.from(rows: [\n  {band: \"Very high > 13.9\", pct: p0, perday: d0, goal: g0},\n  {band: \"High 10.1–13.9\", pct: p1, perday: d1, goal: g1},\n  {band: \"Mid-high 7.9–10.0\", pct: p2, perday: d2, goal: g2},\n  {band: \"In range 3.9–7.8\", pct: p3, perday: d3, goal: g3},\n  {band: \"Low < 3.9\", pct: p4, perday: d4, goal: g4},\n  {band: \"Above 10.0 (high + very high)\", pct: p5, perday: d5, goal: g5},\n  {band: \"In 3.9–10.0 (in range + mid-high)\", pct: p6, perday: d6, goal: g6}\n])",
+          "refId": "A"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "band": 0,
+              "pct": 1,
+              "perday": 2,
+              "goal": 3
+            },
+            "renameByName": {
+              "band": "Range (mmol/L)",
+              "pct": "Share",
+              "perday": "Per day",
+              "goal": "Goal"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Range (mmol/L)"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Very high > 13.9": {
+                        "color": "#E0353F",
+                        "index": 0
+                      }
+                    }
+                  },
+                  {
+                    "type": "value",
+                    "options": {
+                      "High 10.1–13.9": {
+                        "color": "#B57B7C",
+                        "index": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "value",
+                    "options": {
+                      "Mid-high 7.9–10.0": {
+                        "color": "#B5A671",
+                        "index": 2
+                      }
+                    }
+                  },
+                  {
+                    "type": "value",
+                    "options": {
+                      "In range 3.9–7.8": {
+                        "color": "#669664",
+                        "index": 3
+                      }
+                    }
+                  },
+                  {
+                    "type": "value",
+                    "options": {
+                      "Low < 3.9": {
+                        "color": "#77A5A1",
+                        "index": 4
+                      }
+                    }
+                  },
+                  {
+                    "type": "value",
+                    "options": {
+                      "Above 10.0 (high + very high)": {
+                        "color": "#ccccdc",
+                        "index": 5
+                      }
+                    }
+                  },
+                  {
+                    "type": "value",
+                    "options": {
+                      "In 3.9–10.0 (in range + mid-high)": {
+                        "color": "#A9C4B0",
+                        "index": 6
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Share"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "custom.align",
+                "value": "right"
+              },
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Per day"
+            },
+            "properties": [
+              {
+                "id": "custom.align",
+                "value": "right"
+              },
+              {
+                "id": "custom.width",
+                "value": 150
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Goal"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8e8e9e"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "^✓.*",
+                      "result": {
+                        "color": "#7DBF7A",
+                        "index": 0
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "^✗.*",
+                      "result": {
+                        "color": "#E89A9A",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        }
+      },
+      "description": "**Time in ranges** over the dashboard's time range. Bands top to bottom: very high > 13.9 · high 10.1–13.9 · mid-high 7.9–10.0 · in range 3.9–7.8 · low < 3.9 — the phone's 24 h card bands plus very high. On the displayed (1-decimal) value, like the app.\n\nConsensus goals: **3.9–10.0 > 70 %** (in range + mid-high), below 3.9 < 4 %, above 10.0 < 25 %, above 13.9 < 5 %.\n\n**Per day** = the share as hours and minutes of an average day."
+    },
+    {
+      "id": 11,
       "type": "row",
       "title": "Status",
       "collapsed": false,
       "panels": [],
       "gridPos": {
         "x": 0,
-        "y": 25,
+        "y": 35,
         "w": 24,
         "h": 1
       }
     },
     {
-      "id": 11,
+      "id": 12,
       "type": "stat",
       "title": "Data (selected period)",
       "datasource": {
@@ -978,7 +1362,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 26,
+        "y": 36,
         "w": 8,
         "h": 4
       },
@@ -1083,7 +1467,7 @@
       "description": "Readings in the time range and the share of its minutes with a reading (one per minute). Below 70 % the statistics above are less reliable (the phone's rule)."
     },
     {
-      "id": 12,
+      "id": 13,
       "type": "stat",
       "title": "Last reading",
       "datasource": {
@@ -1092,7 +1476,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 26,
+        "y": 36,
         "w": 4,
         "h": 4
       },

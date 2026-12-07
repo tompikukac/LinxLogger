@@ -144,19 +144,37 @@ panels.append(gauge_panel("GMI (est. HbA1c)", 20, stats_q + '''
   "🟩 **< 7 %** · 🟨 **7–8 %** · 🟥 **> 8 %**\n\nShown only for a time range of **≥ 14 days with ≥ 70 % recorded** "
   "(see Status) — shorter ranges show \"–\". Not a lab result: it can differ from HbA1c by 0.5 % or more. "
   "Same as the phone's Stats › GMI."))
-# 4 glucose time series
+# 4 glucose time series — line coloured by range like the phone's chart (Line* colours, thresholds = the displayed-value
+# bands 2.95 / 3.85 / 7.85 / 10.05 / 13.05 as ChartMath.rangeRuns; gradientMode "scheme" colours the line by value).
+# The thresholds now colour the line, so the target shading comes from query B: flat helper series at 3.9 / 7.8 / 10.0
+# filled between each other (fillBelowTo), hidden from tooltip and legend.
+BAND_Q = '''import "array"
+array.from(rows: [{_time: v.timeRangeStart, b39: 3.9, b78: 7.8, b100: 10.0},
+                  {_time: v.timeRangeStop, b39: 3.9, b78: 7.8, b100: 10.0}])'''
+def helper(name, props):
+    return {"matcher": {"id": "byName", "options": name}, "properties": [
+        {"id": "custom.lineWidth", "value": 0}, {"id": "custom.hideFrom", "value": {"tooltip": True, "legend": True, "viz": False}},
+        {"id": "color", "value": {"mode": "fixed", "fixedColor": "#A9C4B0"}}, {"id": "custom.gradientMode", "value": "none"},
+        {"id": "custom.thresholdsStyle", "value": {"mode": "off"}}] + props}
 panels.append({"id": next(pid), "type": "timeseries", "title": "Glucose (mmol/L)", "datasource": DS,
   "gridPos": {"x": 0, "y": 6, "w": 24, "h": 10},
-  "targets": [target(BASE % "mmol" + '\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> keep(columns: ["_time", "_value"])\n  |> rename(columns: {_value: "mmol/L"})')],
-  "fieldConfig": {"defaults": {"unit": "none", "decimals": 1, "color": {"mode": "fixed", "fixedColor": "#D7B4C4"},
+  "targets": [target(BASE % "mmol" + '\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> keep(columns: ["_time", "_value"])\n  |> rename(columns: {_value: "mmol/L"})'),
+              target(BAND_Q, "B")],
+  "fieldConfig": {"defaults": {"unit": "none", "decimals": 1, "color": {"mode": "thresholds"},
       # Axis follows the data but always shows at least 3–12 (like the phone's chart), so the target band is visible.
-      "custom": {"axisSoftMin": 3, "axisSoftMax": 12, "drawStyle": "line", "lineWidth": 2, "fillOpacity": 0, "spanNulls": 180000, "showPoints": "never",
-                 "thresholdsStyle": {"mode": "area"}},
-      "thresholds": thr([{"color": "transparent", "value": None}, {"color": "rgba(169, 196, 176, 0.14)", "value": 3.9},
-                         {"color": "rgba(169, 196, 176, 0.07)", "value": 7.8}, {"color": "transparent", "value": 10.0}])},
-    "overrides": []},
+      "custom": {"axisSoftMin": 3, "axisSoftMax": 12, "drawStyle": "line", "lineWidth": 2, "fillOpacity": 0, "spanNulls": 180000,
+                 "showPoints": "never", "gradientMode": "scheme", "thresholdsStyle": {"mode": "off"}},
+      "thresholds": thr([{"color": "#9EB8E8", "value": None}, {"color": "#94D3CC", "value": 2.95}, {"color": "#7DBF7A", "value": 3.85},
+                         {"color": "#E8D58C", "value": 7.85}, {"color": "#E89A9A", "value": 10.05}, {"color": "#FF4D55", "value": 13.05}])},
+    "overrides": [
+      helper("b39", [{"id": "custom.fillOpacity", "value": 0}]),
+      helper("b78", [{"id": "custom.fillBelowTo", "value": "b39"}, {"id": "custom.fillOpacity", "value": 14}]),
+      helper("b100", [{"id": "custom.fillBelowTo", "value": "b78"}, {"id": "custom.fillOpacity", "value": 7}]),
+    ]},
   "options": {"legend": {"showLegend": False, "displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "single", "sort": "none"}},
-  "description": "The axis follows the readings (always at least 3–12). Target range shaded: 3.9–7.8 stronger, 7.8–10.0 lighter. Gaps longer than 3 minutes break the line."})
+  "description": "Coloured by range like the phone's chart: blue < 3.0 · turquoise 3.0–3.8 · green 3.9–7.8 · yellow 7.9–10.0 · "
+    "red 10.1–13.0 · bright red > 13.0. The axis follows the readings (always at least 3–12). Target range shaded: "
+    "3.9–7.8 stronger, 7.8–10.0 lighter. Gaps longer than 3 minutes break the line."})
 # 5 TIR bar gauge
 tir_q = BASE % "mmol" + '''
   |> group()
@@ -168,17 +186,24 @@ tir_q = BASE % "mmol" + '''
     ", ".join("%s: accumulator.%s + (if %s then 1.0 else 0.0)" % (k, k, c) for k, _, c, _ in BANDS),
     ", ".join("%s: r.%s * 100.0 / r.n" % (k, k) for k, _, _, _ in BANDS),
     ", ".join('%s: "%s"' % (k, n) for k, n, _, _ in BANDS))
-panels.append({"id": next(pid), "type": "bargauge", "title": "Time in ranges (selected period)", "datasource": DS,
-  "gridPos": {"x": 0, "y": 16, "w": 10, "h": 9},
+# Time in ranges (user 2026-12-07): donut without legend on the left, the table (below) right next to it.
+TIR_DESC = ("**Time in ranges** over the dashboard's time range. Bands top to bottom: very high > 13.9 · high 10.1–13.9 · "
+  "mid-high 7.9–10.0 · in range 3.9–7.8 · low < 3.9 — the phone's 24 h card bands plus very high. On the displayed "
+  "(1-decimal) value, like the app.\n\nConsensus goals: **3.9–10.0 > 70 %** (in range + mid-high), below 3.9 < 4 %, "
+  "above 10.0 < 25 %, above 13.9 < 5 %.")
+panels.append({"id": next(pid), "type": "piechart", "title": "Time in ranges (selected period)", "datasource": DS,
+  "gridPos": {"x": 0, "y": 16, "w": 7, "h": 9},
   "targets": [target(tir_q)],
   # Flux doesn't keep column order — fix it here (top to bottom as in BANDS).
   "transformations": [{"id": "organize", "options": {"indexByName": {n: i for i, (_, n, _, _) in enumerate(BANDS)}}}],
-  "fieldConfig": {"defaults": {"unit": "percent", "decimals": 1, "min": 0, "max": 100, "color": {"mode": "fixed", "fixedColor": "#669664"},
-      "thresholds": thr([{"color": "#669664", "value": None}])},
+  "fieldConfig": {"defaults": {"unit": "percent", "decimals": 1, "color": {"mode": "fixed", "fixedColor": "#669664"}},
     "overrides": [color_override(n, col) for _, n, _, col in BANDS]},
-  "options": {"orientation": "horizontal", "displayMode": "basic", "showUnfilled": True, "valueMode": "color",
-      "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False}, "minVizHeight": 10, "minVizWidth": 0},
-  "description": "Top to bottom: very high, high, mid-high, in range, low — the phone's 24 h card bands plus very high > 13.9. Goals: 3.9–10.0 (in range + mid-high) > 70 %, below 3.9 < 4 %, above 10.0 < 25 %, above 13.9 < 5 %. On the displayed (1-decimal) value, like the app."})
+  # No legend (user 2026-12-07): the table next to it has the values, colours and goals.
+  "options": {"pieType": "donut", "displayLabels": [],
+      "legend": {"showLegend": False, "displayMode": "list", "placement": "right", "values": []},
+      "tooltip": {"mode": "single", "sort": "none"},
+      "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False}},
+  "description": TIR_DESC})
 # 6 AGP (user 2026-12-07, replaces "time in ranges per day"): same method as the phone's Stats › AGP (Agp.kt):
 # local 15-min slots, 5/25/50/75/95th percentiles, a slot needs ≥ 5 readings, circular ±2-slot (±30 min) mean.
 # Its own period (variable agp: 14/30/90 days, like the phone) — the slots are drawn on yesterday's date and the panel
@@ -211,7 +236,7 @@ def series_override(name, props):
     return {"matcher": {"id": "byFrameRefID" if False else "byName", "options": name}, "properties": props}
 AGP_BAND = "#6F8BC4"
 panels.append({"id": next(pid), "type": "timeseries", "title": "AGP — typical day (last ${agp} days)", "datasource": DS,
-  "gridPos": {"x": 10, "y": 16, "w": 14, "h": 9},
+  "gridPos": {"x": 0, "y": 25, "w": 24, "h": 10},
   "timeFrom": "now/d", "timeShift": "1d/d", "hideTimeOverride": True,
   "targets": [target(AGP_Q)],
   "transformations": [{"id": "renameByRegex", "options": {"regex": "^_value (.*)$", "renamePattern": "$1"}}],
@@ -239,11 +264,58 @@ panels.append({"id": next(pid), "type": "timeseries", "title": "AGP — typical 
     "14 days is the clinical minimum). Same method as the phone's Stats › AGP: 15-minute slots, ±30 min smoothing, "
     "a slot needs ≥ 5 readings."})
 
+# Table next to the donut: band (coloured), share, time per day, goal ✓ / ✗ (consensus goals), plus the two summary rows.
+GOALS = {"vh": ("< 5 %", "<", 5.0), "lo": ("< 4 %", "<", 4.0)}
+def goal_expr(key):
+    if key not in GOALS: return '"–"'   # not "" — array.from treats it as missing ("column size mismatch")
+    text, op, lim = GOALS[key]
+    return 'if t.%s %s %s then "✓ %s" else "✗ %s"' % (key, op, lim, text, text)
+TABLE_Q = ('import "array"\nimport "math"\nimport "strings"\n'
+  'one = (x) => {\n  s = string(v: math.round(x: x * 10.0) / 10.0)\n  return if strings.containsStr(v: s, substr: ".") then s else s + ".0"\n}\n'
+  'perday = (p) => {\n  m = int(v: math.round(x: p * 14.4))\n  h = m / 60\n'
+  '  return if h > 0 then string(v: h) + " h " + string(v: m % 60) + " min" else string(v: m) + " min"\n}\n'
+  + "t = " + tir_q[:tir_q.rindex("\n  |> rename(")] + "\n  |> findRecord(fn: (key) => true, idx: 0)\n")   # short keys vh, hi, …
+# Values computed first (an "if" inside array.from rows gave "column size mismatch" in InfluxDB 2.8).
+ROWS = [(n, "t." + k, goal_expr(k)) for k, n, _, _ in BANDS] + [
+    ("Above 10.0 (high + very high)", "(t.hi + t.vh)", 'if t.hi + t.vh < 25.0 then "✓ < 25 %" else "✗ < 25 %"'),
+    ("In 3.9–10.0 (in range + mid-high)", "(t.mh + t.ir)", 'if t.mh + t.ir > 70.0 then "✓ > 70 %" else "✗ > 70 %"')]
+for i, (_, val, g) in enumerate(ROWS):
+    TABLE_Q += "p%d = %s\nd%d = perday(p: p%d)\ng%d = %s\n" % (i, val, i, i, i, g)
+TABLE_Q += "array.from(rows: [\n" + ",\n".join(
+    '  {band: "%s", pct: p%d, perday: d%d, goal: g%d}' % (n, i, i, i) for i, (n, _, _) in enumerate(ROWS)) + "\n])"
+def text_colour(value, colour, i):
+    return {"type": "value", "options": {value: {"color": colour, "index": i}}}
+panels.append({"id": next(pid), "type": "table", "title": "Share, time per day and goals", "datasource": DS,
+  "gridPos": {"x": 7, "y": 16, "w": 17, "h": 9},
+  "targets": [target(TABLE_Q)],
+  "transformations": [{"id": "organize", "options": {
+      "indexByName": {"band": 0, "pct": 1, "perday": 2, "goal": 3},
+      "renameByName": {"band": "Range (mmol/L)", "pct": "Share", "perday": "Per day", "goal": "Goal"}}}],
+  "fieldConfig": {"defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": False}},
+    "overrides": [
+      {"matcher": {"id": "byName", "options": "Range (mmol/L)"}, "properties": [
+          {"id": "custom.cellOptions", "value": {"type": "color-text"}},
+          {"id": "mappings", "value": [text_colour(n, col, i) for i, (_, n, _, col) in enumerate(BANDS)]
+              + [text_colour("Above 10.0 (high + very high)", "#ccccdc", 5), text_colour("In 3.9–10.0 (in range + mid-high)", "#A9C4B0", 6)]}]},
+      {"matcher": {"id": "byName", "options": "Share"}, "properties": [
+          {"id": "unit", "value": "percent"}, {"id": "decimals", "value": 1}, {"id": "custom.align", "value": "right"},
+          {"id": "custom.width", "value": 110}]},
+      {"matcher": {"id": "byName", "options": "Per day"}, "properties": [{"id": "custom.align", "value": "right"}, {"id": "custom.width", "value": 150}]},
+      {"matcher": {"id": "byName", "options": "Goal"}, "properties": [
+          {"id": "custom.cellOptions", "value": {"type": "color-text"}}, {"id": "custom.width", "value": 130},
+          {"id": "color", "value": {"mode": "fixed", "fixedColor": "#8e8e9e"}},   # "–" (no goal) in grey
+          {"id": "mappings", "value": [
+              {"type": "regex", "options": {"pattern": "^✓.*", "result": {"color": "#7DBF7A", "index": 0}}},
+              {"type": "regex", "options": {"pattern": "^✗.*", "result": {"color": "#E89A9A", "index": 1}}}]}]},
+    ]},
+  "options": {"showHeader": True, "cellHeight": "sm", "footer": {"show": False, "reducer": ["sum"], "fields": ""}},
+  "description": TIR_DESC + "\n\n**Per day** = the share as hours and minutes of an average day."})
+
 # Status (bottom): how complete the data is
 panels.append({"id": next(pid), "type": "row", "title": "Status", "collapsed": False, "panels": [],
-  "gridPos": {"x": 0, "y": 25, "w": 24, "h": 1}})
+  "gridPos": {"x": 0, "y": 35, "w": 24, "h": 1}})
 panels.append({"id": next(pid), "type": "stat", "title": "Data (selected period)", "datasource": DS,
-  "gridPos": {"x": 0, "y": 26, "w": 8, "h": 4},
+  "gridPos": {"x": 0, "y": 36, "w": 8, "h": 4},
   "targets": [target(STATS_HEAD + stats_q + '\n  |> keep(columns: ["readings", "coverage"])')],
   "fieldConfig": {"defaults": {"color": {"mode": "thresholds"}, "thresholds": thr([{"color": "#D7B4C4", "value": None}])},
     "overrides": [
@@ -256,7 +328,7 @@ panels.append({"id": next(pid), "type": "stat", "title": "Data (selected period)
 
 # Last reading (small, in Status — user 2026-12-07)
 panels.append({"id": next(pid), "type": "stat", "title": "Last reading", "datasource": DS,
-  "gridPos": {"x": 8, "y": 26, "w": 4, "h": 4},
+  "gridPos": {"x": 8, "y": 36, "w": 4, "h": 4},
   "targets": [target('from(bucket: "${bucket}")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == "glucose" and r.user == "${user}" and r._field == "mmol")\n  |> last()\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: int(v: now()) - int(v: r._time)) / 60000000000.0}))')],
   "fieldConfig": {"defaults": {"unit": "m", "decimals": 0, "displayName": "ago", "color": {"mode": "thresholds"},
       "thresholds": thr([{"color": "#669664", "value": None}, {"color": "#E3C9A0", "value": 6}, {"color": "#E2A6A6", "value": 20}])}, "overrides": []},
