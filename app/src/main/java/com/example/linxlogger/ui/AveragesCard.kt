@@ -21,20 +21,32 @@ import com.example.linxlogger.stats.GlucoseAverages
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.drawscope.Stroke
+import com.example.linxlogger.stats.CvBand
+import com.example.linxlogger.stats.sdBand
+import com.example.linxlogger.ui.theme.CvBorderline
+import com.example.linxlogger.ui.theme.CvGood
+import com.example.linxlogger.ui.theme.CvHigh
+import com.example.linxlogger.ui.theme.Mauve
+import com.example.linxlogger.ui.theme.OnRange
 import com.example.linxlogger.ui.theme.RangeInRange
 import com.example.linxlogger.ui.theme.RangeUpper
+import kotlin.math.roundToInt
 
 /**
  * 24 h average and overnight (03–07) average, each on a small 3–10 mmol/L scale with the
  * range typical without diabetes shaded green over the target with diabetes in yellow, and a
- * marker at the value (layout "D", 2026-12-05; colour-coded 2026-12-06).
+ * marker at the value (layout "D", 2026-12-05; colour-coded 2026-12-06). The 24 h bar also shows
+ * average ± SD as a bracket, with SD and CV chips underneath (option B2, 2026-12-07).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AveragesCard(averages: GlucoseAverages) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            AverageBar("Average · last 24 h", averages.day, Averages.DAY_TYPICAL, Averages.DAY_DIABETES_TARGET)
+            AverageBar("Average · last 24 h", averages.day, Averages.DAY_TYPICAL, Averages.DAY_DIABETES_TARGET, showSpread = true)
+            averages.day?.let { SpreadRow(it) }
             AverageBar("Overnight · 03–07", averages.night, Averages.NIGHT_TYPICAL, Averages.NIGHT_DIABETES_TARGET)
             // Legend: the two entries wrap as wholes with large fonts (FlowRow), never mid-entry.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -62,8 +74,10 @@ private fun AverageBar(
     stat: AverageStat?,
     typical: ClosedFloatingPointRange<Double>,
     diabetes: ClosedFloatingPointRange<Double>,
+    showSpread: Boolean = false,
 ) {
     val value = stat?.mmol
+    val sd = if (showSpread) stat?.sdMmol else null
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
     val marker = MaterialTheme.colorScheme.onSurface
     val scaleColor = MaterialTheme.colorScheme.outline
@@ -100,6 +114,15 @@ private fun AverageBar(
             }
             band(diabetes, YELLOW_BAND)   // wider, behind
             band(typical, GREEN_BAND)     // on top
+            // average ± SD: a mauve bracket around the marker (where about ⅔ of the readings were).
+            if (value != null && sd != null) {
+                val lo = Averages.scalePosition(value - sd) * size.width
+                val hi = Averages.scalePosition(value + sd) * size.width
+                val sw = 1.5.dp.toPx()
+                drawRoundRect(Mauve.copy(alpha = 0.14f), Offset(lo, 1.dp.toPx()), Size(hi - lo, barArea - 2.dp.toPx()), CornerRadius(4.dp.toPx()))
+                drawRoundRect(Mauve, Offset(lo + sw / 2, 1.dp.toPx() + sw / 2), Size(hi - lo - sw, barArea - 2.dp.toPx() - sw),
+                    CornerRadius(4.dp.toPx()), style = Stroke(sw))
+            }
             if (value != null) {
                 val w = 4.dp.toPx()
                 val x = (Averages.scalePosition(value) * size.width).coerceIn(w / 2, size.width - w / 2)
@@ -117,3 +140,47 @@ private fun AverageBar(
         }
     }
 }
+
+private fun bandColor(b: CvBand) = when (b) {
+    CvBand.GOOD -> CvGood
+    CvBand.BORDERLINE -> CvBorderline
+    CvBand.HIGH -> CvHigh
+}
+
+/**
+ * SD and CV of the last 24 h as chips with a word, coloured like the Variability page (CV: < 36 %
+ * stable · 36–40 % borderline · > 40 % large swings; SD: < 2.0 steady · 2.0–3.0 moderate · > 3.0
+ * large, the dashboard's rule of thumb), and the ± SD range on the right with the bracket's symbol.
+ * Colours are decided on the shown numbers (CV whole %, SD 1 decimal) so number and colour agree.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SpreadRow(stat: AverageStat) {
+    val mean = stat.mmol ?: return
+    val sd = stat.sdMmol ?: return
+    val cv = stat.cv?.roundToInt() ?: return
+    val sdShown = (sd * 10).roundToInt() / 10.0
+    val sdB = sdBand(sdShown)
+    val cvB = CvBand.of(cv.toDouble())
+    val sdWord = when (sdB) { CvBand.GOOD -> "steady"; CvBand.BORDERLINE -> "moderate"; CvBand.HIGH -> "large" }
+    val cvWord = when (cvB) { CvBand.GOOD -> "stable"; CvBand.BORDERLINE -> "borderline"; CvBand.HIGH -> "large\u00A0swings" }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Chip("SD\u00A0${sdShown.one()} $sdWord", bandColor(sdB))
+            Chip("CV\u00A0$cv\u00A0% $cvWord", bandColor(cvB))
+        }
+        Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(width = 12.dp, height = 9.dp).background(Mauve.copy(alpha = 0.14f), RoundedCornerShape(2.dp))
+                .border(1.5.dp, Mauve, RoundedCornerShape(2.dp)))
+            Text(" ${(mean - sd).mmolText()}–${(mean + sd).mmolText()}", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun Chip(text: String, color: Color) = Text(
+    text,
+    Modifier.background(color, RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 1.dp),
+    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = OnRange,
+)

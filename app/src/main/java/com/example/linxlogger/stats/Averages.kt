@@ -6,8 +6,11 @@ import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
 
-/** A mean over a time window; [mmol] is null when the window isn't covered well enough. */
-data class AverageStat(val mmol: Double?, val coverage: Double)
+/**
+ * A mean over a time window; [mmol] is null when the window isn't covered well enough.
+ * [sdMmol] (population SD) and [cv] (%) over the same readings, null when [mmol] is (2026-12-07).
+ */
+data class AverageStat(val mmol: Double?, val coverage: Double, val sdMmol: Double? = null, val cv: Double? = null)
 
 /** The two averages and the time-in-range split on the Glucose tab (null = not computed yet / not enough data). */
 data class GlucoseAverages(
@@ -48,9 +51,9 @@ object Averages {
     fun average(points: List<RawPoint>, windowMs: Long): AverageStat {
         val usable = points.filterNot { it.isSevere }
         val coverage = (usable.size.toDouble() / (windowMs / 60_000L)).coerceAtMost(1.0)
-        val mean = if (usable.isEmpty() || coverage < MIN_COVERAGE) null
-        else usable.sumOf { it.mgdl } / usable.size / MGDL_PER_MMOL
-        return AverageStat(mean, coverage)
+        if (usable.isEmpty() || coverage < MIN_COVERAGE) return AverageStat(null, coverage)
+        val m = Moments.of(usable.map { it.mgdl })
+        return AverageStat(m.meanMgdl / MGDL_PER_MMOL, coverage, m.sdMgdl / MGDL_PER_MMOL, m.cv)
     }
 
     /**

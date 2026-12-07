@@ -43,6 +43,19 @@ enum class CvBand {
     }
 }
 
+/**
+ * Traffic light for SD (mmol/L) on the displayed value (1 decimal): < 2.0 steady · 2.0–3.0 moderate ·
+ * > 3.0 large. No consensus target exists — the Grafana dashboard's rule of thumb (2026-12-07).
+ */
+fun sdBand(sdMmol: Double): CvBand {
+    val shown = (sdMmol * 10).roundToLong() / 10.0
+    return when {
+        shown < 2.0 -> CvBand.GOOD
+        shown <= 3.0 -> CvBand.BORDERLINE
+        else -> CvBand.HIGH
+    }
+}
+
 data class PeriodStats(val meanMmol: Double, val sdMmol: Double, val cv: Double, val gmiPercent: Double, val gmiMmolMol: Double)
 
 /** Stats of the last [days] days; [stats] null below [Averages.MIN_COVERAGE]. */
