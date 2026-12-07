@@ -3,6 +3,9 @@ package com.example.linxlogger.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
@@ -43,13 +46,20 @@ fun StatsScreen(
             containerColor = MaterialTheme.colorScheme.background,
         ) {
             pages.forEachIndexed { i, p ->
+                // Own content (no 16 dp side padding) and one line, so "Variability" fits at large
+                // font sizes too; above 1.3× the label stops growing (4 tabs share the width).
                 Tab(
                     selected = pager.currentPage == i,
                     onClick = { scope.launch { pager.animateScrollToPage(i) } },
-                    text = { Text(p.label) },
+                    modifier = Modifier.height(48.dp),
                     selectedContentColor = MaterialTheme.colorScheme.primary,
                     unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                ) {
+                    val fs = LocalDensity.current.fontScale
+                    val size = MaterialTheme.typography.titleSmall.fontSize * (minOf(fs, 1.3f) / fs)
+                    Text(p.label, fontSize = size, maxLines = 1, softWrap = false,
+                        style = MaterialTheme.typography.titleSmall)
+                }
             }
         }
         HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = 0) { i ->

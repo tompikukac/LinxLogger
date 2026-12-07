@@ -29,18 +29,21 @@ import com.example.linxlogger.ui.theme.RangeUpper
  * range typical without diabetes shaded green over the target with diabetes in yellow, and a
  * marker at the value (layout "D", 2026-12-05; colour-coded 2026-12-06).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AveragesCard(averages: GlucoseAverages) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AverageBar("Average · last 24 h", averages.day, Averages.DAY_TYPICAL, Averages.DAY_DIABETES_TARGET)
             AverageBar("Overnight · 03–07", averages.night, Averages.NIGHT_TYPICAL, Averages.NIGHT_DIABETES_TARGET)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                LegendDot(GREEN_BAND)
-                Text(" typical without diabetes", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-                Spacer(Modifier.width(12.dp))
-                LegendDot(YELLOW_BAND)
-                Text(" target with diabetes", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+            // Legend: the two entries wrap as wholes with large fonts (FlowRow), never mid-entry.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                for ((colour, text) in listOf(GREEN_BAND to "typical without\u00A0diabetes", YELLOW_BAND to "target with\u00A0diabetes")) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        LegendDot(colour)
+                        Text(" $text", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                    }
+                }
             }
         }
     }

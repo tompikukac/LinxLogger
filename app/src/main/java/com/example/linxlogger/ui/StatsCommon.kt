@@ -41,6 +41,16 @@ fun tirColor(b: TirBand): Color = when (b) {
     TirBand.VERY_LOW -> TirVeryLow
 }
 
+/**
+ * Time per day for a band share ("23 h 32 min/day", "28 min/day"), kept on one line: no-break
+ * spaces and word joiners around the slash, so large fonts wrap before it, never inside.
+ */
+internal fun perDayText(share: Double): String {
+    val mins = (share * 1440).roundToInt()
+    val t = if (mins >= 60) "${mins / 60}\u00A0h\u00A0${mins % 60}\u00A0min" else "$mins\u00A0min"
+    return "$t\u2060/\u2060day"
+}
+
 /** Consensus goals: (text, met?) per band; bands without their own goal → null. */
 internal fun goal(b: TirBand, share: Double): Pair<String, Boolean>? = when (b) {
     TirBand.VERY_HIGH -> "< 5 %" to (share < 0.05)

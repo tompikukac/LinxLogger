@@ -231,7 +231,7 @@ object AlarmText {
         AlarmType.LOW -> "Below the threshold for 2 readings in a row."
         AlarmType.HIGH -> "Above the threshold for 2 readings in a row."
         AlarmType.SIGNAL_LOSS -> "No new reading for this long while monitoring."
-        AlarmType.FALLING_FAST -> "Trend ⇊ — dropping about 0.17 mmol/L per minute or faster."
-        AlarmType.RISING_FAST -> "Trend ⇈ — rising about 0.17 mmol/L per minute or faster."
+        AlarmType.FALLING_FAST -> "Trend ⇊ — dropping about 0.17\u00A0mmol\u2060/\u2060L per minute or faster."
+        AlarmType.RISING_FAST -> "Trend ⇈ — rising about 0.17\u00A0mmol\u2060/\u2060L per minute or faster."
     }
 }

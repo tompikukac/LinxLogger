@@ -118,7 +118,7 @@ private fun Disclaimer() = ExplainCard(
 /** Ring "N of 90 days" + the 14 / 30 / 90-day steps. */
 @Composable
 private fun SufficiencyCard(coveredDays: Int, coverage90: Double?) {
-    val track = MaterialTheme.colorScheme.surfaceContainerHighest
+    val track = MaterialTheme.colorScheme.outlineVariant  // visible on the card (surfaceContainerHighest = card colour)
     val ringColor = when {
         coveredDays >= 30 -> CvGood
         coveredDays >= Variability.GMI_MIN_DAYS -> CvBorderline

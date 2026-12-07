@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -85,7 +86,7 @@ private fun SummaryCard(r: AgpResult) {
                 Kv(if (r.coveredDays == 1) "Full day" else "Full days", "${r.coveredDays}", "of ${r.days}", Modifier.weight(1f))
                 Kv("Average", r.meanMmol?.one() ?: "—", "mmol/L", Modifier.weight(1f))
                 Kv("GMI", r.gmi?.let { "${it.one()} %" } ?: "—", "estimate", Modifier.weight(1f), r.gmi?.let { gmiColor(it) })
-                Kv("CV", r.cv?.let { "${it.one()} %" } ?: "—", "target < 36 %", Modifier.weight(1f), r.cv?.let { cvColor(it) })
+                Kv("CV", r.cv?.let { "${it.one()} %" } ?: "—", "target <\u00A036\u00A0%", Modifier.weight(1f), r.cv?.let { cvColor(it) })
             }
             if (r.firstDate != null && r.lastDate != null) Text(
                 "${r.firstDate.format(fmt)} – ${r.lastDate.format(fmt)} · full day = a completed day with at least 70\u00A0% of its readings",
@@ -227,7 +228,9 @@ private fun TirCard(r: AgpResult) {
         Column(Modifier.padding(14.dp)) {
             Text("Time in ranges · last ${r.days} days", style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // Large fonts: the donut above the table, so the table gets the full width.
+            val stacked = LocalDensity.current.fontScale > 1.15f
+            val donut: @Composable () -> Unit = {
                 Box(Modifier.size(116.dp), contentAlignment = Alignment.Center) {
                     Canvas(Modifier.fillMaxSize()) {
                         val w = 18.dp.toPx()
@@ -247,18 +250,18 @@ private fun TirCard(r: AgpResult) {
                         Text("in range", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 12.sp)
                     }
                 }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            }
+            val table: @Composable (Modifier) -> Unit = { modifier ->
+                Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     for (b in TirBand.entries) {
                         val share = r.bands[b] ?: 0.0
-                        val mins = (share * 1440).roundToInt()
                         val g = goal(b, share)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(8.dp).background(tirColor(b), RoundedCornerShape(2.dp)))
                             Column(Modifier.weight(1f).padding(start = 6.dp)) {
                                 Text(b.label, style = MaterialTheme.typography.bodySmall)
                                 Text(
-                                    "${b.range} · ${if (mins >= 60) "${mins / 60}\u00A0h\u00A0${mins % 60}\u00A0min" else "$mins\u00A0min"}/day",
+                                    "${b.range} · ${perDayText(share)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -274,6 +277,15 @@ private fun TirCard(r: AgpResult) {
                         }
                     }
                 }
+            }
+            if (stacked) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                donut()
+                Spacer(Modifier.height(12.dp))
+                table(Modifier.fillMaxWidth())
+            } else Row(verticalAlignment = Alignment.CenterVertically) {
+                donut()
+                Spacer(Modifier.width(12.dp))
+                table(Modifier.weight(1f))
             }
         }
     }

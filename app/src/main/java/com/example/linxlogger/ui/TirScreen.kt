@@ -66,11 +66,6 @@ fun TirScreen(data: Map<Int, TirPeriod>?, periodDays: Int, onPeriod: (Int) -> Un
 
 private fun pct(share: Double) = String.format(Locale.US, "%.1f %%", share * 100)
 
-private fun perDay(share: Double): String {
-    val mins = (share * 1440).roundToInt()
-    return if (mins >= 60) "${mins / 60} h ${mins % 60} min/day" else "$mins min/day"
-}
-
 @Composable
 private fun SummaryCard(r: TirPeriod) {
     val inRange = r.share(TirBand.IN_RANGE)
@@ -108,7 +103,7 @@ private fun SummaryCard(r: TirPeriod) {
                         Box(Modifier.size(10.dp).background(tirColor(b), RoundedCornerShape(2.dp)))
                         Column(Modifier.weight(1f).padding(start = 8.dp)) {
                             Text(b.label, style = MaterialTheme.typography.bodyMedium)
-                            Text("${b.range} · ${perDay(share)}", style = MaterialTheme.typography.labelSmall,
+                            Text("${b.range} · ${perDayText(share)}", style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Column(horizontalAlignment = Alignment.End) {
@@ -135,7 +130,6 @@ private fun PerDayCard(r: TirPeriod) {
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
     val days = r.perDay
-    val labelEvery = ceil(days.size / 7.0).toInt().coerceAtLeast(1)
     val fmt = DateTimeFormatter.ofPattern(if (days.size <= 7) "EEE" else "d MMM", Locale.getDefault())
     val showNumbers = days.size <= 14
     Card(Modifier.fillMaxWidth()) {
@@ -173,7 +167,10 @@ private fun PerDayCard(r: TirPeriod) {
                     }
                 }
                 // Date labels, counted back from today so the newest day always has one.
+                // At most 7, and spaced by the measured label width so large fonts don't crowd them.
                 val labelStyle = TextStyle(fontSize = 10.sp, color = labelColor)
+                val widest = days.maxOfOrNull { measurer.measure(it.date.format(fmt), labelStyle).size.width } ?: 0
+                val labelEvery = maxOf(ceil(days.size / 7.0).toInt(), ceil((widest + 14.dp.toPx()) / slot).toInt(), 1)
                 for (i in days.indices.reversed() step labelEvery) {
                     val t = measurer.measure(days[i].date.format(fmt), labelStyle)
                     val cx = i * slot + slot / 2
