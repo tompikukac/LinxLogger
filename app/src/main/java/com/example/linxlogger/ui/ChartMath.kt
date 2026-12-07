@@ -95,6 +95,10 @@ object ChartMath {
         return ticks
     }
 
+    /** Local midnights strictly inside the window (DST-safe) — where the chart's day tags go. */
+    fun midnights(startMs: Long, endMs: Long, zone: TimeZone = TimeZone.getDefault()): List<Long> =
+        timeTicksMinutes(startMs, endMs, 24 * 60, zone).filter { it in (startMs + 1) until endMs }
+
     private fun ceilDiv(a: Long, b: Long): Long = -Math.floorDiv(-a, b)
 
     /**

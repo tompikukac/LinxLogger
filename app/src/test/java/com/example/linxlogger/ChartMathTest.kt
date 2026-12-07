@@ -46,6 +46,24 @@ class ChartMathTest {
         assertEquals(listOf("2026-03-29 00:00", "2026-03-29 03:00", "2026-03-29 06:00", "2026-03-29 09:00"), labels)
     }
 
+    private fun at(s: String) = SimpleDateFormat("yyyy-MM-dd HH:mm").apply { timeZone = budapest }.parse(s)!!.time
+
+    @Test fun midnightsInsideTheWindow() {
+        assertEquals(listOf("2026-12-07 00:00"),
+            ChartMath.midnights(at("2026-12-06 21:00"), at("2026-12-07 03:00"), budapest).map(::local))
+        // Inside one day: none.
+        assertEquals(emptyList<Long>(), ChartMath.midnights(at("2026-12-06 14:00"), at("2026-12-06 16:00"), budapest))
+        // A window that starts exactly at midnight has no divider at its left edge.
+        assertEquals(emptyList<Long>(), ChartMath.midnights(at("2026-12-07 00:00"), at("2026-12-07 08:00"), budapest))
+    }
+
+    @Test fun midnightsAcrossDstChanges() {
+        assertEquals(listOf("2026-03-29 00:00", "2026-03-30 00:00"),
+            ChartMath.midnights(at("2026-03-28 20:00"), at("2026-03-30 02:00"), budapest).map(::local))
+        assertEquals(listOf("2026-10-25 00:00", "2026-10-26 00:00"),
+            ChartMath.midnights(at("2026-10-24 20:00"), at("2026-10-26 02:00"), budapest).map(::local))
+    }
+
     private val m = 60_000L
     private fun runs(vararg v: Double) = ChartMath.rangeRuns(v.mapIndexed { i, x -> i * m to x })
 

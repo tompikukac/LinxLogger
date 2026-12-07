@@ -25,6 +25,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -81,6 +84,11 @@ fun GlucoseChart(
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val dayFmt = remember { SimpleDateFormat("EEE", Locale.getDefault()) }
     val dateFmt = remember { SimpleDateFormat("d MMM", Locale.getDefault()) }
+    // Day tags (zoomed in to ≤ 1 day): "‹ 12.06 Sat" at the left edge, "12.07 Sun ›" at midnight.
+    val tagDateFmt = remember { SimpleDateFormat("MM.dd", Locale.getDefault()) }
+    val tagStyle = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+    val tagBg = MaterialTheme.colorScheme.background.copy(alpha = 0.85f)
+    val dividerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
 
     // "Now" moves on whenever a new reading arrives (once a minute).
     val nowMs = remember(readings) { maxOf(System.currentTimeMillis(), readings.lastOrNull()?.epochMillis ?: 0L) }
@@ -229,6 +237,37 @@ fun GlucoseChart(
                 // Latest reading highlighted in its range colour.
                 all.lastOrNull()?.let { (t, v) ->
                     drawCircle(lineColor(GlucoseRange.of(v)), radius = 5.dp.toPx(), center = Offset(x(t), y(v)))
+                }
+            
+                // Which day is on screen (2026-12-07, sketch B): dashed line + tag at each midnight,
+                // the first day's tag at the left edge. Multi-day windows have day labels on the axis.
+                if (!multiDay) {
+                    val pad = 4.dp.toPx()
+                    val tagTop = 2.dp.toPx()
+                    fun tag(text: String, left: Float): Float {
+                        val m = textMeasurer.measure(text, tagStyle)
+                        val w = m.size.width + 2 * pad
+                        drawRoundRect(tagBg, Offset(left, tagTop), Size(w, m.size.height + 2f), CornerRadius(4.dp.toPx()))
+                        drawText(m, topLeft = Offset(left + pad, tagTop + 1f))
+                        return left + w
+                    }
+                    val mids = ChartMath.midnights(startMs, endMs)
+                    val leftText = "‹ " + tagDateFmt.format(Date(startMs)) +
+                        (if (mids.isEmpty()) " " + dayFmt.format(Date(startMs)) else "")
+                    val leftW = textMeasurer.measure(leftText, tagStyle).size.width + 2 * pad
+                    var leftShown = false
+                    for ((i, t) in mids.withIndex()) {
+                        val xx = x(t)
+                        drawLine(dividerColor, Offset(xx, 0f), Offset(xx, plotH), strokeWidth = 1.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
+                        val text = tagDateFmt.format(Date(t)) + " " + dayFmt.format(Date(t)) + " ›"
+                        val w = textMeasurer.measure(text, tagStyle).size.width + 2 * pad
+                        // The first day's tag only if it doesn't run into the midnight's line.
+                        if (i == 0 && xx - leftGutter >= leftW + 2 * pad) { tag(leftText, leftGutter + pad); leftShown = true }
+                        // A new day that starts too close to the right edge stays untagged (line only).
+                        if (xx + 3.dp.toPx() + w <= size.width) tag(text, xx + 3.dp.toPx())
+                    }
+                    if (mids.isEmpty() && !leftShown) tag(leftText, leftGutter + pad)
                 }
             }
         }
