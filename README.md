@@ -87,8 +87,7 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - 🧪 **Nothing lost while away** — readings that haven't reached the server are kept in full detail (up to 2 months) instead of being averaged after 2 weeks.
 
 ### Planned
-- 🔜 **Redesigned screens** — long-range history, settings, debug screen.
-- 🔜 **Glucose statistics** — time-in-range graph for longer periods (7 to 90 days, per-day bars).
+- 🔜 **Pause when no sensor is worn** — after a while without a sensor the app goes quiet (no notification, no background work, no battery use) and starts again by itself when the Linx app connects a new sensor; plus a clean way to stop for good, optionally deleting the data on the phone.
 - 🔜 **Upload to InfluxDB + Grafana dashboards** — readings go straight into your existing InfluxDB and show up in Grafana: current value, 24 h, time in range, estimated HbA1c. Nightscout stays available as an alternative upload target (choose in Settings).
 - 🔜 **Local test setup** — a Docker Compose file with InfluxDB and Grafana (same versions as on the NAS) for testing on a computer.
 - 🔜 **One-command server setup** — `setup.sh` creates the database bucket, access tokens and Grafana dashboard, and rebuilds them after a disaster.
