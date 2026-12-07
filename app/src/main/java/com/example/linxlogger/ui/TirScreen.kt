@@ -24,7 +24,7 @@ import com.example.linxlogger.data.Retention
 import com.example.linxlogger.stats.Averages
 import com.example.linxlogger.stats.DailyTir
 import com.example.linxlogger.stats.DayTir
-import com.example.linxlogger.stats.TirBand
+import com.example.linxlogger.stats.TirRange
 import com.example.linxlogger.stats.TirPeriod
 import com.example.linxlogger.ui.theme.CvGood
 import com.example.linxlogger.ui.theme.CvHigh
@@ -35,8 +35,8 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
- * Stats › TIR (M15 item 16, 2026-12-06): time in the five consensus ranges for 7/14/30/90 days
- * (stacked bar + table with goals) and one stacked bar per day. From the raw readings, which the
+ * Stats › TIR (M15 item 16, 2026-12-06): time in five ranges for 7/14/30/90 days — since 2026-12-07
+ * the Grafana dashboard's bands incl. mid-high 7.9–10.0 ([TirRange]) — (stacked bar + table with goals) and one stacked bar per day. From the raw readings, which the
  * phone keeps for 90 days; older hours keep their per-band counts for longer periods later.
  */
 @Composable
@@ -68,7 +68,7 @@ private fun pct(share: Double) = String.format(Locale.US, "%.1f %%", share * 10
 
 @Composable
 private fun SummaryCard(r: TirPeriod) {
-    val inRange = r.share(TirBand.IN_RANGE)
+    val inRange = r.target
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Text("Time in ranges · last ${r.days} days", style = MaterialTheme.typography.labelLarge)
@@ -86,21 +86,21 @@ private fun SummaryCard(r: TirPeriod) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(10.dp))
-            // Stacked bar: very low on the left … very high on the right.
+            // Stacked bar: low on the left … very high on the right.
             Row(Modifier.fillMaxWidth().height(20.dp).clip(RoundedCornerShape(6.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-                for (b in TirBand.entries.reversed()) {
+                for (b in TirRange.entries.reversed()) {
                     val s = r.share(b)
-                    if (s > 0) Box(Modifier.weight(s.toFloat()).fillMaxHeight().background(tirColor(b)))
+                    if (s > 0) Box(Modifier.weight(s.toFloat()).fillMaxHeight().background(rangeColor(b)))
                 }
             }
             Spacer(Modifier.height(12.dp))
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (b in TirBand.entries) {
+                for (b in TirRange.entries) {
                     val share = r.share(b)
                     val g = goal(b, share)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(10.dp).background(tirColor(b), RoundedCornerShape(2.dp)))
+                        Box(Modifier.size(10.dp).background(rangeColor(b), RoundedCornerShape(2.dp)))
                         Column(Modifier.weight(1f).padding(start = 8.dp)) {
                             Text(b.label, style = MaterialTheme.typography.bodyMedium)
                             Text("${b.range} · ${perDayText(share)}", style = MaterialTheme.typography.labelSmall,
@@ -116,7 +116,26 @@ private fun SummaryCard(r: TirPeriod) {
                         }
                     }
                 }
+                HorizontalDivider(Modifier.padding(vertical = 2.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                SumRow("Above 10.0", "high + very high", r.above, "<\u00A025\u00A0%", r.above < 0.25)
+                SumRow("In 3.9–10.0", "in range + mid-high", r.target, ">\u00A070\u00A0%", r.target > 0.70)
             }
+        }
+    }
+}
+
+@Composable
+private fun SumRow(label: String, parts: String, share: Double, goalText: String, met: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(start = 18.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            Text("$parts · ${perDayText(share)}", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(pct(share), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Text("goal $goalText ${if (met) "✓" else "✕"}", style = MaterialTheme.typography.labelSmall,
+                color = if (met) CvGood else CvHigh)
         }
     }
 }
@@ -153,16 +172,16 @@ private fun PerDayCard(r: TirPeriod) {
                     drawRoundRect(track, Offset(x, top), Size(w, h), radius)
                     if (d.counts.total == 0) return@forEachIndexed
                     val alpha = if (d.complete()) 1f else 0.4f
-                    // From the bottom: very low, low, in range, high, very high.
+                    // From the bottom: low, in range, mid-high, high, very high.
                     var y = top + h
-                    for (b in TirBand.entries.reversed()) {
+                    for (b in TirRange.entries.reversed()) {
                         val bh = (d.share(b) * h).toFloat()
                         if (bh <= 0f) continue
-                        drawRect(tirColor(b).copy(alpha = alpha), Offset(x, y - bh), Size(w, bh))
+                        drawRect(rangeColor(b).copy(alpha = alpha), Offset(x, y - bh), Size(w, bh))
                         y -= bh
                     }
                     if (showNumbers) {
-                        val t = measurer.measure("${(d.share(TirBand.IN_RANGE) * 100).roundToInt()}", numStyle)
+                        val t = measurer.measure("${(d.target * 100).roundToInt()}", numStyle)
                         drawText(t, topLeft = Offset(x + (w - t.size.width) / 2, top - t.size.height - 2.dp.toPx()))
                     }
                 }
@@ -180,7 +199,7 @@ private fun PerDayCard(r: TirPeriod) {
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                (if (showNumbers) "Numbers = % in range that day. " else "") +
+                (if (showNumbers) "Numbers = % in 3.9–10.0 that day. " else "") +
                     "Faded = today or a day with less than 70 % of readings.",
                 style = MaterialTheme.typography.labelSmall,
                 color = labelColor,
@@ -192,7 +211,8 @@ private fun PerDayCard(r: TirPeriod) {
 @Composable
 private fun NoteCard() = ExplainCard(
     "Time in range is the share of readings in each range.",
-    "Consensus goals for most adults with diabetes: in range (3.9–10.0) more than 70 %, " +
+    "In range 3.9–7.8 is the range typical without diabetes; together with mid-high 7.9–10.0 it is the " +
+        "target range 3.9–10.0. Consensus goals for most adults with diabetes: 3.9–10.0 more than 70 %, " +
         "below 3.9 less than 4 %, below 3.0 less than 1 %, above 10.0 less than 25 %, above 13.9 less than 5 %. " +
         "The period is the last N calendar days including today. The phone keeps every reading for " +
         "${Retention.RAW_KEEP_DAYS} days; older hours keep their minutes per range. Readings flagged by the sensor are left out.",

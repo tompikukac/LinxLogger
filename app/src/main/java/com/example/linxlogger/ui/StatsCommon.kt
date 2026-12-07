@@ -17,6 +17,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.linxlogger.stats.CvBand
 import com.example.linxlogger.stats.TirBand
+import com.example.linxlogger.stats.TirRange
+import com.example.linxlogger.ui.theme.RangeHigh
+import com.example.linxlogger.ui.theme.RangeInRange
+import com.example.linxlogger.ui.theme.RangeLow
+import com.example.linxlogger.ui.theme.RangeUpper
+import com.example.linxlogger.ui.theme.RangeVeryHigh
 import com.example.linxlogger.stats.gmiBand
 import com.example.linxlogger.ui.theme.CvBorderline
 import com.example.linxlogger.ui.theme.CvGood
@@ -39,6 +45,22 @@ fun tirColor(b: TirBand): Color = when (b) {
     TirBand.IN_RANGE -> TirInRange
     TirBand.LOW -> TirLow
     TirBand.VERY_LOW -> TirVeryLow
+}
+
+/** Stats › TIR colours = the glucose card's range colours, as on the Grafana dashboard. */
+fun rangeColor(b: TirRange): Color = when (b) {
+    TirRange.VERY_HIGH -> RangeVeryHigh
+    TirRange.HIGH -> RangeHigh
+    TirRange.MID_HIGH -> RangeUpper
+    TirRange.IN_RANGE -> RangeInRange
+    TirRange.LOW -> RangeLow
+}
+
+/** Goals of the Stats › TIR bands (consensus: very high < 5 %, below 3.9 < 4 %); others → null. */
+internal fun goal(b: TirRange, share: Double): Pair<String, Boolean>? = when (b) {
+    TirRange.VERY_HIGH -> "< 5 %" to (share < 0.05)
+    TirRange.LOW -> "< 4 %" to (share < 0.04)
+    else -> null
 }
 
 /**
