@@ -60,6 +60,35 @@
         ]
       },
       {
+        "name": "agp",
+        "type": "custom",
+        "label": "AGP days",
+        "query": "14,30,90",
+        "includeAll": false,
+        "multi": false,
+        "current": {
+          "text": "14",
+          "value": "14"
+        },
+        "options": [
+          {
+            "text": "14",
+            "value": "14",
+            "selected": true
+          },
+          {
+            "text": "30",
+            "value": "30",
+            "selected": false
+          },
+          {
+            "text": "90",
+            "value": "90",
+            "selected": false
+          }
+        ]
+      },
+      {
         "name": "user",
         "type": "query",
         "label": "User",
@@ -93,7 +122,7 @@
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 6,
+        "w": 4,
         "h": 6
       },
       "targets": [
@@ -164,14 +193,14 @@
     },
     {
       "id": 2,
-      "type": "stat",
-      "title": "Last reading",
+      "type": "gauge",
+      "title": "15 min change",
       "datasource": {
         "type": "influxdb",
         "uid": "linxlogger-influxdb"
       },
       "gridPos": {
-        "x": 6,
+        "x": 4,
         "y": 0,
         "w": 4,
         "h": 6
@@ -182,15 +211,17 @@
             "type": "influxdb",
             "uid": "linxlogger-influxdb"
           },
-          "query": "from(bucket: \"${bucket}\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"mmol\")\n  |> last()\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: int(v: now()) - int(v: r._time)) / 60000000000.0}))",
+          "query": "import \"array\"\nimport \"math\"\ndata = from(bucket: \"${bucket}\")\n  |> range(start: -1h)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"mmol\")\n  |> keep(columns: [\"_time\", \"_value\"])\nlatest = data |> last() |> findRecord(fn: (key) => true, idx: 0)\ntarget = int(v: latest._time) - 900000000000\nearlier = data\n  |> map(fn: (r) => ({r with dist: math.abs(x: float(v: int(v: r._time) - target))}))\n  |> filter(fn: (r) => r.dist <= 120000000000.0)\n  |> sort(columns: [\"dist\"])\n  |> first()\n  |> findRecord(fn: (key) => true, idx: 0)\nfresh = exists latest._value and int(v: now()) - int(v: latest._time) <= 300000000000\nok = fresh and exists earlier._value\narray.from(rows: [{_time: now(), ok: ok, d: if ok then math.round(x: (latest._value - earlier._value) * 10.0) / 10.0 else 0.0}])\n  |> filter(fn: (r) => r.ok)\n  |> map(fn: (r) => ({_time: r._time, _value: r.d}))",
           "refId": "A"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "m",
-          "decimals": 0,
-          "displayName": "ago",
+          "unit": "none",
+          "decimals": 1,
+          "min": -2,
+          "max": 3,
+          "displayName": "mmol/L",
           "color": {
             "mode": "thresholds"
           },
@@ -198,27 +229,43 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "#669664",
+                "color": "#F0646C",
                 "value": null
               },
               {
-                "color": "#E3C9A0",
-                "value": 6
+                "color": "#FF8A5C",
+                "value": -1.55
               },
               {
-                "color": "#E2A6A6",
-                "value": 20
+                "color": "#E8D58C",
+                "value": -1.05
+              },
+              {
+                "color": "#7DBF7A",
+                "value": -0.55
+              },
+              {
+                "color": "#E8D58C",
+                "value": 0.55
+              },
+              {
+                "color": "#FF8A5C",
+                "value": 1.55
+              },
+              {
+                "color": "#F0646C",
+                "value": 2.55
               }
             ]
-          }
+          },
+          "noValue": "–"
         },
         "overrides": []
       },
       "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "textMode": "value_and_name",
+        "showThresholdMarkers": true,
+        "showThresholdLabels": false,
+        "orientation": "auto",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -226,22 +273,22 @@
           "fields": "",
           "values": false
         },
-        "orientation": "auto"
+        "text": {}
       },
-      "description": "Minutes since the newest reading arrived (green ≤ 5 min)."
+      "description": "Like the phone: latest value − value 15 min earlier (13–17 min), only while the latest reading is at most 5 min old. Scale −2 … +3 as the phone's bar; colour = how fast: green stable (±0.5), yellow changing, orange fast, red very fast. Falling turns colour sooner than rising."
     },
     {
       "id": 3,
-      "type": "stat",
-      "title": "Selected period",
+      "type": "gauge",
+      "title": "Average",
       "datasource": {
         "type": "influxdb",
         "uid": "linxlogger-influxdb"
       },
       "gridPos": {
-        "x": 10,
+        "x": 8,
         "y": 0,
-        "w": 14,
+        "w": 4,
         "h": 6
       },
       "targets": [
@@ -250,7 +297,698 @@
             "type": "influxdb",
             "uid": "linxlogger-influxdb"
           },
-          "query": "import \"math\"\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"sgv_mgdl\")\n  |> toFloat()\n  |> group()\n  |> reduce(identity: {n: 0.0, s: 0.0, q: 0.0},\n            fn: (r, accumulator) => ({n: accumulator.n + 1.0, s: accumulator.s + r._value, q: accumulator.q + r._value * r._value}))\n  |> map(fn: (r) => {\n      mean = r.s / r.n\n      sd = math.sqrt(x: r.q / r.n - mean * mean)\n      minutes = float(v: int(v: v.timeRangeStop) - int(v: v.timeRangeStart)) / 60000000000.0\n      return {average: mean / 18.0182, sd: sd / 18.0182, cv: sd / mean * 100.0, gmi: 3.31 + 0.02392 * mean,\n              readings: r.n, coverage: r.n / minutes * 100.0}\n  })",
+          "query": "import \"math\"\nimport \"strings\"\nimport \"internal/debug\"\none = (x) => {\n  s = string(v: math.round(x: x * 10.0) / 10.0)\n  return if strings.containsStr(v: s, substr: \".\") then s else s + \".0\"\n}\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"sgv_mgdl\")\n  |> toFloat()\n  |> group()\n  |> reduce(identity: {n: 0.0, s: 0.0, q: 0.0},\n            fn: (r, accumulator) => ({n: accumulator.n + 1.0, s: accumulator.s + r._value, q: accumulator.q + r._value * r._value}))\n  |> map(fn: (r) => {\n      mean = r.s / r.n\n      sd = math.sqrt(x: r.q / r.n - mean * mean)\n      minutes = float(v: int(v: v.timeRangeStop) - int(v: v.timeRangeStart)) / 60000000000.0\n      return {average: mean / 18.0182, sd: sd / 18.0182, cv: sd / mean * 100.0, gmi: 3.31 + 0.02392 * mean,\n              readings: r.n, coverage: r.n / minutes * 100.0, days: minutes / 1440.0}\n  })\n  |> map(fn: (r) => ({_value: r.average}))",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 1,
+          "min": 3,
+          "max": 10,
+          "displayName": "mmol/L",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#5A5560",
+                "value": null
+              },
+              {
+                "color": "#669664",
+                "value": 5.0
+              },
+              {
+                "color": "#B5A671",
+                "value": 5.85
+              },
+              {
+                "color": "#5A5560",
+                "value": 8.65
+              }
+            ]
+          },
+          "noValue": "–"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showThresholdMarkers": true,
+        "showThresholdLabels": false,
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "text": {}
+      },
+      "description": "**Average glucose** over the dashboard's time range, on the phone's 3–10 mmol/L scale (Glucose tab › averages).\n\n🟩 **5.0–5.8** typical without diabetes · 🟨 **up to 8.6** target with diabetes (an average of 8.6 ≈ GMI 7 %).\n\nSevere sensor-fault readings are never uploaded, so they don't count."
+    },
+    {
+      "id": 4,
+      "type": "gauge",
+      "title": "SD",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "linxlogger-influxdb"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 4,
+        "h": 6
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "linxlogger-influxdb"
+          },
+          "query": "import \"math\"\nimport \"strings\"\nimport \"internal/debug\"\none = (x) => {\n  s = string(v: math.round(x: x * 10.0) / 10.0)\n  return if strings.containsStr(v: s, substr: \".\") then s else s + \".0\"\n}\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"sgv_mgdl\")\n  |> toFloat()\n  |> group()\n  |> reduce(identity: {n: 0.0, s: 0.0, q: 0.0},\n            fn: (r, accumulator) => ({n: accumulator.n + 1.0, s: accumulator.s + r._value, q: accumulator.q + r._value * r._value}))\n  |> map(fn: (r) => {\n      mean = r.s / r.n\n      sd = math.sqrt(x: r.q / r.n - mean * mean)\n      minutes = float(v: int(v: v.timeRangeStop) - int(v: v.timeRangeStart)) / 60000000000.0\n      return {average: mean / 18.0182, sd: sd / 18.0182, cv: sd / mean * 100.0, gmi: 3.31 + 0.02392 * mean,\n              readings: r.n, coverage: r.n / minutes * 100.0, days: minutes / 1440.0}\n  })\n  |> map(fn: (r) => ({_value: r.sd, spread: one(x: r.average - r.sd) + \"–\" + one(x: r.average + r.sd) + \" mmol/L\"}))\n  |> group(columns: [\"spread\"])",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 1,
+          "min": 0,
+          "max": 4,
+          "displayName": "${__field.labels.spread}",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#7DBF7A",
+                "value": null
+              },
+              {
+                "color": "#E8D58C",
+                "value": 1.95
+              },
+              {
+                "color": "#E89A9A",
+                "value": 3.05
+              }
+            ]
+          },
+          "noValue": "–"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showThresholdMarkers": true,
+        "showThresholdLabels": false,
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "text": {}
+      },
+      "description": "**SD — standard deviation (mmol/L).** The typical distance of a reading from the average: most readings lie within average ± SD — the range shown under the number. Lower = steadier.\n\nIt grows with the average, so to compare periods or people use **CV**. Without diabetes usually 0.5–1.0; with diabetes 2–3 is common.\n\n🟩 **< 2.0** steady · 🟨 **2.0–3.0** moderate swings · 🟥 **> 3.0** large swings. These colours are a rule of thumb — unlike CV there is no agreed SD target.\n\nPopulation SD over every reading in the time range — same as the phone's Stats › Variability."
+    },
+    {
+      "id": 5,
+      "type": "gauge",
+      "title": "CV",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "linxlogger-influxdb"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 4,
+        "h": 6
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "linxlogger-influxdb"
+          },
+          "query": "import \"math\"\nimport \"strings\"\nimport \"internal/debug\"\none = (x) => {\n  s = string(v: math.round(x: x * 10.0) / 10.0)\n  return if strings.containsStr(v: s, substr: \".\") then s else s + \".0\"\n}\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"sgv_mgdl\")\n  |> toFloat()\n  |> group()\n  |> reduce(identity: {n: 0.0, s: 0.0, q: 0.0},\n            fn: (r, accumulator) => ({n: accumulator.n + 1.0, s: accumulator.s + r._value, q: accumulator.q + r._value * r._value}))\n  |> map(fn: (r) => {\n      mean = r.s / r.n\n      sd = math.sqrt(x: r.q / r.n - mean * mean)\n      minutes = float(v: int(v: v.timeRangeStop) - int(v: v.timeRangeStart)) / 60000000000.0\n      return {average: mean / 18.0182, sd: sd / 18.0182, cv: sd / mean * 100.0, gmi: 3.31 + 0.02392 * mean,\n              readings: r.n, coverage: r.n / minutes * 100.0, days: minutes / 1440.0}\n  })\n  |> map(fn: (r) => ({_value: r.cv}))",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 0,
+          "min": 0,
+          "max": 60,
+          "displayName": "target < 36 %",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#7DBF7A",
+                "value": null
+              },
+              {
+                "color": "#E8D58C",
+                "value": 36
+              },
+              {
+                "color": "#E89A9A",
+                "value": 40.05
+              }
+            ]
+          },
+          "noValue": "–"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showThresholdMarkers": true,
+        "showThresholdLabels": false,
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "text": {}
+      },
+      "description": "**CV — coefficient of variation.** SD ÷ average × 100: how much glucose swings *relative to its level*, so it can be compared between periods and people.\n\n🟩 **< 36 %** stable (international target) · 🟨 **36–40 %** borderline · 🟥 **> 40 %** large swings — lows become more likely.\n\nSame as the phone's Stats › Variability."
+    },
+    {
+      "id": 6,
+      "type": "gauge",
+      "title": "GMI (est. HbA1c)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "linxlogger-influxdb"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 0,
+        "w": 4,
+        "h": 6
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "linxlogger-influxdb"
+          },
+          "query": "import \"math\"\nimport \"strings\"\nimport \"internal/debug\"\none = (x) => {\n  s = string(v: math.round(x: x * 10.0) / 10.0)\n  return if strings.containsStr(v: s, substr: \".\") then s else s + \".0\"\n}\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"sgv_mgdl\")\n  |> toFloat()\n  |> group()\n  |> reduce(identity: {n: 0.0, s: 0.0, q: 0.0},\n            fn: (r, accumulator) => ({n: accumulator.n + 1.0, s: accumulator.s + r._value, q: accumulator.q + r._value * r._value}))\n  |> map(fn: (r) => {\n      mean = r.s / r.n\n      sd = math.sqrt(x: r.q / r.n - mean * mean)\n      minutes = float(v: int(v: v.timeRangeStop) - int(v: v.timeRangeStart)) / 60000000000.0\n      return {average: mean / 18.0182, sd: sd / 18.0182, cv: sd / mean * 100.0, gmi: 3.31 + 0.02392 * mean,\n              readings: r.n, coverage: r.n / minutes * 100.0, days: minutes / 1440.0}\n  })\n  |> map(fn: (r) => {\n      ok = r.days >= 13.99 and r.coverage >= 70.0\n      return {_value: if ok then r.gmi else debug.null(type: \"float\"),\n              note: if ok then string(v: int(v: math.round(x: 12.71 + 4.70587 * r.average))) + \" mmol/mol · estimate\"\n                    else if r.days < 13.99 then \"needs ≥ 14 days\" else \"needs 70 % recorded\"}\n  })\n  |> group(columns: [\"note\"])",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "min": 5,
+          "max": 10,
+          "displayName": "${__field.labels.note}",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#7DBF7A",
+                "value": null
+              },
+              {
+                "color": "#E8D58C",
+                "value": 7
+              },
+              {
+                "color": "#E89A9A",
+                "value": 8.05
+              }
+            ]
+          },
+          "noValue": "–"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showThresholdMarkers": true,
+        "showThresholdLabels": false,
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "text": {}
+      },
+      "description": "**GMI — Glucose Management Indicator.** An **estimate** of lab HbA1c from the average glucose: GMI % = 3.31 + 0.02392 × average mg/dL (mmol/mol = 12.71 + 4.70587 × average mmol/L).\n\n🟩 **< 7 %** · 🟨 **7–8 %** · 🟥 **> 8 %**\n\nShown only for a time range of **≥ 14 days with ≥ 70 % recorded** (see Status) — shorter ranges show \"–\". Not a lab result: it can differ from HbA1c by 0.5 % or more. Same as the phone's Stats › GMI."
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Glucose (mmol/L)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "linxlogger-influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "linxlogger-influxdb"
+          },
+          "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"mmol\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\"])\n  |> rename(columns: {_value: \"mmol/L\"})",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 1,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#D7B4C4"
+          },
+          "custom": {
+            "axisSoftMin": 3,
+            "axisSoftMax": 12,
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "spanNulls": 180000,
+            "showPoints": "never",
+            "thresholdsStyle": {
+              "mode": "area"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "rgba(169, 196, 176, 0.14)",
+                "value": 3.9
+              },
+              {
+                "color": "rgba(169, 196, 176, 0.07)",
+                "value": 7.8
+              },
+              {
+                "color": "transparent",
+                "value": 10.0
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "description": "The axis follows the readings (always at least 3–12). Target range shaded: 3.9–7.8 stronger, 7.8–10.0 lighter. Gaps longer than 3 minutes break the line."
+    },
+    {
+      "id": 8,
+      "type": "bargauge",
+      "title": "Time in ranges (selected period)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "linxlogger-influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 10,
+        "h": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "linxlogger-influxdb"
+          },
+          "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"mmol\")\n  |> group()\n  |> reduce(identity: {n: 0.0, vh: 0.0, hi: 0.0, mh: 0.0, ir: 0.0, lo: 0.0},\n            fn: (r, accumulator) => ({n: accumulator.n + 1.0, vh: accumulator.vh + (if r._value > 13.9 then 1.0 else 0.0), hi: accumulator.hi + (if r._value > 10.0 and r._value <= 13.9 then 1.0 else 0.0), mh: accumulator.mh + (if r._value > 7.8 and r._value <= 10.0 then 1.0 else 0.0), ir: accumulator.ir + (if r._value >= 3.9 and r._value <= 7.8 then 1.0 else 0.0), lo: accumulator.lo + (if r._value < 3.9 then 1.0 else 0.0)}))\n  |> map(fn: (r) => ({vh: r.vh * 100.0 / r.n, hi: r.hi * 100.0 / r.n, mh: r.mh * 100.0 / r.n, ir: r.ir * 100.0 / r.n, lo: r.lo * 100.0 / r.n}))\n  |> rename(columns: {vh: \"Very high > 13.9\", hi: \"High 10.1–13.9\", mh: \"Mid-high 7.9–10.0\", ir: \"In range 3.9–7.8\", lo: \"Low < 3.9\"})",
+          "refId": "A"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "Very high > 13.9": 0,
+              "High 10.1–13.9": 1,
+              "Mid-high 7.9–10.0": 2,
+              "In range 3.9–7.8": 3,
+              "Low < 3.9": 4
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "min": 0,
+          "max": 100,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#669664"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#669664",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Very high > 13.9"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#E0353F"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "High 10.1–13.9"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#B57B7C"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Mid-high 7.9–10.0"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#B5A671"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "In range 3.9–7.8"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#669664"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Low < 3.9"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#77A5A1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "valueMode": "color",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "minVizHeight": 10,
+        "minVizWidth": 0
+      },
+      "description": "Top to bottom: very high, high, mid-high, in range, low — the phone's 24 h card bands plus very high > 13.9. Goals: 3.9–10.0 (in range + mid-high) > 70 %, below 3.9 < 4 %, above 10.0 < 25 %, above 13.9 < 5 %. On the displayed (1-decimal) value, like the app."
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "AGP — typical day (last ${agp} days)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "linxlogger-influxdb"
+      },
+      "gridPos": {
+        "x": 10,
+        "y": 16,
+        "w": 14,
+        "h": 9
+      },
+      "timeFrom": "now/d",
+      "timeShift": "1d/d",
+      "hideTimeOverride": true,
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "linxlogger-influxdb"
+          },
+          "query": "import \"date\"\nimport \"timezone\"\noption location = timezone.location(name: \"${tz}\")\nday0 = date.sub(d: 1d, from: date.truncate(t: now(), unit: 1d))   // yesterday 00:00 local\ndata = from(bucket: \"${bucket}\")\n  |> range(start: -${agp}d)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"mmol\")\n  |> map(fn: (r) => ({_value: r._value, slot: (date.hour(t: r._time) * 60 + date.minute(t: r._time)) / 15}))\n  |> group(columns: [\"slot\"])\npct = (q, name) => data\n  |> quantile(q: q, method: \"exact_mean\")\n  |> map(fn: (r) => ({slot: r.slot, _value: r._value, p: name}))\ncounts = data |> count() |> filter(fn: (r) => r._value >= 5) |> keep(columns: [\"slot\"])\nall = union(tables: [pct(q: 0.05, name: \"5 %\"), pct(q: 0.25, name: \"25 %\"), pct(q: 0.5, name: \"Median\"),\n                     pct(q: 0.75, name: \"75 %\"), pct(q: 0.95, name: \"95 %\")])\n  |> group()\nraw = join(tables: {a: all, c: counts |> group()}, on: [\"slot\"])\nshift = (k) => raw |> map(fn: (r) => ({r with slot: (r.slot + k + 96) % 96}))\nunion(tables: [shift(k: -2), shift(k: -1), shift(k: 0), shift(k: 1), shift(k: 2)])\n  |> group(columns: [\"p\", \"slot\"])\n  |> mean()\n  |> group(columns: [\"p\"])\n  |> map(fn: (r) => ({_time: date.add(d: duration(v: int(v: r.slot) * 15 * 60 * 1000000000), to: day0), _value: r._value, p: r.p}))\n  |> sort(columns: [\"_time\"])",
+          "refId": "A"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^_value (.*)$",
+            "renamePattern": "$1"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 1,
+          "min": 2,
+          "custom": {
+            "axisSoftMax": 12,
+            "drawStyle": "line",
+            "lineWidth": 0,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "lineInterpolation": "smooth",
+            "spanNulls": false,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#6F8BC4"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "#7F91B6",
+                "value": 3.0
+              },
+              {
+                "color": "#669664",
+                "value": 3.9
+              },
+              {
+                "color": "#B5A671",
+                "value": 10.0
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "95 %"
+            },
+            "properties": [
+              {
+                "id": "custom.fillBelowTo",
+                "value": "5 %"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 22
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#6F8BC4"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "75 %"
+            },
+            "properties": [
+              {
+                "id": "custom.fillBelowTo",
+                "value": "25 %"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 55
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#6F8BC4"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Median"
+            },
+            "properties": [
+              {
+                "id": "custom.lineWidth",
+                "value": 3
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9EB8E8"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "**AGP — Ambulatory Glucose Profile**: all days of the chosen period laid over one day, to show your *typical* day. Thick line = **median** (half of the readings at that time of day were higher, half lower); dark band = the middle half of the readings (**25–75 %**); light band = **5–95 %** (all but the most unusual).\n\nA narrow band = the same every day; a wide band = that time of day varies a lot. Dashed lines: 3.0 (very low), 3.9 (low), 10.0 (high).\n\nPeriod: the **AGP days** selector at the top (14 / 30 / 90 days, like the phone; 14 days is the clinical minimum). Same method as the phone's Stats › AGP: 15-minute slots, ±30 min smoothing, a slot needs ≥ 5 readings."
+    },
+    {
+      "id": 10,
+      "type": "row",
+      "title": "Status",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 11,
+      "type": "stat",
+      "title": "Data (selected period)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "linxlogger-influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 8,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "linxlogger-influxdb"
+          },
+          "query": "import \"math\"\nimport \"strings\"\nimport \"internal/debug\"\none = (x) => {\n  s = string(v: math.round(x: x * 10.0) / 10.0)\n  return if strings.containsStr(v: s, substr: \".\") then s else s + \".0\"\n}\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"sgv_mgdl\")\n  |> toFloat()\n  |> group()\n  |> reduce(identity: {n: 0.0, s: 0.0, q: 0.0},\n            fn: (r, accumulator) => ({n: accumulator.n + 1.0, s: accumulator.s + r._value, q: accumulator.q + r._value * r._value}))\n  |> map(fn: (r) => {\n      mean = r.s / r.n\n      sd = math.sqrt(x: r.q / r.n - mean * mean)\n      minutes = float(v: int(v: v.timeRangeStop) - int(v: v.timeRangeStart)) / 60000000000.0\n      return {average: mean / 18.0182, sd: sd / 18.0182, cv: sd / mean * 100.0, gmi: 3.31 + 0.02392 * mean,\n              readings: r.n, coverage: r.n / minutes * 100.0, days: minutes / 1440.0}\n  })\n  |> keep(columns: [\"readings\", \"coverage\"])",
           "refId": "A"
         }
       ],
@@ -273,126 +1011,6 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "average"
-            },
-            "properties": [
-              {
-                "id": "displayName",
-                "value": "Average mmol/L"
-              },
-              {
-                "id": "unit",
-                "value": "none"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "sd"
-            },
-            "properties": [
-              {
-                "id": "displayName",
-                "value": "SD mmol/L"
-              },
-              {
-                "id": "unit",
-                "value": "none"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "cv"
-            },
-            "properties": [
-              {
-                "id": "displayName",
-                "value": "CV"
-              },
-              {
-                "id": "unit",
-                "value": "percent"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              },
-              {
-                "id": "thresholds",
-                "value": {
-                  "mode": "absolute",
-                  "steps": [
-                    {
-                      "color": "#7DBF7A",
-                      "value": null
-                    },
-                    {
-                      "color": "#E8D58C",
-                      "value": 36
-                    },
-                    {
-                      "color": "#E89A9A",
-                      "value": 40.05
-                    }
-                  ]
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "gmi"
-            },
-            "properties": [
-              {
-                "id": "displayName",
-                "value": "GMI (est. HbA1c)"
-              },
-              {
-                "id": "unit",
-                "value": "percent"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              },
-              {
-                "id": "thresholds",
-                "value": {
-                  "mode": "absolute",
-                  "steps": [
-                    {
-                      "color": "#7DBF7A",
-                      "value": null
-                    },
-                    {
-                      "color": "#E8D58C",
-                      "value": 7
-                    },
-                    {
-                      "color": "#E89A9A",
-                      "value": 8.05
-                    }
-                  ]
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
               "options": "readings"
             },
             "properties": [
@@ -402,7 +1020,7 @@
               },
               {
                 "id": "unit",
-                "value": "short"
+                "value": "locale"
               },
               {
                 "id": "decimals",
@@ -462,21 +1080,21 @@
         },
         "orientation": "vertical"
       },
-      "description": "Over the dashboard's time range. Same formulas as the app: population SD, CV = SD ÷ mean, GMI % = 3.31 + 0.02392 × mean mg/dL. GMI is an estimate, meaningful from 14 days with ≥ 70 % recorded; CV target < 36 %."
+      "description": "Readings in the time range and the share of its minutes with a reading (one per minute). Below 70 % the statistics above are less reliable (the phone's rule)."
     },
     {
-      "id": 4,
-      "type": "timeseries",
-      "title": "Glucose (mmol/L)",
+      "id": 12,
+      "type": "stat",
+      "title": "Last reading",
       "datasource": {
         "type": "influxdb",
         "uid": "linxlogger-influxdb"
       },
       "gridPos": {
-        "x": 0,
-        "y": 6,
-        "w": 24,
-        "h": 10
+        "x": 8,
+        "y": 26,
+        "w": 4,
+        "h": 4
       },
       "targets": [
         {
@@ -484,100 +1102,17 @@
             "type": "influxdb",
             "uid": "linxlogger-influxdb"
           },
-          "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"mmol\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\"])\n  |> rename(columns: {_value: \"mmol/L\"})",
+          "query": "from(bucket: \"${bucket}\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"mmol\")\n  |> last()\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: int(v: now()) - int(v: r._time)) / 60000000000.0}))",
           "refId": "A"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "none",
-          "decimals": 1,
-          "min": 2,
-          "max": 20,
+          "unit": "m",
+          "decimals": 0,
+          "displayName": "ago",
           "color": {
-            "mode": "fixed",
-            "fixedColor": "#D7B4C4"
-          },
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 0,
-            "spanNulls": 180000,
-            "showPoints": "never",
-            "thresholdsStyle": {
-              "mode": "area"
-            }
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "transparent",
-                "value": null
-              },
-              {
-                "color": "rgba(169, 196, 176, 0.14)",
-                "value": 3.9
-              },
-              {
-                "color": "rgba(169, 196, 176, 0.07)",
-                "value": 7.8
-              },
-              {
-                "color": "transparent",
-                "value": 10.0
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "showLegend": false,
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "single",
-          "sort": "none"
-        }
-      },
-      "description": "Target range shaded: 3.9–7.8 stronger, 7.8–10.0 lighter. Gaps longer than 3 minutes break the line."
-    },
-    {
-      "id": 5,
-      "type": "bargauge",
-      "title": "Time in ranges (selected period)",
-      "datasource": {
-        "type": "influxdb",
-        "uid": "linxlogger-influxdb"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 16,
-        "w": 10,
-        "h": 9
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "influxdb",
-            "uid": "linxlogger-influxdb"
-          },
-          "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"mmol\")\n  |> group()\n  |> reduce(identity: {n: 0.0, vl: 0.0, lo: 0.0, ir: 0.0, hi: 0.0, vh: 0.0},\n            fn: (r, accumulator) => ({n: accumulator.n + 1.0, vl: accumulator.vl + (if r._value < 3.0 then 1.0 else 0.0), lo: accumulator.lo + (if r._value >= 3.0 and r._value < 3.9 then 1.0 else 0.0), ir: accumulator.ir + (if r._value >= 3.9 and r._value <= 10.0 then 1.0 else 0.0), hi: accumulator.hi + (if r._value > 10.0 and r._value <= 13.9 then 1.0 else 0.0), vh: accumulator.vh + (if r._value > 13.9 then 1.0 else 0.0)}))\n  |> map(fn: (r) => ({vl: r.vl * 100.0 / r.n, lo: r.lo * 100.0 / r.n, ir: r.ir * 100.0 / r.n, hi: r.hi * 100.0 / r.n, vh: r.vh * 100.0 / r.n}))\n  |> rename(columns: {vl: \"Very low < 3.0\", lo: \"Low 3.0–3.8\", ir: \"In range 3.9–10.0\", hi: \"High 10.1–13.9\", vh: \"Very high > 13.9\"})",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "decimals": 1,
-          "min": 0,
-          "max": 100,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "#669664"
+            "mode": "thresholds"
           },
           "thresholds": {
             "mode": "absolute",
@@ -585,93 +1120,25 @@
               {
                 "color": "#669664",
                 "value": null
+              },
+              {
+                "color": "#E3C9A0",
+                "value": 6
+              },
+              {
+                "color": "#E2A6A6",
+                "value": 20
               }
             ]
           }
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Very low < 3.0"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#7F91B6"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Low 3.0–3.8"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#77A5A1"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "In range 3.9–10.0"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#669664"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "High 10.1–13.9"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#B5A671"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Very high > 13.9"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#E0353F"
-                }
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "options": {
-        "orientation": "horizontal",
-        "displayMode": "basic",
-        "showUnfilled": true,
-        "valueMode": "color",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value_and_name",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -679,175 +1146,9 @@
           "fields": "",
           "values": false
         },
-        "minVizHeight": 10,
-        "minVizWidth": 0
+        "orientation": "auto"
       },
-      "description": "Consensus goals: in range > 70 %, below 3.9 < 4 %, below 3.0 < 1 %, above 10.0 < 25 %, above 13.9 < 5 %. On the displayed (1-decimal) value, like the app."
-    },
-    {
-      "id": 6,
-      "type": "timeseries",
-      "title": "Time in ranges per day",
-      "datasource": {
-        "type": "influxdb",
-        "uid": "linxlogger-influxdb"
-      },
-      "gridPos": {
-        "x": 10,
-        "y": 16,
-        "w": 14,
-        "h": 9
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "influxdb",
-            "uid": "linxlogger-influxdb"
-          },
-          "query": "import \"timezone\"\noption location = timezone.location(name: \"${tz}\")\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"mmol\")\n  |> map(fn: (r) => ({r with _value: if r._value < 3.0 then 100.0 else 0.0}))\n  |> aggregateWindow(every: 1d, fn: mean, createEmpty: false, timeSrc: \"_start\")\n  |> keep(columns: [\"_time\", \"_value\"])\n  |> rename(columns: {_value: \"Very low < 3.0\"})",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "influxdb",
-            "uid": "linxlogger-influxdb"
-          },
-          "query": "import \"timezone\"\noption location = timezone.location(name: \"${tz}\")\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"mmol\")\n  |> map(fn: (r) => ({r with _value: if r._value >= 3.0 and r._value < 3.9 then 100.0 else 0.0}))\n  |> aggregateWindow(every: 1d, fn: mean, createEmpty: false, timeSrc: \"_start\")\n  |> keep(columns: [\"_time\", \"_value\"])\n  |> rename(columns: {_value: \"Low 3.0–3.8\"})",
-          "refId": "B"
-        },
-        {
-          "datasource": {
-            "type": "influxdb",
-            "uid": "linxlogger-influxdb"
-          },
-          "query": "import \"timezone\"\noption location = timezone.location(name: \"${tz}\")\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"mmol\")\n  |> map(fn: (r) => ({r with _value: if r._value >= 3.9 and r._value <= 10.0 then 100.0 else 0.0}))\n  |> aggregateWindow(every: 1d, fn: mean, createEmpty: false, timeSrc: \"_start\")\n  |> keep(columns: [\"_time\", \"_value\"])\n  |> rename(columns: {_value: \"In range 3.9–10.0\"})",
-          "refId": "C"
-        },
-        {
-          "datasource": {
-            "type": "influxdb",
-            "uid": "linxlogger-influxdb"
-          },
-          "query": "import \"timezone\"\noption location = timezone.location(name: \"${tz}\")\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"mmol\")\n  |> map(fn: (r) => ({r with _value: if r._value > 10.0 and r._value <= 13.9 then 100.0 else 0.0}))\n  |> aggregateWindow(every: 1d, fn: mean, createEmpty: false, timeSrc: \"_start\")\n  |> keep(columns: [\"_time\", \"_value\"])\n  |> rename(columns: {_value: \"High 10.1–13.9\"})",
-          "refId": "D"
-        },
-        {
-          "datasource": {
-            "type": "influxdb",
-            "uid": "linxlogger-influxdb"
-          },
-          "query": "import \"timezone\"\noption location = timezone.location(name: \"${tz}\")\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"mmol\")\n  |> map(fn: (r) => ({r with _value: if r._value > 13.9 then 100.0 else 0.0}))\n  |> aggregateWindow(every: 1d, fn: mean, createEmpty: false, timeSrc: \"_start\")\n  |> keep(columns: [\"_time\", \"_value\"])\n  |> rename(columns: {_value: \"Very high > 13.9\"})",
-          "refId": "E"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "decimals": 0,
-          "min": 0,
-          "max": 100,
-          "custom": {
-            "drawStyle": "bars",
-            "barAlignment": 1,
-            "fillOpacity": 90,
-            "lineWidth": 0,
-            "stacking": {
-              "mode": "normal",
-              "group": "A"
-            },
-            "showPoints": "never"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Very low < 3.0"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#7F91B6"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Low 3.0–3.8"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#77A5A1"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "In range 3.9–10.0"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#669664"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "High 10.1–13.9"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#B5A671"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Very high > 13.9"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#E0353F"
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "legend": {
-          "showLegend": true,
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
-      "description": "Local calendar days (time zone from the tz variable). Use a range of 7 days or more."
+      "description": "Minutes since the newest reading arrived (green ≤ 5 min)."
     }
   ]
 }

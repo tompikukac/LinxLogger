@@ -13,12 +13,14 @@ TZ = 'import "timezone"\noption location = timezone.location(name: "${tz}")\n'
 RANGE_STEPS = [
     {"color": "#7F91B6", "value": None}, {"color": "#77A5A1", "value": 3.0}, {"color": "#669664", "value": 3.9},
     {"color": "#B5A671", "value": 7.9}, {"color": "#B57B7C", "value": 10.1}, {"color": "#E0353F", "value": 13.1}]
-BANDS = [  # consensus bands (app's TIR tab), on the displayed value
-    ("Very low < 3.0", "r._value < 3.0", "#7F91B6"),
-    ("Low 3.0–3.8", "r._value >= 3.0 and r._value < 3.9", "#77A5A1"),
-    ("In range 3.9–10.0", "r._value >= 3.9 and r._value <= 10.0", "#669664"),
-    ("High 10.1–13.9", "r._value > 10.0 and r._value <= 13.9", "#B5A671"),
-    ("Very high > 13.9", "r._value > 13.9", "#E0353F"),
+# Time-in-range bands, top to bottom (user, 2026-12-07): the phone's 24 h card split (mid 3.9–7.8 /
+# mid-high 7.8–10.0) plus the consensus very high > 13.9; both lows merged. On the displayed value.
+BANDS = [  # (key, label, condition, colour)
+    ("vh", "Very high > 13.9", "r._value > 13.9", "#E0353F"),
+    ("hi", "High 10.1–13.9", "r._value > 10.0 and r._value <= 13.9", "#B57B7C"),
+    ("mh", "Mid-high 7.9–10.0", "r._value > 7.8 and r._value <= 10.0", "#B5A671"),
+    ("ir", "In range 3.9–7.8", "r._value >= 3.9 and r._value <= 7.8", "#669664"),
+    ("lo", "Low < 3.9", "r._value < 3.9", "#77A5A1"),
 ]
 def target(q, ref="A"): return {"datasource": DS, "query": q, "refId": ref}
 def thr(steps): return {"mode": "absolute", "steps": steps}
@@ -30,22 +32,48 @@ pid = iter(range(1, 100))
 
 # 1 current value
 panels.append({"id": next(pid), "type": "stat", "title": "Now", "datasource": DS,
-  "gridPos": {"x": 0, "y": 0, "w": 6, "h": 6},
+  "gridPos": {"x": 0, "y": 0, "w": 4, "h": 6},
   "targets": [target('from(bucket: "${bucket}")\n  |> range(start: -1h)\n  |> filter(fn: (r) => r._measurement == "glucose" and r.user == "${user}" and r._field == "mmol")\n  |> last()\n  |> keep(columns: ["_time", "_value"])')],
   "fieldConfig": {"defaults": {"unit": "none", "decimals": 1, "displayName": "mmol/L", "color": {"mode": "thresholds"},
       "thresholds": thr(RANGE_STEPS)}, "overrides": []},
   "options": {"colorMode": "background", "graphMode": "none", "justifyMode": "center", "textMode": "value_and_name",
       "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False}, "orientation": "auto"},
   "description": "Latest reading of the last hour (empty = no reading for an hour). Colours as on the phone."})
-# 2 age
-panels.append({"id": next(pid), "type": "stat", "title": "Last reading", "datasource": DS,
-  "gridPos": {"x": 6, "y": 0, "w": 4, "h": 6},
-  "targets": [target('from(bucket: "${bucket}")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == "glucose" and r.user == "${user}" and r._field == "mmol")\n  |> last()\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: int(v: now()) - int(v: r._time)) / 60000000000.0}))')],
-  "fieldConfig": {"defaults": {"unit": "m", "decimals": 0, "displayName": "ago", "color": {"mode": "thresholds"},
-      "thresholds": thr([{"color": "#669664", "value": None}, {"color": "#E3C9A0", "value": 6}, {"color": "#E2A6A6", "value": 20}])}, "overrides": []},
-  "options": {"colorMode": "value", "graphMode": "none", "justifyMode": "center", "textMode": "value_and_name",
-      "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False}, "orientation": "auto"},
-  "description": "Minutes since the newest reading arrived (green ≤ 5 min)."})
+# 1b 15-min change (same rule + colours as the phone's card and notification, GlucoseDelta / DeltaBand):
+# displayed latest − displayed reading closest to 15 min earlier (13–17 min), only while the latest is ≤ 5 min old.
+DELTA_Q = '''import "array"
+import "math"
+data = from(bucket: "${bucket}")
+  |> range(start: -1h)
+  |> filter(fn: (r) => r._measurement == "glucose" and r.user == "${user}" and r._field == "mmol")
+  |> keep(columns: ["_time", "_value"])
+latest = data |> last() |> findRecord(fn: (key) => true, idx: 0)
+target = int(v: latest._time) - 900000000000
+earlier = data
+  |> map(fn: (r) => ({r with dist: math.abs(x: float(v: int(v: r._time) - target))}))
+  |> filter(fn: (r) => r.dist <= 120000000000.0)
+  |> sort(columns: ["dist"])
+  |> first()
+  |> findRecord(fn: (key) => true, idx: 0)
+fresh = exists latest._value and int(v: now()) - int(v: latest._time) <= 300000000000
+ok = fresh and exists earlier._value
+array.from(rows: [{_time: now(), ok: ok, d: if ok then math.round(x: (latest._value - earlier._value) * 10.0) / 10.0 else 0.0}])
+  |> filter(fn: (r) => r.ok)
+  |> map(fn: (r) => ({_time: r._time, _value: r.d}))'''
+# Bands on the displayed change (falling turns colour sooner; the boundary belongs to the calmer band):
+# very fast < −1.5 · fast −1.5…−1.1 · changing −1.0…−0.6 · stable −0.5…+0.5 · changing +0.6…+1.5 · fast +1.6…+2.5 · very fast > +2.5
+CHANGE_STEPS = [
+    {"color": "#F0646C", "value": None}, {"color": "#FF8A5C", "value": -1.55}, {"color": "#E8D58C", "value": -1.05},
+    {"color": "#7DBF7A", "value": -0.55}, {"color": "#E8D58C", "value": 0.55}, {"color": "#FF8A5C", "value": 1.55},
+    {"color": "#F0646C", "value": 2.55}]
+panels.append({"id": next(pid), "type": "gauge", "title": "15 min change", "datasource": DS,
+  "gridPos": {"x": 4, "y": 0, "w": 4, "h": 6},
+  "targets": [target(DELTA_Q)],
+  "fieldConfig": {"defaults": {"unit": "none", "decimals": 1, "min": -2, "max": 3, "displayName": "mmol/L",
+      "color": {"mode": "thresholds"}, "thresholds": thr(CHANGE_STEPS), "noValue": "–"}, "overrides": []},
+  "options": {"showThresholdMarkers": True, "showThresholdLabels": False, "orientation": "auto",
+      "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False}, "text": {}},
+  "description": "Like the phone: latest value − value 15 min earlier (13–17 min), only while the latest reading is at most 5 min old. Scale −2 … +3 as the phone's bar; colour = how fast: green stable (±0.5), yellow changing, orange fast, red very fast. Falling turns colour sooner than rising."})
 # 3 stats
 stats_q = BASE % "sgv_mgdl" + '''
   |> toFloat()
@@ -57,78 +85,184 @@ stats_q = BASE % "sgv_mgdl" + '''
       sd = math.sqrt(x: r.q / r.n - mean * mean)
       minutes = float(v: int(v: v.timeRangeStop) - int(v: v.timeRangeStart)) / 60000000000.0
       return {average: mean / 18.0182, sd: sd / 18.0182, cv: sd / mean * 100.0, gmi: 3.31 + 0.02392 * mean,
-              readings: r.n, coverage: r.n / minutes * 100.0}
+              readings: r.n, coverage: r.n / minutes * 100.0, days: minutes / 1440.0}
   })'''
+STATS_HEAD = 'import "math"\nimport "strings"\nimport "internal/debug"\none = (x) => {\n  s = string(v: math.round(x: x * 10.0) / 10.0)\n  return if strings.containsStr(v: s, substr: ".") then s else s + ".0"\n}\n'
 def ov(name, display, unit, decimals, steps=None):
     props = [{"id": "displayName", "value": display}, {"id": "unit", "value": unit}, {"id": "decimals", "value": decimals}]
     if steps: props.append({"id": "thresholds", "value": thr(steps)})
     return {"matcher": {"id": "byName", "options": name}, "properties": props}
-panels.append({"id": next(pid), "type": "stat", "title": "Selected period", "datasource": DS,
-  "gridPos": {"x": 10, "y": 0, "w": 14, "h": 6},
-  "targets": [target('import "math"\n' + stats_q)],
-  "fieldConfig": {"defaults": {"color": {"mode": "thresholds"}, "thresholds": thr([{"color": "#D7B4C4", "value": None}])},
-    "overrides": [
-      ov("average", "Average mmol/L", "none", 1),
-      ov("sd", "SD mmol/L", "none", 1),
-      ov("cv", "CV", "percent", 1, [{"color": "#7DBF7A", "value": None}, {"color": "#E8D58C", "value": 36}, {"color": "#E89A9A", "value": 40.05}]),
-      ov("gmi", "GMI (est. HbA1c)", "percent", 1, [{"color": "#7DBF7A", "value": None}, {"color": "#E8D58C", "value": 7}, {"color": "#E89A9A", "value": 8.05}]),
-      ov("readings", "Readings", "short", 0),
-      ov("coverage", "Recorded", "percent", 0, [{"color": "#E89A9A", "value": None}, {"color": "#7DBF7A", "value": 70}]),
-    ]},
-  "options": {"colorMode": "value", "graphMode": "none", "justifyMode": "center", "textMode": "value_and_name",
-      "reduceOptions": {"calcs": ["lastNotNull"], "fields": "/.*/", "values": False}, "orientation": "vertical"},
-  "description": "Over the dashboard's time range. Same formulas as the app: population SD, CV = SD ÷ mean, GMI % = 3.31 + 0.02392 × mean mg/dL. GMI is an estimate, meaningful from 14 days with ≥ 70 % recorded; CV target < 36 %."})
+# 3 Period gauges (option B, user 2026-12-07): Average · SD · CV · GMI, the same gauge type as the 15 min change.
+# A string column moved into the group key becomes a Grafana label ⇒ usable in displayName (second line).
+def gauge_panel(title, x, query, lo, hi, steps, unit, decimals, display, desc, no_value="–"):
+    return {"id": next(pid), "type": "gauge", "title": title, "datasource": DS,
+      "gridPos": {"x": x, "y": 0, "w": 4, "h": 6},
+      "targets": [target(STATS_HEAD + query)],
+      "fieldConfig": {"defaults": {"unit": unit, "decimals": decimals, "min": lo, "max": hi, "displayName": display,
+          "color": {"mode": "thresholds"}, "thresholds": thr(steps), "noValue": no_value}, "overrides": []},
+      "options": {"showThresholdMarkers": True, "showThresholdLabels": False, "orientation": "auto",
+          "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False}, "text": {}},
+      "description": desc}
+GREY = "#5A5560"
+panels.append(gauge_panel("Average", 8, stats_q + '''
+  |> map(fn: (r) => ({_value: r.average}))''', 3, 10,
+  [{"color": GREY, "value": None}, {"color": "#669664", "value": 5.0}, {"color": "#B5A671", "value": 5.85}, {"color": GREY, "value": 8.65}],
+  "none", 1, "mmol/L",
+  "**Average glucose** over the dashboard's time range, on the phone's 3–10 mmol/L scale (Glucose tab › averages).\n\n"
+  "🟩 **5.0–5.8** typical without diabetes · 🟨 **up to 8.6** target with diabetes (an average of 8.6 ≈ GMI 7 %).\n\n"
+  "Severe sensor-fault readings are never uploaded, so they don't count."))
+panels.append(gauge_panel("SD", 12, stats_q + '''
+  |> map(fn: (r) => ({_value: r.sd, spread: one(x: r.average - r.sd) + "–" + one(x: r.average + r.sd) + " mmol/L"}))
+  |> group(columns: ["spread"])''', 0, 4,
+  # Rule of thumb (no consensus target for SD, user asked for colours 2026-12-07): green < 2.0 · yellow 2.0–3.0 · red > 3.0.
+  [{"color": "#7DBF7A", "value": None}, {"color": "#E8D58C", "value": 1.95}, {"color": "#E89A9A", "value": 3.05}],
+  "none", 1, "${__field.labels.spread}",
+  "**SD — standard deviation (mmol/L).** The typical distance of a reading from the average: most readings lie within "
+  "average ± SD — the range shown under the number. Lower = steadier.\n\nIt grows with the average, so to compare periods or people use **CV**. Without diabetes "
+  "usually 0.5–1.0; with diabetes 2–3 is common.\n\n🟩 **< 2.0** steady · 🟨 **2.0–3.0** moderate swings · 🟥 **> 3.0** large swings. "
+  "These colours are a rule of thumb — unlike CV there is no agreed SD target.\n\n"
+  "Population SD over every reading in the time range — same as the phone's Stats › Variability."))
+panels.append(gauge_panel("CV", 16, stats_q + '''
+  |> map(fn: (r) => ({_value: r.cv}))''', 0, 60,
+  [{"color": "#7DBF7A", "value": None}, {"color": "#E8D58C", "value": 36}, {"color": "#E89A9A", "value": 40.05}],
+  "percent", 0, "target < 36 %",
+  "**CV — coefficient of variation.** SD ÷ average × 100: how much glucose swings *relative to its level*, so it can be "
+  "compared between periods and people.\n\n🟩 **< 36 %** stable (international target) · 🟨 **36–40 %** borderline · "
+  "🟥 **> 40 %** large swings — lows become more likely.\n\nSame as the phone's Stats › Variability."))
+panels.append(gauge_panel("GMI (est. HbA1c)", 20, stats_q + '''
+  |> map(fn: (r) => {
+      ok = r.days >= 13.99 and r.coverage >= 70.0
+      return {_value: if ok then r.gmi else debug.null(type: "float"),
+              note: if ok then string(v: int(v: math.round(x: 12.71 + 4.70587 * r.average))) + " mmol/mol · estimate"
+                    else if r.days < 13.99 then "needs ≥ 14 days" else "needs 70 % recorded"}
+  })
+  |> group(columns: ["note"])''', 5, 10,
+  [{"color": "#7DBF7A", "value": None}, {"color": "#E8D58C", "value": 7}, {"color": "#E89A9A", "value": 8.05}],
+  "percent", 1, "${__field.labels.note}",
+  "**GMI — Glucose Management Indicator.** An **estimate** of lab HbA1c from the average glucose: "
+  "GMI % = 3.31 + 0.02392 × average mg/dL (mmol/mol = 12.71 + 4.70587 × average mmol/L).\n\n"
+  "🟩 **< 7 %** · 🟨 **7–8 %** · 🟥 **> 8 %**\n\nShown only for a time range of **≥ 14 days with ≥ 70 % recorded** "
+  "(see Status) — shorter ranges show \"–\". Not a lab result: it can differ from HbA1c by 0.5 % or more. "
+  "Same as the phone's Stats › GMI."))
 # 4 glucose time series
 panels.append({"id": next(pid), "type": "timeseries", "title": "Glucose (mmol/L)", "datasource": DS,
   "gridPos": {"x": 0, "y": 6, "w": 24, "h": 10},
   "targets": [target(BASE % "mmol" + '\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> keep(columns: ["_time", "_value"])\n  |> rename(columns: {_value: "mmol/L"})')],
-  "fieldConfig": {"defaults": {"unit": "none", "decimals": 1, "min": 2, "max": 20, "color": {"mode": "fixed", "fixedColor": "#D7B4C4"},
-      "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 0, "spanNulls": 180000, "showPoints": "never",
+  "fieldConfig": {"defaults": {"unit": "none", "decimals": 1, "color": {"mode": "fixed", "fixedColor": "#D7B4C4"},
+      # Axis follows the data but always shows at least 3–12 (like the phone's chart), so the target band is visible.
+      "custom": {"axisSoftMin": 3, "axisSoftMax": 12, "drawStyle": "line", "lineWidth": 2, "fillOpacity": 0, "spanNulls": 180000, "showPoints": "never",
                  "thresholdsStyle": {"mode": "area"}},
       "thresholds": thr([{"color": "transparent", "value": None}, {"color": "rgba(169, 196, 176, 0.14)", "value": 3.9},
                          {"color": "rgba(169, 196, 176, 0.07)", "value": 7.8}, {"color": "transparent", "value": 10.0}])},
     "overrides": []},
   "options": {"legend": {"showLegend": False, "displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "single", "sort": "none"}},
-  "description": "Target range shaded: 3.9–7.8 stronger, 7.8–10.0 lighter. Gaps longer than 3 minutes break the line."})
+  "description": "The axis follows the readings (always at least 3–12). Target range shaded: 3.9–7.8 stronger, 7.8–10.0 lighter. Gaps longer than 3 minutes break the line."})
 # 5 TIR bar gauge
-tir_cols = ['vl', 'lo', 'ir', 'hi', 'vh']
-tir_sum = ", ".join("%s: accumulator.%s + (if %s then 1.0 else 0.0)" % (k, k, c) for k, (_, c, _) in zip(tir_cols, BANDS))
 tir_q = BASE % "mmol" + '''
   |> group()
-  |> reduce(identity: {n: 0.0, vl: 0.0, lo: 0.0, ir: 0.0, hi: 0.0, vh: 0.0},
+  |> reduce(identity: {n: 0.0, %s},
             fn: (r, accumulator) => ({n: accumulator.n + 1.0, %s}))
   |> map(fn: (r) => ({%s}))
   |> rename(columns: {%s})''' % (
-    tir_sum,
-    ", ".join("%s: r.%s * 100.0 / r.n" % (k, k) for k in tir_cols),
-    ", ".join('%s: "%s"' % (k, b[0]) for k, b in zip(tir_cols, BANDS)))
+    ", ".join("%s: 0.0" % k for k, _, _, _ in BANDS),
+    ", ".join("%s: accumulator.%s + (if %s then 1.0 else 0.0)" % (k, k, c) for k, _, c, _ in BANDS),
+    ", ".join("%s: r.%s * 100.0 / r.n" % (k, k) for k, _, _, _ in BANDS),
+    ", ".join('%s: "%s"' % (k, n) for k, n, _, _ in BANDS))
 panels.append({"id": next(pid), "type": "bargauge", "title": "Time in ranges (selected period)", "datasource": DS,
   "gridPos": {"x": 0, "y": 16, "w": 10, "h": 9},
   "targets": [target(tir_q)],
+  # Flux doesn't keep column order — fix it here (top to bottom as in BANDS).
+  "transformations": [{"id": "organize", "options": {"indexByName": {n: i for i, (_, n, _, _) in enumerate(BANDS)}}}],
   "fieldConfig": {"defaults": {"unit": "percent", "decimals": 1, "min": 0, "max": 100, "color": {"mode": "fixed", "fixedColor": "#669664"},
       "thresholds": thr([{"color": "#669664", "value": None}])},
-    "overrides": [color_override(n, c) for n, _, c in BANDS]},
+    "overrides": [color_override(n, col) for _, n, _, col in BANDS]},
   "options": {"orientation": "horizontal", "displayMode": "basic", "showUnfilled": True, "valueMode": "color",
       "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False}, "minVizHeight": 10, "minVizWidth": 0},
-  "description": "Consensus goals: in range > 70 %, below 3.9 < 4 %, below 3.0 < 1 %, above 10.0 < 25 %, above 13.9 < 5 %. On the displayed (1-decimal) value, like the app."})
-# 6 per-day stacked TIR
-# one query per band (A..E), Grafana stacks them
-day_targets = []
-for i, (n, c, col) in enumerate(BANDS):
-    q = TZ + BASE % "mmol" + '''
-  |> map(fn: (r) => ({r with _value: if %s then 100.0 else 0.0}))
-  |> aggregateWindow(every: 1d, fn: mean, createEmpty: false, timeSrc: "_start")
-  |> keep(columns: ["_time", "_value"])
-  |> rename(columns: {_value: "%s"})''' % (c, n)
-    day_targets.append(target(q, "ABCDE"[i]))
-panels.append({"id": next(pid), "type": "timeseries", "title": "Time in ranges per day", "datasource": DS,
+  "description": "Top to bottom: very high, high, mid-high, in range, low — the phone's 24 h card bands plus very high > 13.9. Goals: 3.9–10.0 (in range + mid-high) > 70 %, below 3.9 < 4 %, above 10.0 < 25 %, above 13.9 < 5 %. On the displayed (1-decimal) value, like the app."})
+# 6 AGP (user 2026-12-07, replaces "time in ranges per day"): same method as the phone's Stats › AGP (Agp.kt):
+# local 15-min slots, 5/25/50/75/95th percentiles, a slot needs ≥ 5 readings, circular ±2-slot (±30 min) mean.
+# Its own period (variable agp: 14/30/90 days, like the phone) — the slots are drawn on yesterday's date and the panel
+# shows yesterday 00:00–24:00 (relative time now/d + shift 1d/d; "now/d" alone = today *so far*), whatever the range is.
+AGP_Q = '''import "date"
+import "timezone"
+option location = timezone.location(name: "${tz}")
+day0 = date.sub(d: 1d, from: date.truncate(t: now(), unit: 1d))   // yesterday 00:00 local
+data = from(bucket: "${bucket}")
+  |> range(start: -${agp}d)
+  |> filter(fn: (r) => r._measurement == "glucose" and r.user == "${user}" and r._field == "mmol")
+  |> map(fn: (r) => ({_value: r._value, slot: (date.hour(t: r._time) * 60 + date.minute(t: r._time)) / 15}))
+  |> group(columns: ["slot"])
+pct = (q, name) => data
+  |> quantile(q: q, method: "exact_mean")
+  |> map(fn: (r) => ({slot: r.slot, _value: r._value, p: name}))
+counts = data |> count() |> filter(fn: (r) => r._value >= 5) |> keep(columns: ["slot"])
+all = union(tables: [pct(q: 0.05, name: "5 %"), pct(q: 0.25, name: "25 %"), pct(q: 0.5, name: "Median"),
+                     pct(q: 0.75, name: "75 %"), pct(q: 0.95, name: "95 %")])
+  |> group()
+raw = join(tables: {a: all, c: counts |> group()}, on: ["slot"])
+shift = (k) => raw |> map(fn: (r) => ({r with slot: (r.slot + k + 96) % 96}))
+union(tables: [shift(k: -2), shift(k: -1), shift(k: 0), shift(k: 1), shift(k: 2)])
+  |> group(columns: ["p", "slot"])
+  |> mean()
+  |> group(columns: ["p"])
+  |> map(fn: (r) => ({_time: date.add(d: duration(v: int(v: r.slot) * 15 * 60 * 1000000000), to: day0), _value: r._value, p: r.p}))
+  |> sort(columns: ["_time"])'''
+def series_override(name, props):
+    return {"matcher": {"id": "byFrameRefID" if False else "byName", "options": name}, "properties": props}
+AGP_BAND = "#6F8BC4"
+panels.append({"id": next(pid), "type": "timeseries", "title": "AGP — typical day (last ${agp} days)", "datasource": DS,
   "gridPos": {"x": 10, "y": 16, "w": 14, "h": 9},
-  "targets": day_targets,
-  "fieldConfig": {"defaults": {"unit": "percent", "decimals": 0, "min": 0, "max": 100,
-      "custom": {"drawStyle": "bars", "barAlignment": 1, "fillOpacity": 90, "lineWidth": 0, "stacking": {"mode": "normal", "group": "A"}, "showPoints": "never"}},
-    "overrides": [color_override(n, c) for n, _, c in BANDS]},
-  "options": {"legend": {"showLegend": True, "displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi", "sort": "none"}},
-  "description": "Local calendar days (time zone from the tz variable). Use a range of 7 days or more."})
+  "timeFrom": "now/d", "timeShift": "1d/d", "hideTimeOverride": True,
+  "targets": [target(AGP_Q)],
+  "transformations": [{"id": "renameByRegex", "options": {"regex": "^_value (.*)$", "renamePattern": "$1"}}],
+  "fieldConfig": {"defaults": {"unit": "none", "decimals": 1, "min": 2,
+      "custom": {"axisSoftMax": 12, "drawStyle": "line", "lineWidth": 0, "fillOpacity": 0, "showPoints": "never",
+                 "lineInterpolation": "smooth", "spanNulls": False, "thresholdsStyle": {"mode": "dashed"}},
+      "color": {"mode": "fixed", "fixedColor": AGP_BAND},
+      "thresholds": thr([{"color": "transparent", "value": None}, {"color": "#7F91B6", "value": 3.0},
+                         {"color": "#669664", "value": 3.9}, {"color": "#B5A671", "value": 10.0}])},
+    "overrides": [
+      series_override("95 %", [{"id": "custom.fillBelowTo", "value": "5 %"}, {"id": "custom.fillOpacity", "value": 22},
+                               {"id": "color", "value": {"mode": "fixed", "fixedColor": AGP_BAND}}]),
+      series_override("75 %", [{"id": "custom.fillBelowTo", "value": "25 %"}, {"id": "custom.fillOpacity", "value": 55},
+                               {"id": "color", "value": {"mode": "fixed", "fixedColor": AGP_BAND}}]),
+      series_override("Median", [{"id": "custom.lineWidth", "value": 3},
+                                 {"id": "color", "value": {"mode": "fixed", "fixedColor": "#9EB8E8"}}]),
+    ]},
+  "options": {"legend": {"showLegend": False, "displayMode": "list", "placement": "bottom"},
+              "tooltip": {"mode": "multi", "sort": "desc"}},
+  "description": "**AGP — Ambulatory Glucose Profile**: all days of the chosen period laid over one day, to show your "
+    "*typical* day. Thick line = **median** (half of the readings at that time of day were higher, half lower); dark "
+    "band = the middle half of the readings (**25–75 %**); light band = **5–95 %** (all but the most unusual).\n\n"
+    "A narrow band = the same every day; a wide band = that time of day varies a lot. Dashed lines: 3.0 (very low), "
+    "3.9 (low), 10.0 (high).\n\nPeriod: the **AGP days** selector at the top (14 / 30 / 90 days, like the phone; "
+    "14 days is the clinical minimum). Same method as the phone's Stats › AGP: 15-minute slots, ±30 min smoothing, "
+    "a slot needs ≥ 5 readings."})
+
+# Status (bottom): how complete the data is
+panels.append({"id": next(pid), "type": "row", "title": "Status", "collapsed": False, "panels": [],
+  "gridPos": {"x": 0, "y": 25, "w": 24, "h": 1}})
+panels.append({"id": next(pid), "type": "stat", "title": "Data (selected period)", "datasource": DS,
+  "gridPos": {"x": 0, "y": 26, "w": 8, "h": 4},
+  "targets": [target(STATS_HEAD + stats_q + '\n  |> keep(columns: ["readings", "coverage"])')],
+  "fieldConfig": {"defaults": {"color": {"mode": "thresholds"}, "thresholds": thr([{"color": "#D7B4C4", "value": None}])},
+    "overrides": [
+      ov("readings", "Readings", "locale", 0),
+      ov("coverage", "Recorded", "percent", 0, [{"color": "#E89A9A", "value": None}, {"color": "#7DBF7A", "value": 70}]),
+    ]},
+  "options": {"colorMode": "value", "graphMode": "none", "justifyMode": "center", "textMode": "value_and_name",
+      "reduceOptions": {"calcs": ["lastNotNull"], "fields": "/.*/", "values": False}, "orientation": "vertical"},
+  "description": "Readings in the time range and the share of its minutes with a reading (one per minute). Below 70 % the statistics above are less reliable (the phone's rule)."})
+
+# Last reading (small, in Status — user 2026-12-07)
+panels.append({"id": next(pid), "type": "stat", "title": "Last reading", "datasource": DS,
+  "gridPos": {"x": 8, "y": 26, "w": 4, "h": 4},
+  "targets": [target('from(bucket: "${bucket}")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == "glucose" and r.user == "${user}" and r._field == "mmol")\n  |> last()\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: int(v: now()) - int(v: r._time)) / 60000000000.0}))')],
+  "fieldConfig": {"defaults": {"unit": "m", "decimals": 0, "displayName": "ago", "color": {"mode": "thresholds"},
+      "thresholds": thr([{"color": "#669664", "value": None}, {"color": "#E3C9A0", "value": 6}, {"color": "#E2A6A6", "value": 20}])}, "overrides": []},
+  "options": {"colorMode": "value", "graphMode": "none", "justifyMode": "center", "textMode": "value_and_name",
+      "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False}, "orientation": "auto"},
+  "description": "Minutes since the newest reading arrived (green ≤ 5 min)."})
 
 dash = {
   "uid": "linxlogger", "title": "Glucose", "tags": ["linxlogger", "glucose"], "timezone": "browser",
@@ -140,6 +274,9 @@ dash = {
      "current": {"text": "linxlogger", "value": "linxlogger"}, "options": [{"text": "linxlogger", "value": "linxlogger", "selected": True}]},
     {"name": "tz", "type": "constant", "hide": 2, "query": "Europe/Budapest",
      "current": {"text": "Europe/Budapest", "value": "Europe/Budapest"}, "options": [{"text": "Europe/Budapest", "value": "Europe/Budapest", "selected": True}]},
+    {"name": "agp", "type": "custom", "label": "AGP days", "query": "14,30,90", "includeAll": False, "multi": False,
+     "current": {"text": "14", "value": "14"},
+     "options": [{"text": v, "value": v, "selected": v == "14"} for v in ["14", "30", "90"]]},
     {"name": "user", "type": "query", "label": "User", "datasource": DS, "refresh": 2, "sort": 1, "includeAll": False, "multi": False,
      "query": 'import "influxdata/influxdb/schema"\nschema.tagValues(bucket: "${bucket}", tag: "user", predicate: (r) => r._measurement == "glucose", start: -365d)',
      "definition": "user tag values", "current": {}, "options": []},
