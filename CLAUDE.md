@@ -172,7 +172,8 @@ LinxLogger/
 │       │       ├── device/
 │       │       │   ├── DeviceScanner.kt   # bonded + connected + scan → candidates
 │       │       │   ├── DeviceSelection.kt # pure auto-selection logic (unit-tested)
-│       │       │   └── DeviceStore.kt     # DataStore persistence of the chosen sensor
+│       │   ├── IdlePolicy.kt      # M17 pure: last seen, when to pause (N days without a sensor), which sensor resumes
+│       │       │   └── DeviceStore.kt     # DataStore: chosen sensor, session end, monitoring flag, M17 pausedSince + pauseAfterDays
 │       │       ├── upload/            # M10b: UploadConfig/Settings, UploadStore, Nightscout (pure), NightscoutUploader,
 │       │       │                      #        UploadBatch (pure), SyncWorker, SyncStatus(Text), UploadRepository
 │       │       ├── alarm/             # M11: AlarmEvaluator (pure) + AlarmText, AlarmSettingsStore, AlarmNotifier (channels),
@@ -223,7 +224,7 @@ LinxLogger/
 │       │           ├── GlucoseRange.kt  # pure: 6 bands for the measurement colour (on the displayed value)
 │       │           ├── SensorScreen.kt  # SensorSection (top of Settings: status card with traffic-light dot CvGood/CvBorderline/CvHigh — Ready / on the way / stopped, sensor day, Connect/Disconnect, Event log row "Last reading HH:mm") + EventLogScreen (full screen, back arrow / BackHandler, "Refresh now" in the top bar while Ready, measurement colour)
 │       │           ├── EventLogScreen.kt # full-screen event log (back arrow, measurement colour, "Refresh now") — split from SensorScreen (item 17)
-│       │           ├── SettingsScreen.kt # last tab (option B, 2026-12-06): sensor section (slot) + menu Alarms · Server upload · Background running · Storage, each its own tappable card (one-line summaries, problems in red) → `SettingsSubPage` (full screen, back arrow + BackHandler, measurement colour; page state `settingsPage` in MainScreen) with AlarmCard / UploadCard / PowerCard / StorageCard; version
+│       │           ├── SettingsScreen.kt # last tab (option B, 2026-12-06): sensor section (slot) + menu Alarms · Server upload · Background running · Pause without sensor (M17) · Storage, each its own tappable card (one-line summaries, problems in red) → `SettingsSubPage` (full screen, back arrow + BackHandler, measurement colour; page state `settingsPage` in MainScreen) with AlarmCard / UploadCard / PowerCard / StorageCard; version
 │       │           ├── SettingsSummary.kt # pure: menu summaries (alarms "Urgent low < 3.0 · High > 13.0" / "All off", storage "3 745 readings")
 │       │           ├── AlarmCard.kt     # alarm switches, threshold/snooze steppers, test, sound settings, permission warnings
 │       │           ├── DevicePicker.kt  # sensor picker screen (full-screen overlay)
@@ -231,6 +232,7 @@ LinxLogger/
 │       └── test/java/com/example/linxlogger/
 │           ├── CgmParserTest.kt       # parser + trend tests with real captured bytes
 │           ├── DeviceSelectionTest.kt # auto-selection rules
+│           ├── IdlePolicyTest.kt  # M17 pause threshold, states that never pause, resume with a new / still-running sensor
 │           ├── ReliabilityTest.kt     # backoff + loss classification
 │           ├── CgmConnectionTest.kt   # M14/T4 with fakes: join-only (no client while the link is down, join 2 s after link-up, other devices ignored), setup → Ready, backfill/resume offsets, only RACP written (never 0x2AAC), record clock, empty/busy retries, F003 tick gap, CRC drop, link loss, 133, stale callbacks, session end/stopped, Bluetooth off/on, user disconnect
 │           ├── RacpTest.kt / GattOpQueueTest.kt # RACP encoding; op queue order, skip, wait, clear
@@ -394,7 +396,7 @@ Order and dependencies — **the table is in execution order: M11 → M14 → M1
 | M12b | Deploy to the Synology NAS (existing InfluxDB/Grafana, no new containers) | M12a | Always-on server instead of the notebook, same `setup.sh` (MS4) |
 | M13 | Remote server access via Tailscale | M12b | Same upload, reachable from anywhere, phone behind double NAT (MS5) |
 | M16 | Extras: CSV export, mg/dL toggle | M15 | Lowest priority |
-| M17 | Long pause / stopped using the sensor (added 2026-12-07) | M5, M6, M11 | Independent of the server; best before a real pause happens. Order not decided yet |
+| M17 | Long pause / stopped using the sensor (added 2026-12-07; implemented 2026-12-07) | M5, M6, M11 | Independent of the server; started before M12a (user, 2026-12-07) so the sensor end on 10 Dec can test it |
 | M18 | Daily export InfluxDB → Google Sheets (added 2026-12-07, user's spec) | M12a (M12b for the NAS) | Needs readings in InfluxDB first. Order not decided yet |
 | T | Testing track (independent) | — | Run any time; items unlock as milestones land |
 
@@ -641,7 +643,16 @@ Server plan MS5. Upload from anywhere, not only at home: the server joins a **Ta
 - Grafana can be exposed the same way (`tailscale serve` on another port/path) to view dashboards away from home.
 - **Done when (MS5):** away from home on mobile data (double NAT), readings arrive in InfluxDB/Grafana within ~1 min; with Tailscale off, readings wait and arrive after it's turned on again.
 
-### M17 — Long Pause / Stopped Using the Sensor (planned 2026-12-07, not started)
+### M17 — Long Pause / Stopped Using the Sensor (implemented 2026-12-07, not yet verified on device)
+**Implemented (user decisions 2026-12-07, these override the plan below):** threshold **7 days**, configurable in **Settings › Pause without sensor** (1–30 days, `DeviceStore.pauseAfterDays`); **no notification while paused**; **no automatic wake-up from the background** — monitoring resumes when the user **opens the app** after the Linx app has connected a usable sensor (no ACL manifest receiver, no daily check); **no "Stop using LinxLogger" and no "Delete all data"**.
+- Pure `device/IdlePolicy.kt` (`IdlePolicyTest`): `lastSeen` = newest of the last stored reading (`ReadingDao.latestEpochMillis`) and the session end; `shouldPause` only in `SessionEnded` / `WaitingForSensor` with a known last-seen time ≥ N days ago; `resumeWith` = a LinX sensor the Linx app is connected to that differs from the saved one, or the saved one if connected and its session hasn't ended.
+- `SensorController`: the 30 s loop (while `SessionEnded`/`WaitingForSensor`) also runs `checkIdle` ⇒ log line, `ble.disconnect()` (no joins, no timers), `DeviceStore.pausedSince` = last seen. `tryResume()` (from `MainViewModel.autoStartOnce` on launch and every 30 s while the UI is STARTED via `repeatOnLifecycle` in `MainScreen`) ⇒ clears the pause, saves the sensor, connects; the ViewModel starts the service. `start()` (Connect), `selectDevice()` (picker) and `stop()` (Disconnect) clear the pause.
+- `GlucoseService` stops itself (watchdog cancelled, alarms stopped, notification gone) as soon as `pausedSince` is set; `BootReceiver` and the watchdog's cold-start path use `shouldRunInBackground()` (monitoring on **and** not paused). `UploadRepository` keeps the 15-min periodic upload while paused only until nothing is waiting (`SyncWorker.cancelPeriodic`), re-schedules when unpaused. The daily retention worker keeps running.
+- UI: Glucose tab hint "Paused — no sensor since 10 Dec. Resumes when you open the app …" (grey, not an error); Settings › Sensor status "Paused — no sensor since …" with a grey dot, explanation, button "Choose sensor"; menu row "Pause without sensor" with summary (`SettingsSummary.pause`) → `PauseCard` (stepper, reuses the alarm `Stepper`).
+- **Checked on the phone 2026-12-07:** normal monitoring unaffected after the install (readings, upload, service), the Settings row and page show, the stepper saves (7 → 8 → 7 days) and the summary follows.
+- **To verify on the phone:** set the threshold to 1 day after the current sensor ends (10 Dec 18:07) ⇒ paused ~11 Dec 18:07 (`dumpsys activity services`, `dumpsys alarm`, `dumpsys jobscheduler` clean, no notification); then a new sensor + opening the app ⇒ resumes. A reboot while paused must not start the service.
+
+**Original plan (2026-12-07):**
 What should happen when the user stops wearing a Linx sensor for days, weeks — or for good — instead of changing it right away.
 
 **Today (checked in the code 2026-12-07):** after a session ends the app shows `SessionEnded` and then **stays fully active forever**: foreground service + ongoing notification "Sensor session ended — insert a new sensor", the 5-min watchdog alarm, a sensor-change check every 30 s (`SensorController.checkForSensorChange`, bonded list only, no scan), the 15-min upload safety net and the daily retention job. Signal-loss alarms are already off in `SessionEnded`. The glucose card and title bar show the last value in grey indefinitely; Stats pages say "Collecting data — ready around …" with dates that keep moving. A new sensor connected by the Linx app is picked up automatically (M5) — that part works.
@@ -722,4 +733,4 @@ Goal: prove the app copes with failures. Record every run in the **test log** be
 | — | Join-only: next real signal drop | ⏳ expect: Linx app reconnects first, we join ~2 s later |
 
 ## Current Status
-M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. M9: retention implemented (14 d raw → hourly → daily), DB v2 migrated on the phone. M10a: home server (Nightscout per user in Docker on the notebook) running and smoke-tested. M10b: upload implemented and verified end to end (history + live readings on the notebook server), DB v3. M11: alarms implemented (urgent low on by default), installed on the phone, not yet tested with a real/provoked alarm; 135 unit tests + 15 on-device tests pass. M14 (refactor) done 2026-12-06: BLE logic pure + fake-tested, `AppContainer`, lint without errors. M15 (UI review) done 2026-12-07. Next milestone in the agreed order: M12a — **only when the user asks**. Order (2026-12-05): M11 → M14 → M15 → M12a → M12b → M13 → M16; M17 (long pause / stopped using, added 2026-12-07) not placed yet. Decided 2026-12-05 (option A): the app uploads **directly to the user's existing InfluxDB 2.8 + Grafana 10.0.3** (M12a, tested locally with a docker-compose of the same versions + `setup.sh`), Nightscout (M10a/M10b) stays as an optional target; then the NAS (M12b, no new containers) and Tailscale (M13).
+M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. M9: retention implemented (14 d raw → hourly → daily), DB v2 migrated on the phone. M10a: home server (Nightscout per user in Docker on the notebook) running and smoke-tested. M10b: upload implemented and verified end to end (history + live readings on the notebook server), DB v3. M11: alarms implemented (urgent low on by default), installed on the phone, not yet tested with a real/provoked alarm; 135 unit tests + 15 on-device tests pass. M14 (refactor) done 2026-12-06: BLE logic pure + fake-tested, `AppContainer`, lint without errors. M15 (UI review) done 2026-12-07. Next milestone in the agreed order: M12a — **only when the user asks**. Order (2026-12-05): M11 → M14 → M15 → M12a → M12b → M13 → M16; M17 (long pause / stopped using) implemented 2026-12-07, device verification pending. Decided 2026-12-05 (option A): the app uploads **directly to the user's existing InfluxDB 2.8 + Grafana 10.0.3** (M12a, tested locally with a docker-compose of the same versions + `setup.sh`), Nightscout (M10a/M10b) stays as an optional target; then the NAS (M12b, no new containers) and Tailscale (M13).

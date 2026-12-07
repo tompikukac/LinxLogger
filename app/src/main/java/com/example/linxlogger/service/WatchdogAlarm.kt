@@ -59,7 +59,7 @@ object WatchdogAlarm {
             val pending = goAsync()
             CoroutineScope(Dispatchers.Main).launch {
                 try {
-                    if (controller.isMonitoringEnabled() == true) {
+                    if (controller.shouldRunInBackground()) {
                         Log.i(TAG, "Watchdog: app was not running — restarting monitoring")
                         try {
                             GlucoseService.start(context)
@@ -70,7 +70,7 @@ object WatchdogAlarm {
                         }
                         schedule(context)
                     }
-                    // false = user pressed Disconnect, null = never set up: let it lapse.
+                    // Disconnected, never set up, or paused (M17): let it lapse.
                 } finally {
                     pending.finish()
                 }

@@ -133,7 +133,7 @@ private fun AlarmRow(type: AlarmType, rule: AlarmRule, onChange: (AlarmRule) -> 
 }
 
 @Composable
-private fun Stepper(label: String, value: String, canDown: Boolean, canUp: Boolean, onDown: () -> Unit, onUp: () -> Unit) {
+internal fun Stepper(label: String, value: String, canDown: Boolean, canUp: Boolean, onDown: () -> Unit, onUp: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         FilledTonalButton(onClick = onDown, enabled = canDown, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(40.dp)) {

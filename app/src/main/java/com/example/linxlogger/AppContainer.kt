@@ -10,6 +10,7 @@ import com.example.linxlogger.device.DeviceScanner
 import com.example.linxlogger.device.DeviceStore
 import com.example.linxlogger.upload.UploadRepository
 import com.example.linxlogger.upload.UploadStore
+import kotlinx.coroutines.flow.map
 
 /**
  * The one place that builds the app's long-lived objects (M14 step 4, small manual DI).
@@ -26,7 +27,7 @@ class AppContainer(context: Context) {
     val alarmSettingsStore: AlarmSettingsStore by lazy { AlarmSettingsStore(appContext) }
 
     /** M10b: upload settings, status and actions. */
-    val upload: UploadRepository by lazy { UploadRepository(appContext, uploadStore, database.readingDao()) }
+    val upload: UploadRepository by lazy { UploadRepository(appContext, uploadStore, database.readingDao(), deviceStore.pausedSince.map { it != null }) }
 
     /** Process-wide owner of the sensor connection. */
     val controller: SensorController by lazy {

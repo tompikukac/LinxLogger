@@ -58,6 +58,7 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - 🧪 **Bounded storage** — every reading kept for 90 days, then one summary per hour kept for good (average, lowest/highest value and the minutes in each range, so time in range stays exact) — about 20 MB plus 1 MB per year. Readings not yet uploaded stay in full detail until uploaded (up to 180 days). Tidied up automatically once a day; Settings shows how much is stored. (Tested with simulated data; the first real tidy-up happens after 90 days.)
 
 ### Reliability
+- 🧪 **Pause when no sensor is worn** — after 7 days without a sensor (change it in Settings › Pause without sensor, 1–30 days) the app stops running in the background: no notification, no alarms, no battery use. Readings stay on the phone and still finish uploading. The Glucose tab and Settings say "Paused — no sensor since …". It continues when you open the app after the Linx app has connected a new sensor (checked every 30 s while the app is open), or when you choose a sensor yourself.
 - ✅ **Runs in the background** — foreground service with a silent, ongoing notification.
 - ✅ **Glucose notification** — the value in large type (e.g. **5.6 →** mmol/L) on the same range colour as the app's glucose card (grey when old or faulty, burgundy before the first reading); shows "last reading 12 min ago" when data is stale. Also visible on the lock screen.
 - ✅ **Works with the screen off and in Doze** (deep sleep) — verified with forced Doze: no missed readings.
@@ -88,7 +89,6 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - 🧪 **Nothing lost while away** — readings that haven't reached the server are kept in full detail (up to 2 months) instead of being averaged after 2 weeks.
 
 ### Planned
-- 🔜 **Pause when no sensor is worn** — after a while without a sensor the app goes quiet (no notification, no background work, no battery use) and starts again by itself when the Linx app connects a new sensor; plus a clean way to stop for good, optionally deleting the data on the phone.
 - 🔜 **Upload to InfluxDB + Grafana dashboards** — readings go straight into your existing InfluxDB and show up in Grafana: current value, 24 h, time in range, estimated HbA1c. Nightscout stays available as an alternative upload target (choose in Settings).
 - 🔜 **Local test setup** — a Docker Compose file with InfluxDB and Grafana (same versions as on the NAS) for testing on a computer.
 - 🔜 **Daily Google Sheets export** — every night the server copies yesterday's readings and a daily summary (average, time in range, estimated HbA1c, CV) into a Google Sheet, one tab per month.

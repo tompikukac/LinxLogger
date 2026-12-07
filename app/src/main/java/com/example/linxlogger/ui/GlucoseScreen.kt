@@ -61,7 +61,7 @@ fun GlucoseScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         GlucoseCard(readings = readings, session = session, style = style)
-        ConnectionHint(state)
+        ConnectionHint(state, ui.pausedSince)
         // Chart by default; the top-right button switches to the list and back.
         var showList by rememberSaveable { mutableStateOf(false) }
         // Visible window: a range button (live, ending now) or a pinched / dragged window.
@@ -159,7 +159,17 @@ private fun SyncLine(sync: SyncStatus) {
 
 /** One line under the value when readings aren't flowing — details live in Settings → Sensor. */
 @Composable
-private fun ConnectionHint(state: BleState) {
+private fun ConnectionHint(state: BleState, pausedSince: Long?) {
+    // M17: paused is a calm state, not an error.
+    if (pausedSince != null) {
+        Text(
+            "Paused — no sensor since ${pausedDate(pausedSince)}. Resumes when you open the app " +
+                "after the Linx app has connected a new sensor.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
     val text = when (state) {
         is BleState.Ready -> return
         is BleState.Connecting, is BleState.DiscoveringServices, is BleState.Connected -> "Connecting to the sensor…"

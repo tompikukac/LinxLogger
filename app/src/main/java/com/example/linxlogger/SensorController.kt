@@ -12,6 +12,7 @@ import com.example.linxlogger.device.DeviceCandidate
 import com.example.linxlogger.device.DeviceScanner
 import com.example.linxlogger.device.DeviceSelection
 import com.example.linxlogger.device.DeviceStore
+import com.example.linxlogger.device.IdlePolicy
 import com.example.linxlogger.device.SelectionReason
 import com.example.linxlogger.stats.Averages
 import com.example.linxlogger.stats.GlucoseAverages
@@ -202,6 +203,15 @@ class SensorController(
     val candidates: StateFlow<List<DeviceCandidate>> = scanner.candidates
     val scanning: StateFlow<Boolean> = scanner.scanning
 
+    /** M17: monitoring paused since the sensor was last seen at this time (null = not paused). */
+    val pausedSince: StateFlow<Long?> = deviceStore.pausedSince.stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** M17: days without a sensor before pausing (Settings › Pause without sensor). */
+    val pauseAfterDays: StateFlow<Int> =
+        deviceStore.pauseAfterDays.stateIn(scope, SharingStarted.Eagerly, IdlePolicy.DEFAULT_DAYS)
+
+    fun setPauseAfterDays(days: Int) { scope.launch { deviceStore.setPauseAfterDays(days) } }
+
     /** True once [start] has run in this process (so the service/activity don't double-start). */
     var isStarted = false
         private set
@@ -241,13 +251,22 @@ class SensorController(
             while (true) {
                 delay(SENSOR_CHANGE_CHECK_MS)
                 val st = state.value
-                if (st is BleState.SessionEnded || st is BleState.WaitingForSensor) checkForSensorChange()
+                if (st is BleState.SessionEnded || st is BleState.WaitingForSensor) {
+                    checkForSensorChange()
+                    checkIdle()
+                }
             }
         }
     }
 
     /** Whether the user wants monitoring on (survives restarts; read by the boot receiver). */
     suspend fun isMonitoringEnabled() = deviceStore.monitoringEnabled()
+
+    /** Boot / watchdog restart: monitoring on and not paused (M17). */
+    suspend fun shouldRunInBackground() =
+        deviceStore.monitoringEnabled() == true && deviceStore.pausedSince() == null
+
+    suspend fun isPaused() = deviceStore.pausedSince() != null
 
     /** Start monitoring once per process. Safe to call from the service and the activity. */
     fun ensureStarted() {
@@ -263,6 +282,7 @@ class SensorController(
         isStarted = true
         scope.launch {
             deviceStore.setMonitoringEnabled(true)
+            deviceStore.setPausedSince(null)
             val candidates = scanner.refreshBonded()
             val saved = deviceStore.current()
             val selection = DeviceSelection.choose(saved, candidates, BuildConfig.LINX_DEVICE_MAC)
@@ -299,7 +319,43 @@ class SensorController(
     fun stop() {
         isStarted = false
         ble.disconnect()
-        scope.launch { deviceStore.setMonitoringEnabled(false) }
+        scope.launch {
+            deviceStore.setMonitoringEnabled(false)
+            deviceStore.setPausedSince(null)
+        }
+    }
+
+    /**
+     * M17: while paused, resume if the Linx app is connected to a usable sensor (a new one, or the
+     * saved one with its session still running). Called when the app is opened and every 30 s
+     * while it's on screen. True ⇒ monitoring started again (the caller starts the service).
+     */
+    suspend fun tryResume(): Boolean {
+        if (deviceStore.pausedSince() == null) return false
+        val saved = deviceStore.current()
+        val candidates = try { scanner.refreshBonded() } catch (e: SecurityException) { return false }
+        val device = IdlePolicy.resumeWith(saved, candidates, deviceStore.sessionEnd(), System.currentTimeMillis())
+            ?: return false
+        ble.note("Sensor ${device.label} is connected to the Linx app — monitoring resumed")
+        deviceStore.setPausedSince(null)
+        deviceStore.setMonitoringEnabled(true)
+        if (device != saved) deviceStore.save(device)
+        isStarted = true
+        ble.connect(device.mac)
+        return true
+    }
+
+    /** M17: no sensor for the set number of days ⇒ stop everything until a new one appears. */
+    private suspend fun checkIdle() {
+        val st = state.value
+        val sessionEnd = (st as? BleState.SessionEnded)?.endedAtMillis ?: deviceStore.sessionEnd()
+        val lastSeen = IdlePolicy.lastSeen(readingDao.latestEpochMillis(), sessionEnd)
+        val days = deviceStore.pauseAfterDays()
+        if (!IdlePolicy.shouldPause(st, lastSeen, System.currentTimeMillis(), days)) return
+        ble.note("No sensor for $days days — monitoring paused; it resumes when you open the app with a new sensor")
+        isStarted = false
+        ble.disconnect()
+        deviceStore.setPausedSince(lastSeen)   // GlucoseService sees this and stops itself
     }
 
     fun refreshNow() = ble.refreshNow()
@@ -321,6 +377,7 @@ class SensorController(
         isStarted = true
         scope.launch {
             deviceStore.setMonitoringEnabled(true)
+            deviceStore.setPausedSince(null)
             deviceStore.save(device)
             ble.note("Selected sensor ${device.label}")
             ble.connect(device.mac)

@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.linxlogger.device.IdlePolicy
 import com.example.linxlogger.BuildConfig
 import com.example.linxlogger.StorageStats
 import com.example.linxlogger.alarm.AlarmSettings
@@ -24,7 +25,7 @@ import com.example.linxlogger.upload.SyncStatusText
 
 /** Settings sub-pages (option B, 2026-12-06): each opens full screen from the menu. */
 enum class SettingsPage(val label: String) {
-    ALARMS("Alarms"), SERVER("Server upload"), POWER("Background running"), STORAGE("Storage")
+    ALARMS("Alarms"), SERVER("Server upload"), POWER("Background running"), PAUSE("Pause without sensor"), STORAGE("Storage")
 }
 
 /**
@@ -74,6 +75,10 @@ fun SettingsScreen(
                 if (powerStatus.androidOk) "Allowed ✓" else "Readings may stop when the screen is off — tap to fix",
                 problem = !powerStatus.androidOk,
             ) { onOpen(SettingsPage.POWER) }
+            MenuRow(
+                SettingsPage.PAUSE.label,
+                SettingsSummary.pause(ui.pauseAfterDays, ui.pausedSince?.let(::pausedDate)),
+            ) { onOpen(SettingsPage.PAUSE) }
             MenuRow(
                 SettingsPage.STORAGE.label,
                 SettingsSummary.storage(storage.raw, storage.hourly),
@@ -141,6 +146,37 @@ fun SettingsSubPage(
 }
 
 /** Storage page content. */
+/** M17: Settings › Pause without sensor — the days without a sensor before monitoring pauses. */
+@Composable
+fun PauseCard(days: Int, pausedSince: Long?, onDays: (Int) -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                "When no sensor has been seen for this long — you stopped wearing one, or there is a break " +
+                    "between sensors — LinxLogger stops running in the background: no notification, no alarms, " +
+                    "no battery use. Your readings stay on the phone.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Stepper(
+                "Pause after", "$days ${if (days == 1) "day" else "days"}",
+                canDown = days > IdlePolicy.MIN_DAYS, canUp = days < IdlePolicy.MAX_DAYS,
+                onDown = { onDays(days - 1) }, onUp = { onDays(days + 1) },
+            )
+            Text(
+                "To continue, insert a new sensor, let the Linx app connect it, then open LinxLogger — " +
+                    "it picks the new sensor up by itself.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (pausedSince != null) Text(
+                "Paused now — no sensor since ${pausedDate(pausedSince)}.",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
 @Composable
 fun StorageCard(storage: StorageStats) {
     Card(modifier = Modifier.fillMaxWidth()) {

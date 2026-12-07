@@ -5,7 +5,10 @@ import com.example.linxlogger.data.ReadingDao
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
@@ -16,6 +19,8 @@ class UploadRepository(
     private val appContext: Context,
     private val store: UploadStore,
     private val dao: ReadingDao,
+    /** M17: monitoring paused (no sensor for days). */
+    private val paused: Flow<Boolean> = flowOf(false),
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -27,7 +32,23 @@ class UploadRepository(
     val enabled: Boolean get() = status.value.enabled
 
     init {
-        scope.launch { if (store.config() != null) SyncWorker.schedulePeriodic(appContext) }
+        // 15-min safety net while upload is on — except when paused (M17) with nothing waiting,
+        // so a paused phone has no periodic wake-ups. Back on when unpaused.
+        scope.launch {
+            combine(store.config, paused, dao.observePendingCount()) { config, p, waiting ->
+                when {
+                    config == null -> null
+                    p && waiting == 0 -> false
+                    else -> true
+                }
+            }.distinctUntilChanged().collect { on ->
+                when (on) {
+                    true -> SyncWorker.schedulePeriodic(appContext)
+                    false -> SyncWorker.cancelPeriodic(appContext)
+                    null -> Unit
+                }
+            }
+        }
     }
 
     /** Save settings. A different server ⇒ upload everything we still have again (it de-duplicates). */

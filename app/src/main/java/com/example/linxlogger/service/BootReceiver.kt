@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
  * Restarts monitoring after a reboot or an app update — but only if the user had it
  * on (didn't press Disconnect). Both broadcasts are exempt from the background
  * foreground-service start restrictions, and connectedDevice is allowed from
- * BOOT_COMPLETED on Android 15.
+ * BOOT_COMPLETED on Android 15. Not while paused (M17: no sensor for days).
  */
 class BootReceiver : BroadcastReceiver() {
 
@@ -23,7 +23,7 @@ class BootReceiver : BroadcastReceiver() {
         val app = context.container
         CoroutineScope(Dispatchers.Main).launch {
             try {
-                if (app.controller.isMonitoringEnabled() == true) {
+                if (app.controller.shouldRunInBackground()) {
                     Log.i("BootReceiver", "${intent.action} — restarting monitoring")
                     GlucoseService.start(context)
                 }

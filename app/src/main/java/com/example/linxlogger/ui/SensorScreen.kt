@@ -33,13 +33,14 @@ fun SensorSection(
     val session = ui.session
     val lastReadingMillis = ui.lastReadingMillis
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        StatusCard(state = state, device = device, session = session, onChangeSensor = onChangeSensor)
+        StatusCard(state = state, device = device, session = session, onChangeSensor = onChangeSensor, pausedSince = ui.pausedSince)
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val active = state is BleState.Ready || state is BleState.Connected ||
-                state is BleState.WaitingForSensor || state is BleState.BluetoothOff
+            val paused = ui.pausedSince != null
+            val active = !paused && (state is BleState.Ready || state is BleState.Connected ||
+                state is BleState.WaitingForSensor || state is BleState.BluetoothOff)
             Button(
-                onClick = when (state) {
+                onClick = if (paused) onChangeSensor else when (state) {
                     is BleState.Disconnected, is BleState.Error -> onConnect
                     is BleState.SessionEnded -> onChangeSensor
                     else -> onDisconnect
@@ -51,7 +52,7 @@ fun SensorSection(
                 ) else ButtonDefaults.buttonColors()
             ) {
                 Text(
-                    when (state) {
+                    if (paused) "Choose sensor" else when (state) {
                         is BleState.Disconnected, is BleState.Error -> "Connect"
                         is BleState.Connecting -> "Connecting…"
                         is BleState.DiscoveringServices -> "Discovering…"
@@ -91,8 +92,12 @@ fun SensorSection(
 }
 
 @Composable
-fun StatusCard(state: BleState, device: CgmDevice?, session: SessionInfo?, onChangeSensor: () -> Unit) {
-    val label = when (state) {
+fun StatusCard(
+    state: BleState, device: CgmDevice?, session: SessionInfo?, onChangeSensor: () -> Unit,
+    /** M17: monitoring paused, no sensor since this time. */
+    pausedSince: Long? = null,
+) {
+    val label = if (pausedSince != null) "Paused — no sensor since ${pausedDate(pausedSince)}" else when (state) {
         is BleState.Disconnected -> "Disconnected"
         is BleState.Connecting -> "Connecting…"
         is BleState.Connected -> "Connected"
@@ -106,7 +111,7 @@ fun StatusCard(state: BleState, device: CgmDevice?, session: SessionInfo?, onCha
         is BleState.Error -> "Error: ${state.message}"
     }
     // Traffic light (2026-12-06): green = readings coming in, amber = on the way, red = stopped.
-    val color = when (state) {
+    val color = if (pausedSince != null) MaterialTheme.colorScheme.outline else when (state) {
         is BleState.Disconnected, is BleState.Error, is BleState.BluetoothOff,
         is BleState.SessionEnded -> CvHigh
         is BleState.Connecting, is BleState.DiscoveringServices, is BleState.Connected,
@@ -135,7 +140,14 @@ fun StatusCard(state: BleState, device: CgmDevice?, session: SessionInfo?, onCha
                     Text("Change", style = MaterialTheme.typography.bodySmall)
                 }
             }
-            if (session != null) {
+            if (pausedSince != null) {
+                Text(
+                    "Nothing runs in the background now. Monitoring resumes when you open LinxLogger " +
+                        "after the Linx app has connected a new sensor.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else if (session != null) {
                 Text(
                     sessionText(session),
                     style = MaterialTheme.typography.bodySmall,
@@ -145,6 +157,9 @@ fun StatusCard(state: BleState, device: CgmDevice?, session: SessionInfo?, onCha
         }
     }
 }
+
+/** "10 Dec" — when the sensor was last seen before the pause (M17). */
+internal fun pausedDate(millis: Long): String = SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(millis))
 
 /** "Waiting for the Linx app to reconnect (next check 00:12:05)" */
 private fun waitingText(state: BleState.WaitingForSensor): String {

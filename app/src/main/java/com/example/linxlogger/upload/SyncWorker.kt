@@ -112,6 +112,9 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES).setConstraints(network).build()
             )
 
+        /** M17: paused with nothing left to upload ⇒ no 15-min wake-ups. */
+        fun cancelPeriodic(context: Context) = WorkManager.getInstance(context).cancelUniqueWork(PERIODIC)
+
         fun cancelAll(context: Context) {
             WorkManager.getInstance(context).cancelUniqueWork(NOW)
             WorkManager.getInstance(context).cancelUniqueWork(PERIODIC)

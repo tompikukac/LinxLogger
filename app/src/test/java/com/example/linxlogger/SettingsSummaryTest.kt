@@ -32,4 +32,10 @@ class SettingsSummaryTest {
         assertEquals("3 745 readings", SettingsSummary.storage(3745, 0))
         assertEquals("129 600 readings · 1 104 hourly", SettingsSummary.storage(129600, 1104))
     }
+
+    @Test fun pauseSummary() {
+        assertEquals("After 7 days without a sensor", SettingsSummary.pause(7, null))
+        assertEquals("After 1 day without a sensor", SettingsSummary.pause(1, null))
+        assertEquals("Paused — no sensor since 10 Dec", SettingsSummary.pause(7, "10 Dec"))
+    }
 }

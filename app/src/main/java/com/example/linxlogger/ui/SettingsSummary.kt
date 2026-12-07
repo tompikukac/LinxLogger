@@ -25,6 +25,11 @@ object SettingsSummary {
     fun storage(raw: Int, hourly: Int): String =
         if (hourly > 0) "${grouped(raw)} readings · ${grouped(hourly)} hourly" else "${grouped(raw)} readings"
 
+    /** M17: "After 7 days without a sensor" / "Paused — no sensor since 10 Dec". */
+    fun pause(days: Int, pausedSinceText: String?): String =
+        if (pausedSinceText != null) "Paused — no sensor since $pausedSinceText"
+        else "After $days ${if (days == 1) "day" else "days"} without a sensor"
+
     private fun one(v: Double) = String.format(Locale.US, "%.1f", v)
     /** Thin no-break space as thousands separator: "3 745". */
     private fun grouped(n: Int) = String.format(Locale.US, "%,d", n).replace(',', ' ')

@@ -29,6 +29,10 @@ interface ReadingDao {
     @Query("SELECT sessionStartMillis FROM readings ORDER BY epochMillis DESC LIMIT 1")
     suspend fun latestSessionStart(): Long?
 
+    /** Time of the newest stored reading (any session) — M17 "last seen". */
+    @Query("SELECT MAX(epochMillis) FROM readings")
+    suspend fun latestEpochMillis(): Long?
+
     @Query("SELECT COUNT(*) FROM readings")
     fun observeCount(): Flow<Int>
 

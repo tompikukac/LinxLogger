@@ -6,6 +6,7 @@ import com.example.linxlogger.ble.BleState
 import com.example.linxlogger.ble.GlucoseReading
 import com.example.linxlogger.ble.SessionInfo
 import com.example.linxlogger.device.CgmDevice
+import com.example.linxlogger.device.IdlePolicy
 import com.example.linxlogger.stats.AgpResult
 import com.example.linxlogger.stats.GlucoseAverages
 import com.example.linxlogger.stats.TirPeriod
@@ -28,6 +29,8 @@ data class GlucoseUiState(
     val averages: GlucoseAverages = GlucoseAverages(),
     /** 14 days of (epoch ms, mmol/L) for the 7 d / 14 d chart; loaded only while shown. */
     val chartHistory: List<Pair<Long, Double>> = emptyList(),
+    /** M17: monitoring paused, no sensor since this time (null = not paused). */
+    val pausedSince: Long? = null,
 )
 
 /** Stats tab: AGP, TIR, Variability and GMI pages. */
@@ -48,4 +51,7 @@ data class SettingsUiState(
     val lastReadingMillis: Long? = null,
     /** Lines in the event log (shown on its row). */
     val logCount: Int = 0,
+    /** M17: paused since (null = not paused) and the days without a sensor before pausing. */
+    val pausedSince: Long? = null,
+    val pauseAfterDays: Int = IdlePolicy.DEFAULT_DAYS,
 )

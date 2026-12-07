@@ -54,7 +54,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             },
             controller.averages,
             controller.chartHistory,
-        ) { base, avg, history -> base.copy(averages = avg, chartHistory = history) },
+            controller.pausedSince,
+        ) { base, avg, history, paused -> base.copy(averages = avg, chartHistory = history, pausedSince = paused) },
         GlucoseUiState(controller.state.value, controller.readings.value, controller.session.value,
             controller.storedCount.value, upload.status.value, controller.averages.value),
     )
@@ -72,7 +73,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             alarms.settings,
             controller.readings,
             controller.log,
-        ) { base, al, r, log -> base.copy(alarmSettings = al, lastReadingMillis = r.lastOrNull()?.epochMillis, logCount = log.size) },
+            combine(controller.pausedSince, controller.pauseAfterDays) { p, d -> p to d },
+        ) { base, al, r, log, (paused, days) ->
+            base.copy(
+                alarmSettings = al, lastReadingMillis = r.lastOrNull()?.epochMillis, logCount = log.size,
+                pausedSince = paused, pauseAfterDays = days,
+            )
+        },
         SettingsUiState(),
     )
 
@@ -101,9 +108,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // just make sure the service is up — reconnecting would drop a working link.
         if (controller.isStarted) return GlucoseService.start(getApplication())
         viewModelScope.launch {
-            if (controller.isMonitoringEnabled() != false) connect()
+            if (controller.isMonitoringEnabled() == false) return@launch
+            // M17: paused ⇒ only resume when the Linx app has a usable sensor; otherwise stay quiet.
+            if (controller.isPaused()) checkResume() else connect()
         }
     }
+
+    /** M17: paused ⇒ resume (and start the service) if the Linx app connected a usable sensor. */
+    fun checkResume() {
+        viewModelScope.launch { if (controller.tryResume()) GlucoseService.start(getApplication()) }
+    }
+
+    fun setPauseAfterDays(days: Int) = controller.setPauseAfterDays(days)
 
     /** Connect button / permissions just granted. */
     fun connect() {

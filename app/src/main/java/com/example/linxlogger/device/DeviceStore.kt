@@ -3,6 +3,7 @@ package com.example.linxlogger.device
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -21,6 +22,10 @@ class DeviceStore(private val context: Context) {
     private val keySessionEnd = longPreferencesKey("session_end")
     /** User wants monitoring on (Connect) vs off (Disconnect). Boot restart only if on. */
     private val keyMonitoring = booleanPreferencesKey("monitoring")
+    /** M17: monitoring paused because no sensor was seen since this time (null = not paused). */
+    private val keyPausedSince = longPreferencesKey("paused_since")
+    /** M17: days without a sensor before pausing (Settings). */
+    private val keyPauseAfterDays = intPreferencesKey("pause_after_days")
 
     val saved: Flow<CgmDevice?> = context.deviceDataStore.data.map { prefs ->
         prefs[keyMac]?.let { CgmDevice(it, prefs[keyName]) }
@@ -52,6 +57,20 @@ class DeviceStore(private val context: Context) {
 
     suspend fun setMonitoringEnabled(enabled: Boolean) {
         context.deviceDataStore.edit { it[keyMonitoring] = enabled }
+    }
+
+    val pausedSince: Flow<Long?> = context.deviceDataStore.data.map { it[keyPausedSince] }
+    suspend fun pausedSince(): Long? = pausedSince.first()
+
+    suspend fun setPausedSince(since: Long?) {
+        context.deviceDataStore.edit { if (since == null) it.remove(keyPausedSince) else it[keyPausedSince] = since }
+    }
+
+    val pauseAfterDays: Flow<Int> = context.deviceDataStore.data.map { it[keyPauseAfterDays] ?: IdlePolicy.DEFAULT_DAYS }
+    suspend fun pauseAfterDays(): Int = pauseAfterDays.first()
+
+    suspend fun setPauseAfterDays(days: Int) {
+        context.deviceDataStore.edit { it[keyPauseAfterDays] = IdlePolicy.clampDays(days) }
     }
 
     suspend fun clear() {

@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import com.example.linxlogger.MainViewModel
 import com.example.linxlogger.R
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.linxlogger.ui.theme.OnTitleBar
 import com.example.linxlogger.ui.theme.TitleBar
 
@@ -60,6 +61,20 @@ fun MainScreen(
     // Settings sub-page (option B): full screen with a back arrow, null = the Settings menu.
     var settingsPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
 
+    // M17: while paused and the app is on screen, check every 30 s whether the Linx app has
+    // connected a new sensor (resumes by itself; nothing runs while the app is closed).
+    val paused = settings.pausedSince != null
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(paused) {
+        if (!paused) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                viewModel.checkResume()
+                kotlinx.coroutines.delay(30_000)
+            }
+        }
+    }
+
     if (showPicker) {
         DevicePickerScreen(
             candidates = candidates,
@@ -89,6 +104,7 @@ fun MainScreen(
                     viewModel::testConnection, viewModel::uploadNow,
                 )
                 SettingsPage.POWER -> PowerCard(powerStatus)
+                SettingsPage.PAUSE -> PauseCard(settings.pauseAfterDays, settings.pausedSince, viewModel::setPauseAfterDays)
                 SettingsPage.STORAGE -> StorageCard(settings.storage)
             }
         }

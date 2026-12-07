@@ -35,6 +35,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 
@@ -81,6 +82,17 @@ class GlucoseService : Service() {
 
         if (!collecting) {
             collecting = true
+            // M17: paused (no sensor for days) ⇒ no service, no notification, no watchdog.
+            // Re-read the stored flag first: right after a resume the shared flow can still hold
+            // the old value for a moment.
+            scope.launch {
+                controller.pausedSince.filterNotNull().collect {
+                    if (controller.isPaused()) {
+                        Log.i(TAG, "Monitoring paused — stopping the service")
+                        stop(this@GlucoseService)
+                    }
+                }
+            }
             // A 30 s ticker refreshes "last reading N min ago" when no new data arrives.
             val ticker = flow { while (true) { emit(Unit); delay(30_000) } }
             scope.launch {
