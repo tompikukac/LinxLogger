@@ -90,6 +90,7 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - 🔜 **Pause when no sensor is worn** — after a while without a sensor the app goes quiet (no notification, no background work, no battery use) and starts again by itself when the Linx app connects a new sensor; plus a clean way to stop for good, optionally deleting the data on the phone.
 - 🔜 **Upload to InfluxDB + Grafana dashboards** — readings go straight into your existing InfluxDB and show up in Grafana: current value, 24 h, time in range, estimated HbA1c. Nightscout stays available as an alternative upload target (choose in Settings).
 - 🔜 **Local test setup** — a Docker Compose file with InfluxDB and Grafana (same versions as on the NAS) for testing on a computer.
+- 🔜 **Daily Google Sheets export** — every night the server copies yesterday's readings and a daily summary (average, time in range, estimated HbA1c, CV) into a Google Sheet, one tab per month.
 - 🔜 **One-command server setup** — `setup.sh` creates the database bucket, access tokens and Grafana dashboard, and rebuilds them after a disaster.
 - 🔜 **Always-on server** on a Synology NAS at home, using its existing InfluxDB and Grafana (nothing new to run).
 - 🔜 **Upload from anywhere** via Tailscale (private network, HTTPS).

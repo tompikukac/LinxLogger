@@ -395,6 +395,7 @@ Order and dependencies — **the table is in execution order: M11 → M14 → M1
 | M13 | Remote server access via Tailscale | M12b | Same upload, reachable from anywhere, phone behind double NAT (MS5) |
 | M16 | Extras: CSV export, mg/dL toggle | M15 | Lowest priority |
 | M17 | Long pause / stopped using the sensor (added 2026-12-07) | M5, M6, M11 | Independent of the server; best before a real pause happens. Order not decided yet |
+| M18 | Daily export InfluxDB → Google Sheets (added 2026-12-07, user's spec) | M12a (M12b for the NAS) | Needs readings in InfluxDB first. Order not decided yet |
 | T | Testing track (independent) | — | Run any time; items unlock as milestones land |
 
 ### M9 — Data Retention & Downsampling (implemented 2026-12-04, **revised 2026-12-06**, verified with on-device tests)
@@ -656,6 +657,32 @@ What should happen when the user stops wearing a Linx sensor for days, weeks —
 - **Open decisions:** the pause threshold (24 h / 3 days?), one notification or none, whether "Delete all data" is wanted, whether paused should be reachable by hand ("Pause monitoring" in Settings).
 - **Tests:** `IdlePolicy` unit tests (thresholds, resume, stop); fake-based tests in `CgmConnectionTest` style for pause → resume; on the device: the real session end of the current sensor (10 Dec 18:07) with the new sensor inserted later, ACL receiver while the app process is dead.
 - **Done when:** after the threshold without a sensor there is no foreground service, no ongoing notification and no periodic wake-up (`dumpsys alarm` / `dumpsys jobscheduler` clean); inserting a new sensor resumes monitoring within ~1 min without opening the app; "Stop for good" stays stopped across reboots; "Delete all data" leaves an empty app.
+
+### M18 — Daily Export: InfluxDB → Google Sheets (planned 2026-12-07, user's spec, not started)
+A small Docker service that every night reads **yesterday's** readings from InfluxDB and appends them to a **Google Sheet** via a **Service Account** (never OAuth). Server-side only — no app changes.
+
+**Spec (as given by the user):**
+- **Container:** Python 3.11, cron inside, runs **00:05** every night for the previous complete local day. Part of the docker-compose stack as service `glucose-exporter` (build `./export/`, `restart: unless-stopped`, volumes `./export/credentials:/app/credentials` and `./export/retry:/export/retry`, `env_file`, `depends_on: influxdb`). Libraries: `google-auth`, `google-api-python-client`, `influxdb-client`, `pytz`.
+- **Files:** `export/Dockerfile`, `export/export.py`, `export/requirements.txt`, `export/credentials/service-account.json` (**git-ignored**, provided by the user).
+- **Config (env):** `INFLUXDB_URL` (`http://influxdb:8086`), `INFLUXDB_TOKEN`, `INFLUXDB_ORG`, `INFLUXDB_BUCKET`, `GOOGLE_SHEET_ID`, `TIMEZONE=Europe/Budapest`.
+- **Query:** all readings of yesterday 00:00:00–23:59:59 local time: timestamp, glucose in mmol/L, direction.
+- **Per row:** 15-min delta = current − reading 15 min earlier; null at the start of the day or when that reading is missing.
+- **Sheets:** one tab per month `YYYY-MM` (created when missing) with `timestamp | glucose_mmol | direction | delta_15min`; tab `Summary`, one row per day: `date | avg_glucose | tir_pct | tbr_pct | tar_pct | gmi | cv_pct | reading_count | notes`.
+- **Missing data:** gap ⇒ a row with glucose null, direction `Missing`, delta null; low coverage ⇒ notes `LOW COVERAGE: X readings`.
+- **Failures:** InfluxDB unreachable ⇒ log, write nothing, retry once after 5 min. Sheets unreachable ⇒ log, save the day as JSON in `/export/retry/`; the next run uploads pending files first. Day already in the sheet ⇒ skip, log "already exported".
+- **Logging:** stdout, every run (time, readings, gaps, success/failure) + one summary line, e.g. `Export complete: 1 437 readings, 3 gaps, TIR 74%, GMI 6.4%`.
+
+**Points to settle before starting (differences to the rest of the project, noted 2026-12-07):**
+1. **Reading interval:** the spec assumes **5-min** readings (288/day, gap > 10 min, < 230 = low coverage). Linx stores **one per minute** ⇒ 1 440/day. Proposal: gap = more than 2 min between readings (one `Missing` row per gap, like the app's "N min missing" rows), low coverage = < 70 % = < 1 008 readings (the app's rule everywhere) — or 80 % = 1 152 as in the spec. Alternative: export 5-min averages to keep the sheet small (see 2).
+2. **Sheet size:** 1 440 rows × 4 columns ≈ 180 k cells per month tab ≈ 2.1 M cells/year; Google Sheets allows **10 M cells per spreadsheet** ⇒ full ~4½ years. Options: one spreadsheet per year (`GOOGLE_SHEET_ID` per year or created by the service), or 5-min rows (≈ 0.4 M cells/year).
+3. **Late uploads:** the phone uploads when it can reach the server (away from home / Tailscale off ⇒ a backlog arrives later). Exporting at 00:05 and then skipping "already exported" days would freeze incomplete days. Proposal: each run also re-checks the last 7 days and rewrites a day's rows + summary when InfluxDB now holds more readings than were exported (the summary row keeps the exported count, so this is cheap).
+4. **Bucket / schema:** the spec says bucket `nightscout`; M12a plans bucket `linxlogger`, measurement `glucose`, tag `user`, fields `sgv_mgdl`, `mmol`, `direction`. The exporter should read that schema (bucket configurable anyway). **Several users:** one spreadsheet per user (`USERS` + `GOOGLE_SHEET_ID_<user>`) or a `user` column — to decide.
+5. **Same maths as the app:** TIR/TBR/TAR on the **displayed** value with 3.9–10.0 (TBR < 3.9, TAR > 10.0), GMI = 3.31 + 0.02392 × mean mg/dL, CV = SD ÷ mean (population SD), 15-min delta with the app's 13–17 min window on displayed values (`GlucoseDelta`), severe readings left out — so the sheet matches the app's numbers. Unit tests with the same boundary cases as `AgpTest` / `GlucoseDeltaTest`.
+6. **"No new containers on the NAS"** (server decision 2026-12-05) — this milestone adds one small container (the user's own request ⇒ an intentional exception; record it there). Paths: the repo's stack lives in `server/influx/` (`.env`, not `nightscout.env`) ⇒ `server/influx/export/`, same `.env` with the new variables, `setup.sh` checks that the credentials file exists. `pytz` could be the standard `zoneinfo` instead (Python 3.11) — keep `pytz` if preferred.
+7. **Privacy:** health data leaves the home network to Google — the user's choice; the sheet is shared only with the service account's e-mail; `GOOGLE_SHEET_ID` and the JSON key stay in git-ignored files; never log the token, the key or the sheet ID; the repo is public.
+8. **Local test:** against the M12a local InfluxDB with synthetic data (seed script) and a separate test spreadsheet; pure parts (`day_rows`, gaps, delta, summary, dedup) tested without Google (pytest), the Sheets client behind a small interface with a fake.
+
+**Done when:** on the notebook stack the container exports yesterday into the test sheet at 00:05 (and on demand: `docker compose run --rm glucose-exporter --date 2026-12-06`); a second run adds nothing; Sheets down ⇒ a retry file that the next run uploads; InfluxDB down ⇒ nothing written, one retry; a late backlog updates the day (if 3 is accepted); summary numbers equal the app's for the same day; then the same on the NAS (M12b).
 
 ### M16 — Extras
 CSV export (raw + aggregates); optional mg/dL display (default stays mmol/L). (Alarms moved to M11.)
