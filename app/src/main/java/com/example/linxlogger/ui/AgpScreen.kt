@@ -85,7 +85,7 @@ private fun SummaryCard(r: AgpResult) {
             Row(Modifier.fillMaxWidth()) {
                 Kv(if (r.coveredDays == 1) "Full day" else "Full days", "${r.coveredDays}", "of ${r.days}", Modifier.weight(1f))
                 Kv("Average", r.meanMmol?.one() ?: "—", "mmol/L", Modifier.weight(1f))
-                Kv("GMI", r.gmi?.let { "${it.one()} %" } ?: "—", "estimate", Modifier.weight(1f), r.gmi?.let { gmiColor(it) })
+                Kv("GMI", r.gmi?.let { "${it.one()} %" } ?: "—", if (r.gmi != null) "estimate" else "needs 14 days", Modifier.weight(1f), r.gmi?.let { gmiColor(it) })
                 Kv("CV", r.cv?.let { "${it.one()} %" } ?: "—", "target <\u00A036\u00A0%", Modifier.weight(1f), r.cv?.let { cvColor(it) })
             }
             if (r.firstDate != null && r.lastDate != null) Text(

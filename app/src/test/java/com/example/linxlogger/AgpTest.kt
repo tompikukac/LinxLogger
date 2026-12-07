@@ -5,6 +5,7 @@ import com.example.linxlogger.data.RawPoint
 import com.example.linxlogger.stats.Agp
 import com.example.linxlogger.stats.TirBand
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -75,6 +76,15 @@ class AgpTest {
         val few = Agp.compute(days(2) { _, _ -> 6.0 }, now, zone, 14)
         assertFalse(few.reliable)
         assertEquals(2, few.coveredDays)
+    }
+
+    @Test fun gmiOnlyWithFourteenFullDays() {
+        // 13 full days ⇒ no GMI (it would look like a lab value); 14 ⇒ GMI from the mean (6.0 mmol/L ≈ 5.9 %).
+        assertNull(Agp.compute(days(13) { _, _ -> 6.0 }, now, zone, 14).gmi)
+        val r = Agp.compute(days(14) { _, _ -> 6.0 }, now, zone, 14)
+        assertEquals(14, r.coveredDays)
+        assertEquals(3.31 + 0.02392 * 6.0 * MGDL_PER_MMOL, r.gmi!!, 1e-9)
+        assertNotNull(Agp.compute(days(13) { _, _ -> 6.0 }, now, zone, 14).meanMmol)   // average still shown
     }
 
     @Test fun windowLimitsThePeriod() {

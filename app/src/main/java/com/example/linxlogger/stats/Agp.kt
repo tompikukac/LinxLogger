@@ -45,6 +45,7 @@ data class AgpResult(
     val lastDate: LocalDate?,
     val meanMmol: Double?,
     val cv: Double?,
+    /** Null until [coveredDays] ≥ 14 (the GMI tab's rule). */
     val gmi: Double?,
 ) {
     /** Consensus minimum: 14 days with ≥ 70 % of readings. */
@@ -122,7 +123,8 @@ object Agp {
             lastDate = byDay.keys.maxOrNull(),
             meanMmol = mean,
             cv = if (mean != null && sd != null) sd / mean * 100 else null,
-            gmi = mean?.let { Variability.gmiPercent(it * MGDL_PER_MMOL) },
+            // Like the GMI tab: only with ≥ 14 full days — fewer days would look like a lab value it isn't.
+            gmi = if (covered >= Variability.GMI_MIN_DAYS) mean?.let { Variability.gmiPercent(it * MGDL_PER_MMOL) } else null,
         )
     }
 }
