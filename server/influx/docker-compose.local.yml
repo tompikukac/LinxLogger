@@ -1,0 +1,52 @@
+# Local test copy of the NAS stack (M12a) — same versions as on the Synology: InfluxDB 2.8 + Grafana 10.0.3.
+# Only for testing on the notebook; on the NAS the existing containers are used (M12b).
+#
+#   cp .env.example .env    # fill in passwords + admin token (see README)
+#   docker compose -f docker-compose.local.yml up -d
+#   ./setup.sh
+#
+# Grafana's provisioning folders are bind-mounted from ./run/ (git-ignored, written by setup.sh),
+# the same layout setup.sh uses for the NAS's Grafana.
+name: linxlogger
+
+services:
+  influxdb:
+    image: influxdb:2.8
+    container_name: linxlogger-influxdb
+    restart: unless-stopped
+    ports:
+      - "8086:8086"          # phones upload here (home network)
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: ${INFLUX_ADMIN_USER}
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${INFLUX_ADMIN_PASSWORD}
+      DOCKER_INFLUXDB_INIT_ORG: ${INFLUX_ORG}
+      DOCKER_INFLUXDB_INIT_BUCKET: ${INFLUX_BUCKET}
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${INFLUX_ADMIN_TOKEN}
+    volumes:
+      - influx-data:/var/lib/influxdb2
+      - influx-config:/etc/influxdb2
+
+  grafana:
+    image: grafana/grafana:10.0.3
+    container_name: linxlogger-grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./run/grafana/provisioning:/etc/grafana/provisioning
+      - ./run/grafana/dashboards:/var/lib/grafana/dashboards/linxlogger
+    depends_on:
+      - influxdb
+
+volumes:
+  influx-data:
+  influx-config:
+  grafana-data:

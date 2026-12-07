@@ -4,14 +4,28 @@ import java.net.URI
 import java.security.MessageDigest
 
 /**
- * What the user entered in Settings. Complete + valid ⇒ upload is on. Server address and user
- * name for now; M12a adds the InfluxDB fields (organisation, bucket, write token).
+ * What the user entered in Settings › Server upload (M12a: InfluxDB 2.x). Complete + valid ⇒ upload is on.
+ * [serverUrl] is normalised with a trailing slash; [token] is a bucket-scoped write token (never logged).
  */
-data class UploadConfig(val serverUrl: String, val userName: String) {
-    /** Identifies a config for "stop after a permanent error until the config changes" (hashed). */
+data class UploadConfig(
+    val serverUrl: String,
+    val organisation: String,
+    val bucket: String,
+    val token: String,
+    val userName: String,
+) {
+    /** Identifies a config for "stop after a permanent error until the config changes" (hashed — holds the token). */
     val fingerprint: String
-        get() = MessageDigest.getInstance("SHA-256").digest("$serverUrl\n$userName".toByteArray(Charsets.UTF_8))
+        get() = MessageDigest.getInstance("SHA-256")
+            .digest(listOf(serverUrl, organisation, bucket, token, userName).joinToString("\n").toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
+
+    /** Where the data goes: changing it means everything still on the phone is sent again. */
+    fun sameTarget(other: UploadConfig?) =
+        other != null && other.serverUrl == serverUrl && other.organisation == organisation && other.bucket == bucket
+
+    /** Never print the token (data classes print every field). */
+    override fun toString() = "UploadConfig($serverUrl, org=$organisation, bucket=$bucket, user=$userName)"
 }
 
 /** Validation and normalisation of the Settings fields (pure, unit-tested). */
@@ -65,13 +79,37 @@ object UploadSettings {
         return a == 10 || a == 127 || (a == 192 && b == 168) || (a == 172 && b in 16..31) || (a == 100 && b in 64..127)
     }
 
-    /** Valid config or the first error per field (for the form). */
-    fun validate(url: String, name: String): Pair<UploadConfig?, Map<String, String>> {
+    fun organisationError(org: String): String? = when {
+        org.isBlank() -> "Enter the organisation"
+        org.trim().length > 64 -> "At most 64 characters"
+        else -> null
+    }
+
+    fun bucketError(bucket: String): String? = when {
+        bucket.isBlank() -> "Enter the bucket"
+        bucket.trim().length > 64 -> "At most 64 characters"
+        bucket.trim().startsWith("_") -> "Bucket names can't start with _"
+        bucket.contains('"') -> "No quotes in the bucket name"
+        else -> null
+    }
+
+    fun tokenError(token: String): String? = when {
+        token.isBlank() -> "Enter the write token"
+        token.trim().any { it.isWhitespace() || it.code < 0x21 || it.code > 0x7E } -> "The token contains invalid characters"
+        else -> null
+    }
+
+    /** Valid config or the first error per field (for the form). Keys: url, org, bucket, token, name. */
+    fun validate(url: String, org: String, bucket: String, token: String, name: String): Pair<UploadConfig?, Map<String, String>> {
         val errors = mutableMapOf<String, String>()
         val normalised = normaliseUrl(url)
         normalised.exceptionOrNull()?.let { errors["url"] = it.message ?: "Invalid" }
+        organisationError(org)?.let { errors["org"] = it }
+        bucketError(bucket)?.let { errors["bucket"] = it }
+        tokenError(token)?.let { errors["token"] = it }
         userNameError(name)?.let { errors["name"] = it }
-        val config = if (errors.isEmpty()) UploadConfig(normalised.getOrThrow(), name.trim()) else null
+        val config = if (errors.isEmpty())
+            UploadConfig(normalised.getOrThrow(), org.trim(), bucket.trim(), token.trim(), name.trim()) else null
         return config to errors
     }
 }

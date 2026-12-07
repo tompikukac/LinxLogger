@@ -53,10 +53,14 @@ class UploadRepository(
         }
     }
 
-    /** Save settings. A different server ⇒ upload everything we still have again (it de-duplicates). */
+    /**
+     * Save settings. A new target (first setup, or a different server, organisation or bucket) ⇒ upload
+     * everything still on the phone (InfluxDB overwrites identical points, so nothing is duplicated).
+     * Also on first setup: rows may carry an old "uploaded" mark (Nightscout, or upload turned off).
+     */
     suspend fun save(config: UploadConfig) {
         val previous = store.save(config)
-        if (previous != null && previous.serverUrl != config.serverUrl) dao.resetUploads()
+        if (!config.sameTarget(previous)) dao.resetUploads()
         SyncWorker.schedulePeriodic(appContext)
         SyncWorker.runNow(appContext)
     }
@@ -68,6 +72,15 @@ class UploadRepository(
     }
 
     fun uploadNow() = SyncWorker.runNow(appContext)
+
+    /** "Test connection" for the form's values (not saved). Text for the user; never contains the token. */
+    suspend fun testConnection(config: UploadConfig): Result<String> =
+        when (val r = InfluxUploader(config).test()) {
+            UploadResult.Success -> Result.success("Connected — the token can write to ${config.bucket}")
+            is UploadResult.Unreachable -> Result.failure(Exception("Server not reachable — check the address and that you're on the same network"))
+            is UploadResult.RetryableError -> Result.failure(Exception(r.message))
+            is UploadResult.PermanentError -> Result.failure(Exception(r.message))
+        }
 
     /** New readings were stored. */
     fun onNewReadings() { if (enabled) SyncWorker.nudge(appContext) }

@@ -2,10 +2,16 @@ package com.example.linxlogger.upload
 
 import com.example.linxlogger.ble.Trend
 
-/** One reading ready for upload (backend-neutral). */
-data class UploadItem(val epochMillis: Long, val mgdl: Double, val trend: Trend)
+/** One reading ready for upload (backend-neutral). [status]/[warning] = sensor status annunciation octets. */
+data class UploadItem(
+    val epochMillis: Long,
+    val mgdl: Double,
+    val trend: Trend,
+    val status: Int = 0,
+    val warning: Int = 0,
+)
 
-/** Transport abstraction — the backend must stay swappable (InfluxDB from M12a). */
+/** Transport abstraction (InfluxDB since M12a; kept so tests can use a fake). */
 interface GlucoseUploader {
     /** Upload a batch. Must be idempotent: re-sending the same reading is allowed. */
     suspend fun upload(readings: List<UploadItem>): UploadResult
@@ -21,12 +27,7 @@ sealed interface UploadResult {
     data class PermanentError(val message: String) : UploadResult
 }
 
-/**
- * The uploader for a saved config, or null when there is no backend for it. Nightscout was removed
- * on 2026-12-07; the InfluxDB uploader comes with M12a — until then nothing is uploaded and the
- * readings wait on the phone (marked "waiting").
- */
+/** The uploader for a saved config (M12a: InfluxDB 2.x, the only backend). */
 object Uploaders {
-    @Suppress("UNUSED_PARAMETER")
-    fun create(config: UploadConfig): GlucoseUploader? = null
+    fun create(config: UploadConfig): GlucoseUploader = InfluxUploader(config)
 }

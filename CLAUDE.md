@@ -124,7 +124,7 @@ Response `06 00 <req op> <code>`: 01 success, 02 op not supported, 03 invalid op
 ```
 LinxLogger/
 ├── README.md                      # user-facing feature list — keep current
-├── server/influx/                 # M12a (not created yet): InfluxDB + Grafana — see "Server Project" (Nightscout removed 2026-12-07)
+├── server/influx/                 # M12a: InfluxDB + Grafana — compose (local test), setup.sh, smoke-test.sh, backup.sh, Grafana provisioning + dashboard (see "Server Project")
 ├── local.properties.example       # committed template
 ├── local.properties               # git-ignored, contains real MAC
 ├── build.gradle.kts               # root, plugin declarations only
@@ -169,8 +169,9 @@ LinxLogger/
 │       │       │   ├── DeviceSelection.kt # pure auto-selection logic (unit-tested)
 │       │   ├── IdlePolicy.kt      # M17 pure: last seen, when to pause (N days without a sensor), which sensor resumes
 │       │       │   └── DeviceStore.kt     # DataStore: chosen sensor, session end, monitoring flag, M17 pausedSince + pauseAfterDays
-│       │       ├── upload/            # M10b engine (no backend until M12a): GlucoseUploader + Uploaders, UploadConfig/Settings,
-│       │       │                      #        UploadStore, UploadHttp (pure), UploadBatch (pure), SyncWorker, SyncStatus(Text), UploadRepository
+│       │       ├── upload/            # M10b engine + M12a InfluxDB: GlucoseUploader + Uploaders, InfluxUploader (OkHttp, 413 split, empty-write test),
+│       │       │                      #        InfluxLine (pure: line protocol, URL, results), UploadConfig/Settings, UploadStore (token in DataStore),
+│       │       │                      #        UploadHttp (pure), UploadBatch (pure), SyncWorker, SyncStatus(Text), UploadRepository
 │       │       ├── alarm/             # M11: AlarmEvaluator (pure) + AlarmText, AlarmSettingsStore, AlarmNotifier (channels),
 │       │       │                      #      GlucoseAlarms (runner), AlarmActionReceiver (snooze), AlarmActivity (full screen)
 │       │       ├── stats/
@@ -246,7 +247,7 @@ LinxLogger/
 │           ├── AgpTest.kt             # percentiles, consensus bands, local slots, flat/spread profiles, severe + thin slots, period window
 │           ├── VariabilityTest.kt     # moments/merge, CV + GMI traffic lights on the displayed value, period coverage + GMI, week comparison, daily/rolling trend + 14-day mean, monthly GMI, DST day, retention Σ²
 │           ├── AlarmEvaluatorTest.kt  # alarm thresholds, in-a-row rule, hysteresis, snooze/re-alert, stale/severe, backfill, signal loss, texts
-│           └── UploadTest.kt          # URL/name rules, direction names, HTTP results, batches + trend, status text, upload guard
+│           └── UploadTest.kt          # URL/org/bucket/token/name rules, token never printed, line protocol + escaping, write results, 413 split (fake OkHttp), batches + trend, status text, upload guard
 │       └── androidTest/…/             # on device: ReadingDaoTest, MigrationTest (v1→…→v5), RetentionJobTest (100 days synthetic → 90 d raw + 240 hourly with TIR counts), UploadSyncTest (fake server)
 ```
 
@@ -271,29 +272,28 @@ Glucose data in the user's **existing InfluxDB 2.8 + Grafana 10.0.3** on the Syn
 ### Server milestones (user's MS1–MS5 → roadmap IDs)
 | User's plan | Roadmap | Status |
 |---|---|---|
-| MS1 — docker-compose with env-file config | **M12a** local InfluxDB/Grafana compose (the M10a Nightscout compose was removed 2026-12-07) | planned |
-| MS2 — `setup.sh`: Grafana datasource yaml, InfluxDB bucket (+ tokens, dashboard) | **M12a** | planned |
-| MS3 — Local test: POST to the server, data in InfluxDB + Grafana | **M12a** | planned |
+| MS1 — docker-compose with env-file config | **M12a** local InfluxDB/Grafana compose (the M10a Nightscout compose was removed 2026-12-07) | ✅ 2026-12-07 |
+| MS2 — `setup.sh`: Grafana datasource yaml, InfluxDB bucket (+ tokens, dashboard) | **M12a** | ✅ 2026-12-07 |
+| MS3 — Local test: POST to the server, data in InfluxDB + Grafana | **M12a** | ✅ 2026-12-07 phone → InfluxDB (dashboard look pending) |
 | MS4 — Deploy to Synology, same `setup.sh` with Synology paths | **M12b** | planned |
 | MS5 — Tailscale access verified from the Android phone | **M13** | planned |
 
 ### File structure
 ```
-server/
-├── influx/                          # M12a — main server (InfluxDB + Grafana)
-│   ├── docker-compose.local.yml     # local test only: influxdb:2.8 + grafana:10.0.3 (the NAS uses its existing ones)
-│   ├── .env.example                 # committed template (URLs, org, admin token, paths, user names)
-│   ├── .env                         # git-ignored: admin token, created tokens, paths
-│   ├── grafana/
-│   │   ├── provisioning/datasources/linxlogger-influxdb.yaml   # Flux datasource, read token via env
-│   │   ├── provisioning/dashboards/linxlogger.yaml             # dashboard provider
-│   │   └── dashboards/linxlogger.json                          # current value, 24 h, TIR/TAR/TBR, GMI, per user
-│   ├── setup.sh                     # idempotent: checks, bucket, tokens, provisioning copy, Grafana restart, test write
-│   ├── backup.sh                    # influx backup → archive (+ restore notes)
-│   └── smoke-test.sh                # write test point → read it back → delete; wrong token → 401
-└── README.md
+server/influx/                       # M12a — the only server (InfluxDB + Grafana)
+├── docker-compose.local.yml         # local test only: influxdb:2.8 + grafana:10.0.3 (the NAS uses its existing ones)
+├── .env.example                     # committed template (URLs, org, bucket, admin token, users, Grafana paths, TIMEZONE)
+├── .env                             # git-ignored (**/.env): admin token/passwords + tokens written back by setup.sh
+├── .gitignore                       # run/ (generated provisioning, holds the read token), backups/
+├── setup.sh                         # idempotent: checks, bucket, tokens (kept / replaced), provisioning files, Grafana reload, smoke test
+├── smoke-test.sh                    # write like the app → read back (read token) → no duplicate → wrong/read token refused → delete
+├── backup.sh                        # influx backup (CLI in the container) → backups/<time>/
+├── grafana/templates/               # datasource.yaml.tmpl (Flux, read token), dashboards.yaml.tmpl (provider)
+├── grafana/dashboards/linxlogger.json   # generated — edit grafana/make_dashboard.py, not the JSON
+├── grafana/make_dashboard.py        # dashboard generator (colours/bands/formulas as in the app)
+└── README.md                        # local test, phone settings, data layout, tokens, backup/restore
 ```
-(Final names may still change during M12a.)
+
 
 ### Disaster recovery
 `git clone` + fill `server/influx/.env` + `./setup.sh` = **full restore of the configuration** (bucket, tokens, datasource, dashboard), no manual steps. **Data:**
@@ -497,7 +497,16 @@ No behaviour change; verified by unit tests + a device run before/after.
 - **TIR tab (implemented 2026-12-06, M15 item 16):** Stats sub-tab after AGP (the Glucose page's 24 h TIR card stays). `stats/DailyTir.kt` over the raw readings from the same 90-day load as AGP (`SensorController.rawStats` → `agp` + `tir`, every 10 min): five consensus `TirBand`s (same as AGP's donut), periods 7/14/30/90 = calendar days incl. today (so the totals equal the bars), per-day `DayTir` with coverage; < 70 % coverage ⇒ `collectingText`. The hourly aggregates now carry the band counts (DB v5), so periods longer than 90 days (e.g. 6/12 months, per month) can be added later without losing accuracy — not built yet.
 - Pure `GlucoseStats` (bands, %, mean, SD, CV, GMI, coverage) over raw rows + aggregates, unit-tested (band boundaries on the displayed value like `GlucoseRange`, weighting, coverage, period edges, DST days).
 
-### M12a — App → InfluxDB Upload + Local Test Stack + `setup.sh`
+### M12a — App → InfluxDB Upload + Local Test Stack + `setup.sh` (implemented 2026-12-07, phone upload verified)
+**Implemented (2026-12-07):**
+- **Server (`server/influx/`, see its README):** images `influxdb:2.8` (v2.8.0) and `grafana/grafana:10.0.3` exist for arm64 (notebook). `setup.sh` verified on the notebook from nothing and a second time (tokens "kept", `.env` unchanged). Tokens are found by their description (`linxlogger grafana read`, `linxlogger write <user>`); kept when `.env` has the same active token, otherwise the old one is deleted and a new one written back to `.env` (via `awk` + `ENVIRON`, never on a command line). **Grafana is reloaded through its admin API** (`/api/admin/provisioning/{datasources,dashboards}/reload`), not restarted — works the same on the NAS; then the datasource health check proves the read token. The generated provisioning goes to `run/` (git-ignored, holds the read token, files 644 because Grafana runs as its own user). Smoke test 8/8: write 204, read back, re-send = still 1 point, wrong token 401, read token can't write (403), delete 204. Delete predicates must quote the tag key (`"user"="x"` — `user` alone is a parse error). `backup.sh` verified (`influx backup` in the container, token via `-e INFLUX_TOKEN`).
+- **Responses to an empty write** (used as **Test connection**, a write-only token can't read): OK 204, unknown org/bucket 404, bad token 401, read-only token 403.
+- **Dashboard** (`make_dashboard.py` → JSON, title **"Glucose"** in folder "LinxLogger" — Grafana 10 refuses a dashboard named like its folder and only logs it, so `setup.sh` now checks `/api/dashboards/uid/linxlogger`; uid `linxlogger`, datasource uid `linxlogger-influxdb`, variables `user` (tag values, 365 d), hidden constants `bucket`/`tz` set by setup.sh): Now (range colours on the displayed value), minutes since the last reading, period stats (average, SD, CV, GMI, readings, % recorded — `sgv_mgdl` is an integer field ⇒ `toFloat()` before `reduce`), glucose curve (3.9–7.8 / 7.8–10.0 shading), five consensus bands as a bar gauge, per-day stacked bars (`option location`, local days). Every query checked through `/api/ds/query` with 3 days of synthetic data (deleted afterwards).
+- **App:** `UploadConfig(serverUrl, organisation, bucket, token, userName)` (`toString` hides the token, `sameTarget` = URL/org/bucket), `InfluxLine` (pure), `InfluxUploader` (OkHttp, `Authorization: Token`, 413 ⇒ halves, `test()` = empty write), `Uploaders.create` always returns it. `UploadItem` carries the status/warning octets. `UploadStore` keys `influx_org`, `influx_bucket`, `influx_token`. Settings › Server upload = form (address, organisation, bucket (default `linxlogger`), write token (masked, Show/Hide), user name, Test connection, Save, Upload now, Turn off). Changing URL/org/bucket ⇒ `resetUploads`. Unit tests: `InfluxLineTest`, `InfluxUploaderTest` (fake interceptor), config tests in `UploadSettingsTest`.
+- **Verified on the phone 2026-12-07** (notebook on the home LAN, one user): Test connection ✓; Save ⇒ **4 986 readings in ~1 s** (4 Dec 07:23 → now, one per minute, no gaps), live readings in InfluxDB **~4 s** after the record time; a second save re-sent everything ⇒ still 4 987 points (no duplicates). **Bug found + fixed:** the first save sent only 27 readings — the rest still carried `uploadedAt` from the Nightscout days and `save` only reset on a *changed* target ⇒ now `resetUploads` on every new target incl. the first setup (`!sameTarget(previous)`, null counts as new).
+- **Still open:** look at the Grafana dashboard with real data, wrong token ⇒ red error on the phone (covered by unit tests), backlog after time away (T2).
+
+**Plan (2026-12-05):**
 Server plan MS1–MS3 (option A, decided 2026-12-05). The app writes straight into InfluxDB; tested on the **notebook** with a local copy of the NAS stack.
 
 **Local test stack** — `server/influx/docker-compose.local.yml`: `influxdb:2.8` (port 8086, data volume, first-start setup via `DOCKER_INFLUXDB_INIT_*`: org, admin user, admin token from `.env`) + `grafana/grafana:10.0.3` (port 3000, provisioning folder bind-mounted from the repo exactly as on the NAS). Only for testing — on the NAS the existing containers are used. First check: both image tags exist for arm64 (notebook) and the NAS's CPU (amd64/arm64).
@@ -631,4 +640,4 @@ Goal: prove the app copes with failures. Record every run in the **test log** be
 | — | Join-only: next real signal drop | ⏳ expect: Linx app reconnects first, we join ~2 s later |
 
 ## Current Status
-M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. M9: retention implemented (14 d raw → hourly → daily), DB v2 migrated on the phone. M10a/M10b: Nightscout server + upload built and verified 2026-12-04, **Nightscout and MongoDB removed 2026-12-07** — the upload engine (queue, worker, status, DB v3 `uploadedAt`) stays and gets the InfluxDB backend in M12a; until then nothing is uploaded. M11: alarms implemented (urgent low on by default), installed on the phone, not yet tested with a real/provoked alarm; 135 unit tests + 15 on-device tests pass. M14 (refactor) done 2026-12-06: BLE logic pure + fake-tested, `AppContainer`, lint without errors. M15 (UI review) done 2026-12-07. Next milestone in the agreed order: M12a — **only when the user asks**. Order (2026-12-05): M11 → M14 → M15 → M12a → M12b → M13 → M16; M17 (long pause / stopped using) implemented 2026-12-07, device verification pending. Decided 2026-12-05 (option A): the app uploads **directly to the user's existing InfluxDB 2.8 + Grafana 10.0.3** (M12a, tested locally with a docker-compose of the same versions + `setup.sh`) (Nightscout removed 2026-12-07); then the NAS (M12b, no new containers) and Tailscale (M13).
+M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. M9: retention implemented (14 d raw → hourly → daily), DB v2 migrated on the phone. M10a/M10b: Nightscout server + upload built and verified 2026-12-04, **Nightscout and MongoDB removed 2026-12-07** — the upload engine (queue, worker, status, DB v3 `uploadedAt`) stays and gets the InfluxDB backend in M12a; until then nothing is uploaded. M11: alarms implemented (urgent low on by default), installed on the phone, not yet tested with a real/provoked alarm; 135 unit tests + 15 on-device tests pass. M14 (refactor) done 2026-12-06: BLE logic pure + fake-tested, `AppContainer`, lint without errors. M15 (UI review) done 2026-12-07. **M12a started 2026-12-07:** local InfluxDB + Grafana stack, `setup.sh`, dashboard and the app's InfluxDB uploader implemented; the phone uploads its history and live readings to the notebook (verified 2026-12-07); the dashboard look is the remaining check. Order (2026-12-05): M11 → M14 → M15 → M12a → M12b → M13 → M16; M17 (long pause / stopped using) implemented 2026-12-07, device verification pending. Decided 2026-12-05 (option A): the app uploads **directly to the user's existing InfluxDB 2.8 + Grafana 10.0.3** (M12a, tested locally with a docker-compose of the same versions + `setup.sh`) (Nightscout removed 2026-12-07); then the NAS (M12b, no new containers) and Tailscale (M13).

@@ -1,6 +1,6 @@
 # LinxLogger
 
-An Android app that reads glucose data from a **Linx CGM** sensor **in parallel with the official Linx app**, stores it on the phone and (planned) uploads it to your own InfluxDB + Grafana server.
+An Android app that reads glucose data from a **Linx CGM** sensor **in parallel with the official Linx app**, stores it on the phone and uploads it to your own InfluxDB + Grafana server.
 
 The official Linx app keeps working exactly as before: LinxLogger only reads, never starts or stops a sensor session, and relies on the pairing the Linx app already made.
 
@@ -82,16 +82,16 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - ✅ **Battery friendly** — no permanent wake locks; the phone is woken only briefly once a minute.
 
 ### Server
-- 🔜 **Server upload is being rebuilt for InfluxDB + Grafana** (Nightscout was removed on 7 Dec 2026). Until then nothing is uploaded; every reading stays on the phone and is sent once the server is set up.
-- 🧪 **Upload queue** — kept from the Nightscout version for the InfluxDB upload: new readings are sent within about a minute when the server is reachable; away from home they wait and everything is sent once back (oldest first, in batches, no duplicates), with trend arrows. The status shows "synced 23:42 · 0 waiting" or "Server not reachable · 1 234 waiting since 3 Dec".
-- 🔜 **Multiple users** — each phone uploads under its own user name; Grafana shows them separately.
+- ✅ **Upload to InfluxDB** — Settings › Server upload: server address, organisation, bucket, this phone's write token (hidden, Show/Hide) and a user name; **Test connection** checks all of them without storing anything. On the phone: the whole history (3½ days) arrived in about a second, and each new reading appears in InfluxDB a few seconds after the sensor stores it.
+- ✅ **Upload queue** — new readings are sent within about a minute when the server is reachable; away from home they wait and everything is sent once back (oldest first, in batches, no duplicates), with trend arrows. The status shows "synced 23:42 · 0 waiting" or "Server not reachable · 1 234 waiting since 3 Dec". Changing the server sends everything still on the phone again, without duplicates. (Catching up after time away from home is not tested yet.)
+- 🧪 **Multiple users** — each phone has its own token and uploads under its own user name; Grafana has a User list.
 - 🧪 **Nothing lost while away** — while upload is set up, readings that haven't reached the server are kept in full detail (up to 6 months) instead of being summarised per hour after 90 days.
+- 🧪 **Grafana dashboard** — current value in the phone's range colours, minutes since the last reading, the glucose curve with the target range shaded, average, SD, CV, estimated HbA1c (GMI) and % recorded for the chosen period, time in the five ranges, and time in ranges per day.
+- 🧪 **One-command server setup** — `server/influx/setup.sh` creates the bucket, one write token per person, Grafana's read token, the datasource and the dashboard, then tests them; running it again changes nothing, and after a disaster it rebuilds everything. `backup.sh` makes a full backup.
+- 🧪 **Local test server** — a Docker Compose file with InfluxDB 2.8 and Grafana 10.0.3 (the same versions as on the NAS) for testing on a computer.
 
 ### Planned
-- 🔜 **Upload to InfluxDB + Grafana dashboards** — readings go straight into your existing InfluxDB and show up in Grafana: current value, 24 h, time in range, estimated HbA1c.
-- 🔜 **Local test setup** — a Docker Compose file with InfluxDB and Grafana (same versions as on the NAS) for testing on a computer.
 - 🔜 **Daily Google Sheets export** — every night the server copies yesterday's readings and a daily summary (average, time in range, estimated HbA1c, CV) into a Google Sheet, one tab per month.
-- 🔜 **One-command server setup** — `setup.sh` creates the database bucket, access tokens and Grafana dashboard, and rebuilds them after a disaster.
 - 🔜 **Always-on server** on a Synology NAS at home, using its existing InfluxDB and Grafana (nothing new to run).
 - 🔜 **Upload from anywhere** via Tailscale (private network, HTTPS).
 - 🔜 **Extras** — CSV export, optional mg/dL display.

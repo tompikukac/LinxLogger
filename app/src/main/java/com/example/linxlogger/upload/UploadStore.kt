@@ -23,12 +23,16 @@ data class SyncState(
     val blockedConfig: String? = null,
 )
 
-/** Upload settings + state in DataStore (excluded from backup). */
+/** Upload settings (incl. the InfluxDB write token) + state in DataStore (excluded from backup). */
 class UploadStore(private val context: Context) {
     private val keyUrl = stringPreferencesKey("server_url")
     /** Nightscout's API secret (removed 2026-12-07) — only looked for to wipe old settings. */
     private val keyLegacySecret = stringPreferencesKey("api_secret")
     private val keyName = stringPreferencesKey("user_name")
+    private val keyOrg = stringPreferencesKey("influx_org")
+    private val keyBucket = stringPreferencesKey("influx_bucket")
+    /** InfluxDB write token (M12a). DataStore is excluded from backup; never logged. */
+    private val keyToken = stringPreferencesKey("influx_token")
     private val keySynced = longPreferencesKey("last_synced_at")
     private val keyError = stringPreferencesKey("last_error")
     private val keyErrorAt = longPreferencesKey("last_error_at")
@@ -45,8 +49,13 @@ class UploadStore(private val context: Context) {
 
     private fun configOf(p: Preferences): UploadConfig? {
         val url = p[keyUrl] ?: return null
-        val name = p[keyName] ?: return null
-        return UploadConfig(url, name)
+        return UploadConfig(
+            serverUrl = url,
+            organisation = p[keyOrg] ?: return null,
+            bucket = p[keyBucket] ?: return null,
+            token = p[keyToken] ?: return null,
+            userName = p[keyName] ?: return null,
+        )
     }
 
     /** Save; returns the previous config. Clears errors (a new config gets a fresh start). */
@@ -56,6 +65,9 @@ class UploadStore(private val context: Context) {
             previous = configOf(p)
             p[keyUrl] = config.serverUrl
             p[keyName] = config.userName
+            p[keyOrg] = config.organisation
+            p[keyBucket] = config.bucket
+            p[keyToken] = config.token
             p.remove(keyError); p.remove(keyErrorAt); p.remove(keyUnreachable); p.remove(keyBlocked)
         }
         return previous

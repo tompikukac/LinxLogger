@@ -117,6 +117,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setPauseAfterDays(days: Int) = controller.setPauseAfterDays(days)
 
+    fun saveUpload(config: UploadConfig) { viewModelScope.launch { upload.save(config) } }
+    fun disableUpload() { viewModelScope.launch { upload.disable() } }
+    fun uploadNow() = upload.uploadNow()
+    suspend fun testUpload(config: UploadConfig): Result<String> = upload.testConnection(config)
+
     /** Connect button / permissions just granted. */
     fun connect() {
         controller.start(onNeedsChoice = ::openPicker)

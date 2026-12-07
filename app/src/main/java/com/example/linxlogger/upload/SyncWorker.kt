@@ -34,9 +34,9 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val config = store.config() ?: return Result.success()          // upload not set up
         val force = inputData.getBoolean(KEY_FORCE, false)
         if (!force && store.state().blockedConfig == config.fingerprint) {
-            return Result.success()  // permanent error (e.g. wrong secret) — wait for a new config or "Upload now"
+            return Result.success()  // permanent error (e.g. wrong token) — wait for a new config or "Upload now"
         }
-        val uploader = Uploaders.create(config) ?: return Result.success()   // no backend yet (M12a)
+        val uploader = Uploaders.create(config)
         val dao = applicationContext.container.database.readingDao()
         val outcome = sync(dao, uploader)
         val now = System.currentTimeMillis()
@@ -70,7 +70,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 when (val r = uploader.upload(batch.items)) {
                     UploadResult.Success -> { markAll(dao, batch.sent, now); uploaded += batch.items.size }
                     else -> {
-                        Log.i(TAG, "Upload stopped after $uploaded: $r")  // never contains the secret
+                        Log.i(TAG, "Upload stopped after $uploaded: $r")  // never contains the token
                         return r
                     }
                 }

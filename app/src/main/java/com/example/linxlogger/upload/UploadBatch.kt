@@ -31,7 +31,10 @@ object UploadBatch {
             val window = bySession[row.sessionStartMillis].orEmpty().filter {
                 it.timeOffsetMin in (row.timeOffsetMin - Trend.WINDOW_MIN + 1)..row.timeOffsetMin
             }
-            UploadItem(row.epochMillis, row.mgdl, Trend.from(window.map { it.timeOffsetMin to it.toReading().mmol }))
+            UploadItem(
+                row.epochMillis, row.mgdl, Trend.from(window.map { it.timeOffsetMin to it.toReading().mmol }),
+                status = row.status, warning = row.warning,
+            )
         }
         return PreparedBatch(items, sent, skipped)
     }
