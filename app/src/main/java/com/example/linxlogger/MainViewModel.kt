@@ -83,10 +83,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         SettingsUiState(),
     )
 
-    fun saveUpload(config: UploadConfig) = viewModelScope.launch { upload.save(config) }
-    fun disableUpload() = viewModelScope.launch { upload.disable() }
-    suspend fun testConnection(config: UploadConfig) = upload.testConnection(config)
-    fun uploadNow() = upload.uploadNow()
 
     val alarmSettings: StateFlow<AlarmSettings?> = alarms.settings
     fun setAlarmRule(type: AlarmType, rule: AlarmRule) = alarms.setRule(type, rule)

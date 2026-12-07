@@ -36,8 +36,9 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         if (!force && store.state().blockedConfig == config.fingerprint) {
             return Result.success()  // permanent error (e.g. wrong secret) — wait for a new config or "Upload now"
         }
+        val uploader = Uploaders.create(config) ?: return Result.success()   // no backend yet (M12a)
         val dao = applicationContext.container.database.readingDao()
-        val outcome = sync(dao, NightscoutUploader(config))
+        val outcome = sync(dao, uploader)
         val now = System.currentTimeMillis()
         when (outcome) {
             UploadResult.Success -> { store.recordSuccess(now); Result.success() }

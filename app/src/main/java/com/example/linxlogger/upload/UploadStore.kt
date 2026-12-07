@@ -23,13 +23,11 @@ data class SyncState(
     val blockedConfig: String? = null,
 )
 
-/**
- * Upload settings + state in DataStore (excluded from backup). The API secret is stored
- * in plain text (the user typed it; it never leaves the phone — only its SHA-1 does).
- */
+/** Upload settings + state in DataStore (excluded from backup). */
 class UploadStore(private val context: Context) {
     private val keyUrl = stringPreferencesKey("server_url")
-    private val keySecret = stringPreferencesKey("api_secret")
+    /** Nightscout's API secret (removed 2026-12-07) — only looked for to wipe old settings. */
+    private val keyLegacySecret = stringPreferencesKey("api_secret")
     private val keyName = stringPreferencesKey("user_name")
     private val keySynced = longPreferencesKey("last_synced_at")
     private val keyError = stringPreferencesKey("last_error")
@@ -47,9 +45,8 @@ class UploadStore(private val context: Context) {
 
     private fun configOf(p: Preferences): UploadConfig? {
         val url = p[keyUrl] ?: return null
-        val secret = p[keySecret] ?: return null
         val name = p[keyName] ?: return null
-        return UploadConfig(url, secret, name)
+        return UploadConfig(url, name)
     }
 
     /** Save; returns the previous config. Clears errors (a new config gets a fresh start). */
@@ -58,7 +55,6 @@ class UploadStore(private val context: Context) {
         context.uploadDataStore.edit { p ->
             previous = configOf(p)
             p[keyUrl] = config.serverUrl
-            p[keySecret] = config.apiSecret
             p[keyName] = config.userName
             p.remove(keyError); p.remove(keyErrorAt); p.remove(keyUnreachable); p.remove(keyBlocked)
         }
@@ -66,6 +62,13 @@ class UploadStore(private val context: Context) {
     }
 
     suspend fun clear() = context.uploadDataStore.edit { it.clear() }
+
+    /** Nightscout removed (2026-12-07): wipe its settings (incl. the API secret) from the phone, once. */
+    suspend fun dropNightscoutSettings(): Boolean {
+        var dropped = false
+        context.uploadDataStore.edit { p -> if (p.contains(keyLegacySecret)) { p.clear(); dropped = true } }
+        return dropped
+    }
 
     suspend fun recordSuccess(at: Long) = context.uploadDataStore.edit { p ->
         p[keySynced] = at

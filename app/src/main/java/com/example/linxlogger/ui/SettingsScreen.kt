@@ -67,7 +67,7 @@ fun SettingsScreen(
             val config = sync.config
             MenuRow(
                 SettingsPage.SERVER.label,
-                if (config == null) "Off" else "${config.userName} · ${SyncStatusText.line(sync, now)}",
+                if (config == null) "Off — InfluxDB upload comes next" else "${config.userName} · ${SyncStatusText.line(sync, now)}",
                 problem = SyncStatusText.isProblem(sync),
             ) { onOpen(SettingsPage.SERVER) }
             MenuRow(

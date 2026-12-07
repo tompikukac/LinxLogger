@@ -1,16 +1,21 @@
 package com.example.linxlogger.upload
 
 import java.net.URI
+import java.security.MessageDigest
 
-/** What the user entered in Settings. Complete + valid ⇒ upload is on. */
-data class UploadConfig(val serverUrl: String, val apiSecret: String, val userName: String) {
-    /** Identifies a config for "stop after a permanent error until the config changes". */
-    val fingerprint: String get() = Nightscout.sha1("$serverUrl\n$apiSecret\n$userName")
+/**
+ * What the user entered in Settings. Complete + valid ⇒ upload is on. Server address and user
+ * name for now; M12a adds the InfluxDB fields (organisation, bucket, write token).
+ */
+data class UploadConfig(val serverUrl: String, val userName: String) {
+    /** Identifies a config for "stop after a permanent error until the config changes" (hashed). */
+    val fingerprint: String
+        get() = MessageDigest.getInstance("SHA-256").digest("$serverUrl\n$userName".toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
 }
 
 /** Validation and normalisation of the Settings fields (pure, unit-tested). */
 object UploadSettings {
-    const val MIN_SECRET = 12   // Nightscout refuses shorter API secrets
     const val MAX_NAME = 32
     private val NAME = Regex("""[\p{L}\p{N} _-]{1,$MAX_NAME}""")
 
@@ -21,13 +26,10 @@ object UploadSettings {
         else -> null
     }
 
-    fun secretError(secret: String): String? =
-        if (secret.length < MIN_SECRET) "At least $MIN_SECRET characters (as set on the server)" else null
-
     /**
      * Normalised URL with a trailing slash, or an error. Without a scheme, `http://` is
      * assumed for home-network addresses and `https://` otherwise. Plain `http://` is
-     * only accepted for private addresses — the API secret's hash would travel unencrypted.
+     * only accepted for private addresses — credentials would travel unencrypted.
      */
     fun normaliseUrl(input: String): Result<String> {
         var text = input.trim()
@@ -64,13 +66,12 @@ object UploadSettings {
     }
 
     /** Valid config or the first error per field (for the form). */
-    fun validate(url: String, secret: String, name: String): Pair<UploadConfig?, Map<String, String>> {
+    fun validate(url: String, name: String): Pair<UploadConfig?, Map<String, String>> {
         val errors = mutableMapOf<String, String>()
         val normalised = normaliseUrl(url)
         normalised.exceptionOrNull()?.let { errors["url"] = it.message ?: "Invalid" }
-        secretError(secret)?.let { errors["secret"] = it }
         userNameError(name)?.let { errors["name"] = it }
-        val config = if (errors.isEmpty()) UploadConfig(normalised.getOrThrow(), secret, name.trim()) else null
+        val config = if (errors.isEmpty()) UploadConfig(normalised.getOrThrow(), name.trim()) else null
         return config to errors
     }
 }

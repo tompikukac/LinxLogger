@@ -21,5 +21,5 @@ local.properties
 !debug.keystore
 google-services.json
 
-# Home server secrets (server/.env.example is the committed template)
-server/.env
+# Server secrets (M12a: server/influx/.env; the .env.example templates are committed)
+**/.env

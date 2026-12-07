@@ -72,7 +72,7 @@ Example: `0A A0 52 00 01 2E 00 00 EA 75`
 | 7 | `00` | Sensor status annunciation — warning octet | |
 | 8–9 | `EA 75` | E2E-CRC | `0x75EA` ✓ |
 
-**No trend field** → trend is computed client-side (`Trend.kt`: least-squares slope over last 15 min, ≥ 5 points else "?"; thresholds 0.056 / 0.11 / 0.17 mmol/L/min ≈ 1/2/3 mg/dL/min — the standard CGM/Dexcom/Nightscout steps, kept on purpose, user 2026-12-05). In the app the arrow is drawn as a vector (`ui/TrendArrow.kt`, 44 dp, centred next to the value) because Unicode arrows differ in size/baseline per font; the notification still uses the Unicode arrow.
+**No trend field** → trend is computed client-side (`Trend.kt`: least-squares slope over last 15 min, ≥ 5 points else "?"; thresholds 0.056 / 0.11 / 0.17 mmol/L/min ≈ 1/2/3 mg/dL/min — the standard CGM/Dexcom steps, kept on purpose, user 2026-12-05). In the app the arrow is drawn as a vector (`ui/TrendArrow.kt`, 44 dp, centred next to the value) because Unicode arrows differ in size/baseline per font; the notification still uses the Unicode arrow.
 
 ### Session Start Time `0x2AAA`
 `EA 07 0B 19 12 07 26 04 00 + CRC` → year 2026 (u16), month 11, day 25, 18:07:38, **time zone `04`** (signed, ×15 min = UTC+1), **DST `00`** (0=std, 2=+0.5h, 4=+1h, 8=+2h).
@@ -114,7 +114,7 @@ Response `06 00 <req op> <code>`: 01 success, 02 op not supported, 03 invalid op
 6. Records CRC-checked and stored in Room keyed by (session start, time offset) — dedup by primary key (M8).
 
 ## Secrets handling
-- **No backup:** `allowBackup="false"` and `data_extraction_rules.xml` / `backup_rules.xml` exclude all domains (cloud backup and device-to-device transfer). The DB holds health data, DataStore the sensor MAC (and from M9 the Nightscout secret).
+- **No backup:** `allowBackup="false"` and `data_extraction_rules.xml` / `backup_rules.xml` exclude all domains (cloud backup and device-to-device transfer). The DB holds health data, DataStore the sensor MAC and the upload settings (from M12a the InfluxDB write token).
 - Device MAC address lives in `local.properties` (git-ignored)
 - Injected into code via `BuildConfig.LINX_DEVICE_MAC` (defined in `app/build.gradle.kts`)
 - `local.properties.example` is committed as a template for teammates
@@ -124,12 +124,7 @@ Response `06 00 <req op> <code>`: 01 success, 02 op not supported, 03 invalid op
 ```
 LinxLogger/
 ├── README.md                      # user-facing feature list — keep current
-├── server/                        # home server (M10a): Nightscout per user in Docker
-│   ├── docker-compose.yml         # mongo:4.4 + nightscout 15.0.9 per user
-│   ├── .env.example               # template; real .env is git-ignored (secrets)
-│   ├── smoke-test.sh              # server test without the app (status, upload, dedup, 401, separation)
-│   ├── seed.sh                    # synthetic readings for a user (and --delete)
-│   └── README.md                  # start/stop, add a user, test, backup
+├── server/influx/                 # M12a (not created yet): InfluxDB + Grafana — see "Server Project" (Nightscout removed 2026-12-07)
 ├── local.properties.example       # committed template
 ├── local.properties               # git-ignored, contains real MAC
 ├── build.gradle.kts               # root, plugin declarations only
@@ -174,8 +169,8 @@ LinxLogger/
 │       │       │   ├── DeviceSelection.kt # pure auto-selection logic (unit-tested)
 │       │   ├── IdlePolicy.kt      # M17 pure: last seen, when to pause (N days without a sensor), which sensor resumes
 │       │       │   └── DeviceStore.kt     # DataStore: chosen sensor, session end, monitoring flag, M17 pausedSince + pauseAfterDays
-│       │       ├── upload/            # M10b: UploadConfig/Settings, UploadStore, Nightscout (pure), NightscoutUploader,
-│       │       │                      #        UploadBatch (pure), SyncWorker, SyncStatus(Text), UploadRepository
+│       │       ├── upload/            # M10b engine (no backend until M12a): GlucoseUploader + Uploaders, UploadConfig/Settings,
+│       │       │                      #        UploadStore, UploadHttp (pure), UploadBatch (pure), SyncWorker, SyncStatus(Text), UploadRepository
 │       │       ├── alarm/             # M11: AlarmEvaluator (pure) + AlarmText, AlarmSettingsStore, AlarmNotifier (channels),
 │       │       │                      #      GlucoseAlarms (runner), AlarmActionReceiver (snooze), AlarmActivity (full screen)
 │       │       ├── stats/
@@ -251,21 +246,20 @@ LinxLogger/
 │           ├── AgpTest.kt             # percentiles, consensus bands, local slots, flat/spread profiles, severe + thin slots, period window
 │           ├── VariabilityTest.kt     # moments/merge, CV + GMI traffic lights on the displayed value, period coverage + GMI, week comparison, daily/rolling trend + 14-day mean, monthly GMI, DST day, retention Σ²
 │           ├── AlarmEvaluatorTest.kt  # alarm thresholds, in-a-row rule, hysteresis, snooze/re-alert, stale/severe, backfill, signal loss, texts
-│           └── UploadTest.kt          # URL/secret/name rules, Nightscout mapping, HTTP results, batches + trend, status text, upload guard
+│           └── UploadTest.kt          # URL/name rules, direction names, HTTP results, batches + trend, status text, upload guard
 │       └── androidTest/…/             # on device: ReadingDaoTest, MigrationTest (v1→…→v5), RetentionJobTest (100 days synthetic → 90 d raw + 240 hourly with TIR counts), UploadSyncTest (fake server)
 ```
 
-## Server Project (InfluxDB + Grafana; Nightscout optional)
-(Merged 2026-12-05 from the user's server plan; **revised 2026-12-05: option A** — the app writes **directly to InfluxDB**, Nightscout stays as an optional upload target. App milestones stay below.)
+## Server Project (InfluxDB + Grafana only)
+(Merged 2026-12-05 from the user's server plan; **option A** 2026-12-05 — the app writes **directly to InfluxDB**; **2026-12-07: Nightscout and MongoDB removed entirely**, InfluxDB + Grafana are the only server. App milestones stay below.)
 
 ### Goal
 Glucose data in the user's **existing InfluxDB 2.8 + Grafana 10.0.3** on the Synology NAS, reusing that stack as much as possible — **no new containers on the NAS**. **Fully reproducible:** one `setup.sh` restores the whole server configuration from scratch after a disaster.
 
 ### Decision (2026-12-05)
-- **Option A chosen:** InfluxDB is the main upload target; the finished Nightscout uploader (M10b) stays as an option — Settings → "Server type: InfluxDB / Nightscout" (one active target at a time; `uploadedAt` stays a single column).
+- **Option A chosen:** InfluxDB is the upload target. (Keeping Nightscout as a second target was the plan until 2026-12-07, when the user removed it — no "server type" choice in Settings.)
 - **Why not Nightscout + MongoDB as the main path:** Nightscout can only store in MongoDB (mandatory), and there is no standard way to get its data into InfluxDB — it needed a copy job (Telegraf or a Flux task) and 2 new images (MongoDB + one Nightscout per user). Grafana reading Nightscout directly (Infinity plugin) can't aggregate (90-day TIR = ~130 k readings per refresh) and wouldn't use InfluxDB. The user only needs Grafana; Nightscout's site and follower apps are not needed now.
-- **Given up (unless the Nightscout target is chosen):** Nightscout website/reports, follower apps (xDrip+, Nightguard, GlucoDataHandler), Nightscout treatments.
-- The M10a Nightscout Docker setup stays in the repo as an optional/test server.
+- **Given up:** Nightscout website/reports, follower apps (xDrip+, Nightguard, GlucoDataHandler), treatments.
 
 ### Infrastructure
 - **Existing on the NAS:** InfluxDB 2.8, Grafana 10.0.3 with a provisioning folder structure, all in Docker. **Nothing new to run** — only a bucket, tokens, a datasource and a dashboard.
@@ -277,7 +271,7 @@ Glucose data in the user's **existing InfluxDB 2.8 + Grafana 10.0.3** on the Syn
 ### Server milestones (user's MS1–MS5 → roadmap IDs)
 | User's plan | Roadmap | Status |
 |---|---|---|
-| MS1 — docker-compose with env-file config | **M10a** (Nightscout, now optional) ✅ + **M12a** local InfluxDB/Grafana compose | Nightscout part done |
+| MS1 — docker-compose with env-file config | **M12a** local InfluxDB/Grafana compose (the M10a Nightscout compose was removed 2026-12-07) | planned |
 | MS2 — `setup.sh`: Grafana datasource yaml, InfluxDB bucket (+ tokens, dashboard) | **M12a** | planned |
 | MS3 — Local test: POST to the server, data in InfluxDB + Grafana | **M12a** | planned |
 | MS4 — Deploy to Synology, same `setup.sh` with Synology paths | **M12b** | planned |
@@ -297,10 +291,9 @@ server/
 │   ├── setup.sh                     # idempotent: checks, bucket, tokens, provisioning copy, Grafana restart, test write
 │   ├── backup.sh                    # influx backup → archive (+ restore notes)
 │   └── smoke-test.sh                # write test point → read it back → delete; wrong token → 401
-├── docker-compose.yml, .env(.example), smoke-test.sh, seed.sh   # M10a Nightscout — optional target
 └── README.md
 ```
-(Final names may still change during M12a; the user's plan called the folder `nightscout/` and the env file `nightscout.env`.)
+(Final names may still change during M12a.)
 
 ### Disaster recovery
 `git clone` + fill `server/influx/.env` + `./setup.sh` = **full restore of the configuration** (bucket, tokens, datasource, dashboard), no manual steps. **Data:**
@@ -387,8 +380,8 @@ Order and dependencies — **the table is in execution order: M11 → M14 → M1
 | # | Milestone | Depends on | Why this order |
 |---|---|---|---|
 | M9 | Data retention & downsampling | M8 | Keeps the DB small; the 90-day raw window (14 days until 2026-12-06) is the buffer for infrequent uploads (M10b) |
-| M10a | Server: Nightscout in Docker on the dev notebook, one instance per user | — | Server built and tested on its own (scripts, browser) before any app code |
-| M10b | App → server upload: multi-user, incremental | M8, M9, M10a | First server integration in the app; upload happens when phone and notebook are home |
+| M10a | ~~Server: Nightscout in Docker~~ — removed 2026-12-07 | — | Replaced by InfluxDB + Grafana (M12a) |
+| M10b | App → server upload: multi-user, incremental (engine kept; Nightscout backend removed 2026-12-07) | M8, M9, M10a | First server integration in the app; upload happens when phone and notebook are home |
 | M11 | Low / high glucose alarms (implemented 2026-12-05) | M8 | Independent of the server. Uses the existing Settings tab; prioritised before the server moves (user, 2026-12-04) |
 | M14 | Code refactor | M10b, M11 | Refactor once the upload and alarm code exist, so they are covered too (the InfluxDB uploader, M12a, is built on the refactored code); makes T4 possible |
 | M15 | ✅ UI review & refactor (done 2026-12-07) | M9, M14 | Long-range history needs M9 aggregates; built on the cleaned-up state APIs |
@@ -417,117 +410,22 @@ Keep the database bounded while keeping full detail where it matters.
 - **DB v5 migration (2026-12-06):** adds the five count columns to `readings_hourly` (existing rows NULL) and **drops `readings_daily`** — safe because no daily row existed anywhere (the first roll-up would have been 18 Dec). Real DB migrated on the phone 2026-12-06 (history intact, polling resumed). Never destructive otherwise; never `fallbackToDestructiveMigration`.
 - **Verified:** unit tests (`RetentionTest`, `DailyTirTest`, `UploadGuardTest`); on the device `MigrationTest` (7 tests incl. v4→v5 and v1→v5), `RetentionJobTest` (100 days synthetic: 90 d raw, 240 hourly rows, each with TIR counts summing to its count, severe excluded, second run no-op), `UploadSyncTest` (guard at 100 days). Not yet observed: the first real roll-up (data from 4 Dec 2026 ⇒ early March 2027).
 
-### M10a — Server: Nightscout in Docker on the Dev Notebook (testable on its own) — ✅ done 2026-12-04
-**Result:** `server/` = `docker-compose.yml` (Mongo 4.4 + `nightscout/cgm-remote-monitor:15.0.9` per user, both native arm64; Mongo port not published), `.env.example` (committed) / `.env` (git-ignored, random secrets generated locally, values with spaces quoted — the scripts source it), `smoke-test.sh`, `seed.sh`, `README.md`. Settings: `AUTH_DEFAULT_ROLES=denied` (nothing readable without the secret; the browser needs ☰ → Authenticate once), `DISPLAY_UNITS=mmol`, `INSECURE_USE_HTTP=true`, minimal plugins. **No sound (user request 2026-12-04):** `ALARM_URGENT_HIGH/HIGH/LOW/URGENT_LOW/TIMEAGO_WARN/TIMEAGO_URGENT=off`, `ERRORCODES_*=off`, `ALARM_TYPES=simple`, `DISABLE: ar2 simplealarms treatmentnotify errorcodes` — `status.json` shows all `alarm*` false and none of those plugins enabled. Note: `ALARM_TYPES=simple` auto-enables `simplealarms`, hence it's in `DISABLE` too. **Range (2026-12-04):** `BG_TARGET_BOTTOM=70`, `BG_TARGET_TOP=180`, `BG_LOW=54`, `BG_HIGH=250` (mg/dL = 3.9 / 10.0 / 3.0 / 13.9 mmol/L, international consensus, same bands as the app) — Nightscout's defaults were 80/180/55/260. Used by Reports → Distribution (TIR/TAR/TBR) and the chart lines.
-**Verified:** smoke test ALL PASSED for 2 users on `localhost` and via the LAN IP; it reports FAILED when a site is down. The phone reaches both ports over Wi-Fi (raw HTTP via `adb shell nc` — keep stdin open with `(printf …; sleep 3) | nc`, otherwise the reply is lost). 2 880 seeded readings survive `docker compose down && up -d`. `mongodump` → `mongorestore` into a throw-away container restores everything (the M12b migration path). Docker Desktop's listener passed the macOS firewall without a prompt.
-**API findings (for M10b):** with `denied`, even `status.json` needs the `API-SECRET` header (401 otherwise) — fine for "Test connection". POST returns the stored entries (200); a repeated POST of the same `date`+`type` does not duplicate. The `·` in `device` round-trips. `DELETE /api/v1/entries?find[device]=…` (authenticated) works.
-**Still to do by the user:** open `http://<notebook IP>:1337` in the phone's browser, authenticate, look at the seeded chart in mmol/L.
+### M10a — Server: Nightscout in Docker — **removed 2026-12-07**
+Built and verified 2026-12-04 (MongoDB 4.4 + one Nightscout 15.0.9 per user on the notebook, smoke test, seed script). **Removed completely on 2026-12-07 (user: "we will use Grafana and InfluxDB only")**: the `server/` Nightscout files (compose, scripts, README, `.env` with the secrets), and on the notebook the containers, the `linxlogger_mongo-data` volume and the Nightscout/MongoDB images. Do not bring Nightscout or MongoDB back.
 
-A working, tested server **before any app code** — verified with scripts and a browser, no phone app needed. (Split from M10 on 2026-12-04 so the server can be tested separately.)
+### M10b — App → Server Upload: Incremental, Multi-User (implemented 2026-12-04; Nightscout backend removed 2026-12-07)
+Verified end to end with Nightscout on 2026-12-04. **Since 2026-12-07 there is no backend:** `Uploaders.create(config)` returns null until the InfluxDB uploader (M12a), so nothing is uploaded and readings stay "waiting". `UploadStore.dropNightscoutSettings()` wipes the old settings (incl. the API secret) once at start-up and cancels queued work; Settings › Server upload shows "Upload to InfluxDB + Grafana comes with the next update". Retrofit, kotlinx.serialization and their plugin were removed; OkHttp stays for M12a.
 
-#### Setup
-- **`server/docker-compose.yml`** (committed): one `mongo` + one `nightscout/cgm-remote-monitor` per user (ports 1337, 1338, …), each user its own Mongo database. Secrets in `server/.env` (**git-ignored**; commit `server/.env.example`).
-- Nightscout env: `API_SECRET` (≥ 12 chars), `INSECURE_USE_HTTP=true` (plain HTTP on the LAN), `DISPLAY_UNITS=mmol`, `CUSTOM_TITLE=<user name>`, `ENABLE=careportal iob cob`… (minimal). Check the images run on Apple Silicon (arm64).
-- Phone reaches it at `http://<notebook LAN IP>:1337` (Docker Desktop publishes ports on all interfaces; allow the macOS firewall prompt). The IP can change ⇒ DHCP reservation in the router, or update the URL in Settings.
-- **The notebook is often asleep or away** ⇒ the server is unreachable much of the time. That's the normal "waiting" case of the incremental upload — a good real-world test of it.
-- Data in a named Docker volume; moved to the NAS in M12b.
-- **One Nightscout per user** (decided 2026-12-04): own container, port/URL, API secret, site title = user name, own Mongo database. Adding a user = one more service block + `.env` entries.
-- **`server/README.md`**: start/stop (`docker compose up -d` / `down`), add a user, logs, where the data lives, how to find the notebook's LAN IP.
-
-#### Separate test (`server/smoke-test.sh`, no app involved)
-Uses `curl` with the same requests the app will send (M10b), per user (URL + secret from `.env`):
-1. `GET /api/v1/status.json` → 200, Nightscout version, units mmol.
-2. `POST /api/v1/entries` with `API-SECRET: <sha1>` and 3 synthetic `sgv` entries (`"device": "LinxLogger · smoke-test"`) → 2xx.
-3. `GET /api/v1/entries.json?find[device]=…` → the 3 entries with `sgv`, `date`, `direction`.
-4. Same POST again → still 3 entries (de-duplication on `date` + `type`).
-5. Wrong secret → 401.
-6. The other user's instance does **not** contain them (users separated).
-7. Clean-up: delete the smoke-test entries (`DELETE /api/v1/entries?find[device]=…`, authenticated).
-Optional `server/seed.sh`: post a few days of synthetic readings to look at the Nightscout chart.
-
-**Done when:** `docker compose up -d` brings up Mongo + two user instances on the notebook (arm64); the smoke test passes for both users; the Nightscout site opens in the notebook's browser **and in the phone's browser** at `http://<notebook LAN IP>:1337` and shows mmol/L; data survives `docker compose down && docker compose up -d`; a wrong secret is rejected. No app changes in this milestone.
-
-### M10b — App → Server Upload: Local Wi-Fi, Multi-User, Incremental (implemented 2026-12-04, end-to-end verified on the phone)
-**Implementation:** package `upload/` — `UploadConfig` + `UploadSettings` (pure validation: user name, secret ≥ 12, URL normalisation; `http://` only for private hosts incl. Tailscale 100.64/10, `*.local`, `*.lan`), `UploadStore` (DataStore `upload`: config + last sync/error + `blockedConfig` fingerprint after a permanent error), `Nightscout` (pure: SHA-1, direction, entry with `yyyy-MM-dd'T'HH:mm:ss.SSSXXX`, HTTP/exception → `UploadResult`), `NightscoutUploader` (Retrofit 2.11 + kotlinx.serialization, OkHttp **without any logging interceptor**), `UploadBatch` (pure: per-reading trend from the 15 min before it in the same session; severe ⇒ skipped), `SyncWorker` (batches of 500 oldest first, mark after 2xx, in-process `Mutex`; `nudge` = expedited unique KEEP on new rows, `runNow` = REPLACE + force, periodic 15 min; backoff exponential from 30 s), `SyncStatus`/`SyncStatusText` (pure status line), `UploadRepository` (held by `LinxApp`; changing the server URL resets `uploadedAt` so everything still on the phone is re-sent). DB **v3**: `readings.uploadedAt` (null = waiting, 0 = skipped) + index; existing rows start as waiting. **Retention guard (user decision 2026-12-04: keep raw until uploaded):** with upload configured, an hour holding waiting readings is not rolled up until uploaded, hard cap 60 days (`Retention.canRollUpHour`). UI: Settings → "Server upload" card (user name, address, secret with Show/Hide, Test connection, Save, Upload now, Turn off) + status line; Glucose tab shows "<user> · Server: synced 23:42 · 0 waiting" at the bottom of the screen, under the chart/list (moved 2026-12-05). Manifest: `INTERNET`, `ACCESS_NETWORK_STATE`, `network_security_config.xml` (cleartext allowed; the app restricts it).
-**Verified:** 112 unit tests; 15 on-device tests (`MigrationTest` 1→2, 2→3, 1→3; `UploadSyncTest` with a fake server: batching 500/500/234, unreachable resumes without repeats, permanent error marks nothing, severe skipped, reset, retention guard on/off); real DB migrated to v3 on the phone (735 readings waiting). **End-to-end (2026-12-04):** after Save, the whole history (771 readings, 08:23 → now) was on the notebook server within a minute — one entry per timestamp (no duplicates), single `device` "LinxLogger · <user>", directions Flat/FortyFiveUp, `None` only for the first minutes (< 5 points). Live readings then arrive ~20 s after the sensor stores them (record :38, on the server before the next :58). Pending: Doze behaviour of the expedited upload (screen off for a long time), away-from-home backlog (T2), wrong-secret error on the phone.
-
-The app side, against the server from **M10a**. The server (**self-hosted Nightscout in Docker**) is on the **local network**, reached by an IP address (e.g. `http://192.168.1.20:1337`). The phone uploads **whatever is new since the last successful upload** whenever it can reach the server — that may be every minute at home, or after weeks away. Replaces the earlier "M10 — Data Integrity & Sync": the time offset is already the sequence number, Room's primary key and Nightscout's `date`+`type` de-duplicate, sync status is part of this milestone.
-
-#### Users
-- **User name** set in Settings (required before uploading; 1–32 chars, letters/digits/space/`_`/`-`). Stored in DataStore, shown in the app (status card) so it's clear whose phone this is.
-- Sent with every entry: `"device": "LinxLogger · <user name>"`.
-- **Server side, users are displayed separately:** **one Nightscout instance (Docker container) per user** (M10a), each with its own port/URL, API secret and site title = user name; the app just points at that user's URL. (Decided 2026-12-04; a shared custom server was the rejected alternative.)
-
-#### Incremental upload ("diff since last upload")
-- **Upload state per reading:** new column `uploadedAt` (nullable) on `readings` (Room migration v2 → v3). Not-uploaded = `uploadedAt IS NULL`. Replaces the earlier `pending_upload` copy table — one source of truth, and a full re-sync is just "set all to NULL".
-- **Batches:** oldest first, 500 per POST (2 weeks ≈ 20 000 readings ≈ 40 requests). Rows are marked uploaded only after a 2xx.
-- **Trend direction per reading** computed at upload time from the stored 15 min *before* that reading (backfilled readings get their own historical trend).
-- **When:** WorkManager unique work, constraint network CONNECTED, triggered (a) when new readings are stored, (b) periodically every 15 min, (c) by an **"Upload now"** button. Server unreachable (away from home) is **not an error**: status shows "Server not reachable · 1 234 waiting since 3 Dec", retry with backoff (WorkManager exponential, start 30 s, max 5 h, plus the 15-min periodic check).
-- **Retention guard:** see M9 — un-uploaded raw readings aren't downsampled (cap 180 days since 2026-12-06, was 60).
-- Readings flagged **severe** are not uploaded (marked as skipped).
-
-#### Nightscout API
-- **Endpoint:** `POST {serverUrl}/api/v1/entries` — body is a JSON **array** of entries (batch upload).
-- **Auth header:** `API-SECRET: <sha1 hex of the plaintext secret>` (lowercase 40-char hex). The plaintext is what the user types in Settings; only the hash goes on the wire.
-- **Units:** `sgv` is **always mg/dL**, integer. Readings are already stored as raw mg/dL — send `round(mgdl)` directly. If only a mmol/L value is at hand: `sgv = round(mmol × 18.0182)`. Never send mmol/L.
-- **Entry shape:**
-  ```json
-  {
-    "type": "sgv",
-    "sgv": 92,
-    "date": 1764799358000,
-    "dateString": "2026-12-03T23:42:38.000+01:00",
-    "direction": "Flat",
-    "device": "LinxLogger · Alice"
-  }
-  ```
-  `date` = reading epoch millis (session start + time offset), `dateString` = same instant in ISO-8601.
-- **Direction values** (exact strings) mapped from `Trend` (`Trend.kt`):
-
-  | Trend | Nightscout `direction` |
-  |---|---|
-  | `RISING_FAST` ⇈ | `DoubleUp` |
-  | `RISING` ↑ | `SingleUp` |
-  | `RISING_SLOW` ↗ | `FortyFiveUp` |
-  | `STEADY` → | `Flat` |
-  | `FALLING_SLOW` ↘ | `FortyFiveDown` |
-  | `FALLING` ↓ | `SingleDown` |
-  | `FALLING_FAST` ⇊ | `DoubleDown` |
-  | `UNKNOWN` ? | `None` |
-- **Duplicates:** Nightscout de-duplicates on `date` + `type`, so re-sending is safe.
-
-#### Components
-| Component | Responsibility |
-|---|---|
-| `UploadConfig` | `serverUrl`, `apiSecret` (plaintext), `userName` in DataStore; `Flow<UploadConfig?>` (`null`/incomplete ⇒ upload disabled). Normalises the URL (trailing slash). |
-| `NightscoutApi` | Retrofit: `@POST("api/v1/entries") suspend fun postEntries(@Header("API-SECRET") secretSha1: String, @Body entries: List<NightscoutEntry>): Response<Unit>`; `@GET("api/v1/status.json")` for "Test connection". DTO via kotlinx.serialization. |
-| `NightscoutUploader` | Implements `GlucoseUploader`: reading → entry (mg/dL, direction, ISO date, device with user name), SHA-1 of the secret (cached per secret), POST, maps HTTP status to `UploadResult`. |
-| `SyncWorker` | WorkManager `CoroutineWorker`: loops over un-uploaded batches until empty or error; marks rows uploaded. Depends only on `GlucoseUploader`. |
-| Settings screen | Server URL, API secret (masked), user name, **Test connection** (✓ / error text), Save. From the main screen top bar. |
-| `SyncStatus` | `StateFlow`: `lastSyncedAt`, `waitingCount` (Room `Flow<Int>` of `uploadedAt IS NULL`), `oldestWaitingAt`, `lastError`. Main screen: "Server: synced 23:42 · 0 waiting" / "Server not reachable · 1 234 waiting since 3 Dec" / "HTTP 401 — check API secret". |
-
-#### Transport abstraction (backend must stay swappable)
-```kotlin
-interface GlucoseUploader {
-    /** Upload a batch. Must be idempotent: re-sending the same reading is allowed. */
-    suspend fun upload(readings: List<UploadItem>): UploadResult
-}
-sealed interface UploadResult {
-    object Success : UploadResult
-    data class Unreachable(val message: String) : UploadResult      // no route / timeout / DNS — normal when away from home
-    data class RetryableError(val message: String) : UploadResult   // 5xx → backoff
-    data class PermanentError(val message: String) : UploadResult   // 401/403 bad secret, 400 bad payload → stop until config changes
-}
-```
-
-#### Rules & gotchas
-- **Never log the API secret or its hash.** Log only HTTP status / error text. OkHttp logging (debug only) must redact `API-SECRET`.
-- HTTP: 2xx ⇒ mark uploaded; 401/403 ⇒ `PermanentError` ("check API secret"); other 4xx ⇒ `PermanentError`; 5xx ⇒ `RetryableError`; connect failure/timeout ⇒ `Unreachable`.
-- **Plain `http://` on the LAN:** the server IP is entered at runtime, so `network_security_config.xml` can't list it — cleartext must be permitted by the config, and the **app itself only accepts `http://` for private addresses** (10.x, 172.16–31.x, 192.168.x, `*.local`, `*.lan`); anything else must be `https://`. M11 moves to HTTPS.
-- Upload is decoupled from BLE: the BLE side only stores readings and nudges the worker.
-- New dependencies: Retrofit + OkHttp, kotlinx.serialization, WorkManager.
-
-**Done when:** at home, readings appear in Nightscout within ~1 min; with the phone away from the server (or Wi-Fi off) the waiting count grows, and once back all readings arrive without duplicates, in batches; two users (two phones or two user names) show up separately on the server; a wrong API secret shows a clear error.
+**What stays (generic, reused by M12a):**
+- **Upload state per reading:** column `uploadedAt` on `readings` (DB v3; null = waiting, 0 = skipped). A full re-send = "set all to NULL" (`resetUploads`).
+- **`SyncWorker`:** batches of 500, oldest first, rows marked only after success; WorkManager unique work with network constraint — `nudge` (new readings, KEEP), `runNow` (REPLACE + force), periodic 15 min (cancelled while paused with nothing waiting, M17); exponential backoff from 30 s; in-process `Mutex`. A permanent error blocks uploads for that config (`blockedConfig` = SHA-256 fingerprint) until the config changes or "Upload now".
+- **`UploadBatch`** (pure): per-reading trend from the stored 15 min before it in the same session; severe readings skipped.
+- **`UploadHttp`** (pure): direction names (`Trend` → `DoubleUp` / `SingleUp` / `FortyFiveUp` / `Flat` / `FortyFiveDown` / `SingleDown` / `DoubleDown` / `None`), HTTP status → `UploadResult` (2xx success; 401/403/404/other 4xx permanent; 408/429/5xx retryable), `IOException` → unreachable (normal away from home, not an error).
+- **`UploadConfig` / `UploadSettings`** (pure): server URL normalisation (`http://` only for private hosts: RFC 1918, Tailscale 100.64/10, loopback, `*.local`, `*.lan`; otherwise `https://`), user name 1–32 letters/digits/space/`_`/`-`. M12a adds organisation, bucket and write token.
+- **`SyncStatus` / `SyncStatusText`**: "Server: synced 23:42 · 0 waiting", "Server not reachable · 1 234 waiting since 3 Dec", errors in red; shown on the Glucose tab and in Settings.
+- **Retention guard (M9):** while upload is configured, hours with waiting readings stay raw (cap 180 days).
+- **Rules:** never log credentials (token, its hash, secrets); no HTTP logging interceptor; upload is decoupled from BLE (the BLE side only stores readings and nudges the worker); `network_security_config.xml` permits cleartext because the server address is entered at runtime — the app itself restricts `http://` to private hosts.
+- **Transport abstraction:** `GlucoseUploader.upload(items): UploadResult` — must be idempotent (re-sending is allowed); `UploadResult` = `Success` / `Unreachable` / `RetryableError` / `PermanentError`.
 
 ### M11 — Low / High Glucose Alarms (implemented 2026-12-05, not yet verified with a real low/high)
 **Implementation:** package `alarm/` — `AlarmEvaluator.kt` (pure: `AlarmType` with defaults/limits, `AlarmRule.clamped`, `AlarmSettings`, `AlarmEvaluator.evaluate/snooze`, `AlarmText`; 23 tests in `AlarmEvaluatorTest`), `AlarmSettingsStore` (DataStore `alarms`), `AlarmNotifier` (5 channels, notifications, test alarm), `GlucoseAlarms` (process-wide in `LinxApp`; `start()`/`stop()` with `GlucoseService`; evaluates on every reading change, a 30 s ticker and the 5-min watchdog alarm for Doze; logs to the event log), `AlarmActionReceiver` (snooze / swiped away), `AlarmActivity` (full-screen urgent low over the lock screen, closes when cleared/snoozed). UI: Settings → **Alarms** card first (`ui/AlarmCard.kt`: switch, threshold and snooze steppers per alarm, Test alarm, Sound settings, warnings when notifications or full-screen alarms aren't allowed).
@@ -604,12 +502,12 @@ Server plan MS1–MS3 (option A, decided 2026-12-05). The app writes straight in
 
 **Local test stack** — `server/influx/docker-compose.local.yml`: `influxdb:2.8` (port 8086, data volume, first-start setup via `DOCKER_INFLUXDB_INIT_*`: org, admin user, admin token from `.env`) + `grafana/grafana:10.0.3` (port 3000, provisioning folder bind-mounted from the repo exactly as on the NAS). Only for testing — on the NAS the existing containers are used. First check: both image tags exist for arm64 (notebook) and the NAS's CPU (amd64/arm64).
 
-**App — `InfluxUploader`** (implements `GlucoseUploader`, next to `NightscoutUploader`):
+**App — `InfluxUploader`** (implements `GlucoseUploader`, returned by `Uploaders.create`; plain OkHttp, no Retrofit):
 - `POST {url}/api/v2/write?org=<org>&bucket=<bucket>&precision=ms`, header `Authorization: Token <write token>`, body **line protocol**, batches of 500 (same `SyncWorker`, `UploadBatch`, retention guard, status line).
 - Point: `glucose,user=<user name> sgv_mgdl=92i,mmol=5.1,direction="Flat",status=0i,warning=0i 1764799358000` — mmol rounded to 1 decimal like the display, direction strings as in M10b. Severe readings skipped as in M10b. Escape spaces/commas in the `user` tag.
 - **Idempotent:** same measurement + tags + timestamp ⇒ InfluxDB overwrites ⇒ re-sending is safe (no duplicates).
 - Results: 204 ⇒ success; 401/403 ⇒ permanent ("check token"); 404 (org/bucket not found) ⇒ permanent; 400 (bad line protocol) ⇒ permanent; 413 ⇒ halve the batch; 429/5xx ⇒ retryable; connect failure/timeout ⇒ unreachable.
-- **Settings:** "Server type: InfluxDB / Nightscout". InfluxDB fields: URL, organisation, bucket, write token (masked, Show/Hide), user name. **Test connection:** to verify which request proves the token works with a write-only token (e.g. empty write / `GET /api/v2/buckets` is not allowed) — decide during implementation. Changing type, URL, org or bucket resets `uploadedAt` (re-send everything still on the phone). Same rules as M10b: `http://` only for private hosts, **never log the token**, no HTTP logging interceptor. Stored in DataStore (excluded from backup).
+- **Settings › Server upload** (replaces the placeholder): fields URL, organisation, bucket, write token (masked, Show/Hide), user name. **Test connection:** to verify which request proves the token works with a write-only token (e.g. empty write / `GET /api/v2/buckets` is not allowed) — decide during implementation. Changing URL, org or bucket resets `uploadedAt` (re-send everything still on the phone). Same rules as M10b: `http://` only for private hosts, **never log the token**, no HTTP logging interceptor. Stored in DataStore (excluded from backup).
 - Pure parts unit-tested (line protocol formatting/escaping, result mapping, config validation); `UploadSyncTest` extended with a fake InfluxDB.
 
 **InfluxDB layout:** one bucket `linxlogger` (retention: forever — ~525 k points/user/year, tiny), tag `user`; **one write-only token per phone** (bucket-scoped, revocable individually) and **one read token for Grafana**. A phone's token can technically write other users' tag — acceptable for a family setup; per-user buckets are the stricter alternative if ever needed.
@@ -623,7 +521,7 @@ Server plan MS1–MS3 (option A, decided 2026-12-05). The app writes straight in
 4. Smoke test: write a test point with a user's token, read it back with the read token, delete it; wrong token ⇒ 401.
 5. Print what to enter on each phone (URL, org, bucket, which token variable) — not the token itself unless asked (`--show-tokens`).
 
-**Done when (MS3):** on the notebook, `docker compose -f docker-compose.local.yml up -d` + `./setup.sh` brings up InfluxDB/Grafana with the bucket, tokens, datasource and dashboard from nothing; the phone uploads to the local InfluxDB (history + live readings, ~1 min latency, no duplicates after a re-sync); the Grafana dashboard shows them in mmol/L; a backlog with old timestamps arrives; wrong token ⇒ clear error on the phone; `setup.sh` a second time changes nothing; switching the app back to Nightscout still works.
+**Done when (MS3):** on the notebook, `docker compose -f docker-compose.local.yml up -d` + `./setup.sh` brings up InfluxDB/Grafana with the bucket, tokens, datasource and dashboard from nothing; the phone uploads to the local InfluxDB (history + live readings, ~1 min latency, no duplicates after a re-sync); the Grafana dashboard shows them in mmol/L; a backlog with old timestamps arrives; wrong token ⇒ clear error on the phone; `setup.sh` a second time changes nothing.
 
 ### M12b — Deploy to the Synology NAS
 Server plan MS4. Same repo, same `setup.sh`, Synology values in `.env` — **no new containers**, only configuration in the existing InfluxDB 2.8 + Grafana 10.0.3.
@@ -636,7 +534,7 @@ Server plan MS4. Same repo, same `setup.sh`, Synology values in `.env` — **no 
 
 ### M13 — Remote Server Access via Tailscale
 Server plan MS5. Upload from anywhere, not only at home: the server joins a **Tailscale** tailnet, the phone runs the **Tailscale Android app** (VPN). The phone is behind **double NAT** — fine for Tailscale (outbound connections only; direct path via NAT traversal, DERP relay as fallback), no port forwarding on the router.
-- Server: the **Synology NAS** from M12b — Tailscale package from the Synology Package Center; **`tailscale serve`** exposes InfluxDB (8086) as `https://<machine>.<tailnet>.ts.net` (Nightscout instead, if that target is used) with a real certificate (no self-signed certs, no open ports). Check that `serve`/HTTPS certificates work on DSM; fallback: Synology reverse proxy with the `tailscale cert` certificate.
+- Server: the **Synology NAS** from M12b — Tailscale package from the Synology Package Center; **`tailscale serve`** exposes InfluxDB (8086) as `https://<machine>.<tailnet>.ts.net` with a real certificate (no self-signed certs, no open ports). Check that `serve`/HTTPS certificates work on DSM; fallback: Synology reverse proxy with the `tailscale cert` certificate.
 - App: no Tailscale code — the user just enters the `ts.net` URL. With HTTPS, the cleartext exception from M10b is only needed for LAN fallback.
 - Optional: a second "LAN URL" fallback (try Tailscale, then LAN), and a "Wi-Fi only" switch to save mobile data.
 - Notes: Android allows **one VPN at a time** (conflicts with other VPN apps); Tailscale must stay allowed in the background; MagicDNS must be on for `ts.net` names.
@@ -687,9 +585,9 @@ A small Docker service that every night reads **yesterday's** readings from Infl
 1. **Reading interval:** the spec assumes **5-min** readings (288/day, gap > 10 min, < 230 = low coverage). Linx stores **one per minute** ⇒ 1 440/day. Proposal: gap = more than 2 min between readings (one `Missing` row per gap, like the app's "N min missing" rows), low coverage = < 70 % = < 1 008 readings (the app's rule everywhere) — or 80 % = 1 152 as in the spec. Alternative: export 5-min averages to keep the sheet small (see 2).
 2. **Sheet size:** 1 440 rows × 4 columns ≈ 180 k cells per month tab ≈ 2.1 M cells/year; Google Sheets allows **10 M cells per spreadsheet** ⇒ full ~4½ years. Options: one spreadsheet per year (`GOOGLE_SHEET_ID` per year or created by the service), or 5-min rows (≈ 0.4 M cells/year).
 3. **Late uploads:** the phone uploads when it can reach the server (away from home / Tailscale off ⇒ a backlog arrives later). Exporting at 00:05 and then skipping "already exported" days would freeze incomplete days. Proposal: each run also re-checks the last 7 days and rewrites a day's rows + summary when InfluxDB now holds more readings than were exported (the summary row keeps the exported count, so this is cheap).
-4. **Bucket / schema:** the spec says bucket `nightscout`; M12a plans bucket `linxlogger`, measurement `glucose`, tag `user`, fields `sgv_mgdl`, `mmol`, `direction`. The exporter should read that schema (bucket configurable anyway). **Several users:** one spreadsheet per user (`USERS` + `GOOGLE_SHEET_ID_<user>`) or a `user` column — to decide.
+4. **Bucket / schema:** the spec says bucket `nightscout` (Nightscout itself was removed 2026-12-07); M12a plans bucket `linxlogger`, measurement `glucose`, tag `user`, fields `sgv_mgdl`, `mmol`, `direction`. The exporter should read that schema (bucket configurable anyway). **Several users:** one spreadsheet per user (`USERS` + `GOOGLE_SHEET_ID_<user>`) or a `user` column — to decide.
 5. **Same maths as the app:** TIR/TBR/TAR on the **displayed** value with 3.9–10.0 (TBR < 3.9, TAR > 10.0), GMI = 3.31 + 0.02392 × mean mg/dL, CV = SD ÷ mean (population SD), 15-min delta with the app's 13–17 min window on displayed values (`GlucoseDelta`), severe readings left out — so the sheet matches the app's numbers. Unit tests with the same boundary cases as `AgpTest` / `GlucoseDeltaTest`.
-6. **"No new containers on the NAS"** (server decision 2026-12-05) — this milestone adds one small container (the user's own request ⇒ an intentional exception; record it there). Paths: the repo's stack lives in `server/influx/` (`.env`, not `nightscout.env`) ⇒ `server/influx/export/`, same `.env` with the new variables, `setup.sh` checks that the credentials file exists. `pytz` could be the standard `zoneinfo` instead (Python 3.11) — keep `pytz` if preferred.
+6. **"No new containers on the NAS"** (server decision 2026-12-05) — this milestone adds one small container (the user's own request ⇒ an intentional exception; record it there). Paths: the repo's stack lives in `server/influx/` (`.env`, not the spec's `nightscout.env`) ⇒ `server/influx/export/`, same `.env` with the new variables, `setup.sh` checks that the credentials file exists. `pytz` could be the standard `zoneinfo` instead (Python 3.11) — keep `pytz` if preferred.
 7. **Privacy:** health data leaves the home network to Google — the user's choice; the sheet is shared only with the service account's e-mail; `GOOGLE_SHEET_ID` and the JSON key stay in git-ignored files; never log the token, the key or the sheet ID; the repo is public.
 8. **Local test:** against the M12a local InfluxDB with synthetic data (seed script) and a separate test spreadsheet; pure parts (`day_rows`, gaps, delta, summary, dedup) tested without Google (pytest), the Sheets client behind a small interface with a fake.
 
@@ -713,7 +611,7 @@ Goal: prove the app copes with failures. Record every run in the **test log** be
 | Session end / sensor change | at the end of a sensor session; expect "session ended", then auto-switch |
 | Permissions revoked | Bluetooth / notifications revoked while running |
 
-**T2 — Upload & server (server-only tests after M10a, the rest after M10b/M12a/M12b/M13)**: server down (notebook asleep), server moved to the NAS (no gap, no duplicates), InfluxDB down and catching up, disaster-recovery drill (`setup.sh` + `influx restore`), switching InfluxDB ⇄ Nightscout, Wi-Fi off, wrong URL, wrong secret, weeks-long backlog (synthetic data), duplicates after re-sync, two users, DST/timezone change, Tailscale off.
+**T2 — Upload & server (after M12a/M12b/M13)**: server down (notebook asleep), server moved to the NAS (no gap, no duplicates), InfluxDB down and catching up, disaster-recovery drill (`setup.sh` + `influx restore`), Wi-Fi off, wrong URL, wrong token, weeks-long backlog (synthetic data), duplicates after re-sync, two users, DST/timezone change, Tailscale off.
 
 **T3 — Data (after M9)**: retention boundaries, DST days, Room migrations (`MigrationTestHelper`), large DB performance.
 
@@ -733,4 +631,4 @@ Goal: prove the app copes with failures. Record every run in the **test log** be
 | — | Join-only: next real signal drop | ⏳ expect: Linx app reconnects first, we join ~2 s later |
 
 ## Current Status
-M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. M9: retention implemented (14 d raw → hourly → daily), DB v2 migrated on the phone. M10a: home server (Nightscout per user in Docker on the notebook) running and smoke-tested. M10b: upload implemented and verified end to end (history + live readings on the notebook server), DB v3. M11: alarms implemented (urgent low on by default), installed on the phone, not yet tested with a real/provoked alarm; 135 unit tests + 15 on-device tests pass. M14 (refactor) done 2026-12-06: BLE logic pure + fake-tested, `AppContainer`, lint without errors. M15 (UI review) done 2026-12-07. Next milestone in the agreed order: M12a — **only when the user asks**. Order (2026-12-05): M11 → M14 → M15 → M12a → M12b → M13 → M16; M17 (long pause / stopped using) implemented 2026-12-07, device verification pending. Decided 2026-12-05 (option A): the app uploads **directly to the user's existing InfluxDB 2.8 + Grafana 10.0.3** (M12a, tested locally with a docker-compose of the same versions + `setup.sh`), Nightscout (M10a/M10b) stays as an optional target; then the NAS (M12b, no new containers) and Tailscale (M13).
+M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. M9: retention implemented (14 d raw → hourly → daily), DB v2 migrated on the phone. M10a/M10b: Nightscout server + upload built and verified 2026-12-04, **Nightscout and MongoDB removed 2026-12-07** — the upload engine (queue, worker, status, DB v3 `uploadedAt`) stays and gets the InfluxDB backend in M12a; until then nothing is uploaded. M11: alarms implemented (urgent low on by default), installed on the phone, not yet tested with a real/provoked alarm; 135 unit tests + 15 on-device tests pass. M14 (refactor) done 2026-12-06: BLE logic pure + fake-tested, `AppContainer`, lint without errors. M15 (UI review) done 2026-12-07. Next milestone in the agreed order: M12a — **only when the user asks**. Order (2026-12-05): M11 → M14 → M15 → M12a → M12b → M13 → M16; M17 (long pause / stopped using) implemented 2026-12-07, device verification pending. Decided 2026-12-05 (option A): the app uploads **directly to the user's existing InfluxDB 2.8 + Grafana 10.0.3** (M12a, tested locally with a docker-compose of the same versions + `setup.sh`) (Nightscout removed 2026-12-07); then the NAS (M12b, no new containers) and Tailscale (M13).

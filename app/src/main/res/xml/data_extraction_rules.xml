@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
    Android 12+ backup rules. Nothing leaves the phone: the database holds personal
-   health data (glucose history) and DataStore holds the sensor address (and, from
-   M9, the Nightscout secret). Excluded from both cloud backup and device-to-device
-   transfer. History is meant to live on the user's own server (M9).
+   health data (glucose history) and DataStore holds the sensor address and the upload
+   settings (from M12a the InfluxDB write token). Excluded from both cloud backup and
+   device-to-device transfer. History is meant to live on the user's own server.
 -->
 <data-extraction-rules>
     <cloud-backup>

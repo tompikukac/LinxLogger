@@ -99,10 +99,7 @@ fun MainScreen(
         SettingsSubPage(page.label, measurement, onBack = { settingsPage = null }) {
             when (page) {
                 SettingsPage.ALARMS -> AlarmCard(settings.alarmSettings, alarmPermissions, viewModel::setAlarmRule) { viewModel.testAlarm() }
-                SettingsPage.SERVER -> UploadCard(
-                    settings.sync, { viewModel.saveUpload(it) }, { viewModel.disableUpload() },
-                    viewModel::testConnection, viewModel::uploadNow,
-                )
+                SettingsPage.SERVER -> UploadCard()
                 SettingsPage.POWER -> PowerCard(powerStatus)
                 SettingsPage.PAUSE -> PauseCard(settings.pauseAfterDays, settings.pausedSince, viewModel::setPauseAfterDays)
                 SettingsPage.STORAGE -> StorageCard(settings.storage)

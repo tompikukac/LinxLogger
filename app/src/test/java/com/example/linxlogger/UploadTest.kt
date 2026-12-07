@@ -3,13 +3,12 @@ package com.example.linxlogger
 import com.example.linxlogger.ble.Trend
 import com.example.linxlogger.data.ReadingEntity
 import com.example.linxlogger.data.Retention
-import com.example.linxlogger.upload.Nightscout
 import com.example.linxlogger.upload.SyncState
 import com.example.linxlogger.upload.SyncStatus
 import com.example.linxlogger.upload.SyncStatusText
 import com.example.linxlogger.upload.UploadBatch
 import com.example.linxlogger.upload.UploadConfig
-import com.example.linxlogger.upload.UploadItem
+import com.example.linxlogger.upload.UploadHttp
 import com.example.linxlogger.upload.UploadResult
 import com.example.linxlogger.upload.UploadSettings
 import org.junit.Assert.assertEquals
@@ -21,7 +20,6 @@ import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.Locale
 
@@ -29,10 +27,10 @@ class UploadSettingsTest {
     private fun url(s: String) = UploadSettings.normaliseUrl(s)
 
     @Test fun privateHttpIsAcceptedAndNormalised() =
-        assertEquals("http://192.168.1.20:1337/", url(" http://192.168.1.20:1337 ").getOrThrow())
+        assertEquals("http://192.168.1.20:8086/", url(" http://192.168.1.20:8086 ").getOrThrow())
 
     @Test fun missingSchemeOnHomeNetworkMeansHttp() =
-        assertEquals("http://192.168.1.20:1337/", url("192.168.1.20:1337").getOrThrow())
+        assertEquals("http://192.168.1.20:8086/", url("192.168.1.20:8086").getOrThrow())
 
     @Test fun missingSchemeElsewhereMeansHttps() =
         assertEquals("https://ns.example.com/", url("ns.example.com").getOrThrow())
@@ -44,7 +42,7 @@ class UploadSettingsTest {
 
     @Test fun otherSchemesAndQueriesAreRefused() {
         assertTrue(url("ftp://192.168.1.20").isFailure)
-        assertTrue(url("http://192.168.1.20:1337/?token=x").isFailure)
+        assertTrue(url("http://192.168.1.20:8086/?token=x").isFailure)
         assertTrue(url("").isFailure)
     }
 
@@ -63,78 +61,36 @@ class UploadSettingsTest {
         assertTrue(UploadSettings.userNameError("Alice; DROP") != null)
     }
 
-    @Test fun secretNeedsTwelveCharacters() {
-        assertTrue(UploadSettings.secretError("short") != null)
-        assertNull(UploadSettings.secretError("twelve-chars"))
-    }
-
     @Test fun validateReturnsTrimmedConfigOrErrors() {
-        val (ok, none) = UploadSettings.validate("192.168.1.20:1337", "abcdefghijkl", " Alice ")
-        assertEquals(UploadConfig("http://192.168.1.20:1337/", "abcdefghijkl", "Alice"), ok)
+        val (ok, none) = UploadSettings.validate("192.168.1.20:8086", " Alice ")
+        assertEquals(UploadConfig("http://192.168.1.20:8086/", "Alice"), ok)
         assertTrue(none.isEmpty())
-        val (bad, errors) = UploadSettings.validate("http://example.com", "x", "")
+        val (bad, errors) = UploadSettings.validate("http://example.com", "")
         assertNull(bad)
-        assertEquals(setOf("url", "secret", "name"), errors.keys)
+        assertEquals(setOf("url", "name"), errors.keys)
     }
 }
 
-class NightscoutTest {
-    @Test fun sha1IsLowercaseHex() {
-        assertEquals("a9993e364706816aba3e25717850c26c9cd0d89d", Nightscout.sha1("abc"))
-        assertEquals(40, Nightscout.sha1("my-api-secret-123").length)
-    }
-
-    @Test fun directionsMatchNightscoutStrings() {
+class UploadHttpTest {
+    @Test fun directionNames() {
         val expected = mapOf(
             Trend.RISING_FAST to "DoubleUp", Trend.RISING to "SingleUp", Trend.RISING_SLOW to "FortyFiveUp",
             Trend.STEADY to "Flat", Trend.FALLING_SLOW to "FortyFiveDown", Trend.FALLING to "SingleDown",
             Trend.FALLING_FAST to "DoubleDown", Trend.UNKNOWN to "None",
         )
-        Trend.entries.forEach { assertEquals(expected[it], Nightscout.direction(it)) }
-    }
-
-    @Test fun entryIsMgdlWithIsoDateAndUser() {
-        val zone = ZoneId.of("Europe/Budapest")
-        val t = ZonedDateTime.of(2026, 12, 3, 23, 42, 38, 0, zone).toInstant().toEpochMilli()
-        val e = Nightscout.entry(UploadItem(t, 91.6, Trend.STEADY), "Alice", zone)
-        assertEquals("sgv", e.type)
-        assertEquals(92, e.sgv)                      // rounded mg/dL, never mmol/L
-        assertEquals(t, e.date)
-        assertEquals("2026-12-03T23:42:38.000+01:00", e.dateString)
-        assertEquals("Flat", e.direction)
-        assertEquals("LinxLogger · Alice", e.device)
-    }
-
-    @Test fun summerTimeOffsetInDateString() {
-        val zone = ZoneId.of("Europe/Budapest")
-        val t = ZonedDateTime.of(2026, 7, 1, 12, 0, 0, 0, zone).toInstant().toEpochMilli()
-        assertEquals("2026-07-01T12:00:00.000+02:00", Nightscout.entry(UploadItem(t, 100.0, Trend.UNKNOWN), "A", zone).dateString)
+        Trend.entries.forEach { assertEquals(expected[it], UploadHttp.direction(it)) }
     }
 
     @Test fun httpCodes() {
-        assertEquals(UploadResult.Success, Nightscout.resultFor(200))
-        assertTrue(Nightscout.resultFor(401) is UploadResult.PermanentError)
-        assertTrue(Nightscout.resultFor(403) is UploadResult.PermanentError)
-        assertTrue(Nightscout.resultFor(400) is UploadResult.PermanentError)
-        assertTrue(Nightscout.resultFor(404) is UploadResult.PermanentError)
-        assertTrue(Nightscout.resultFor(429) is UploadResult.RetryableError)
-        assertTrue(Nightscout.resultFor(500) is UploadResult.RetryableError)
-        assertTrue(Nightscout.resultFor(503) is UploadResult.RetryableError)
+        assertEquals(UploadResult.Success, UploadHttp.resultFor(204))
+        listOf(400, 401, 403, 404).forEach { assertTrue("$it", UploadHttp.resultFor(it) is UploadResult.PermanentError) }
+        listOf(429, 500, 503).forEach { assertTrue("$it", UploadHttp.resultFor(it) is UploadResult.RetryableError) }
     }
 
     @Test fun connectionProblemsAreUnreachableNotErrors() {
         listOf(ConnectException(), SocketTimeoutException(), UnknownHostException(), IOException())
-            .forEach { assertTrue(Nightscout.resultFor(it) is UploadResult.Unreachable) }
-        assertTrue(Nightscout.resultFor(IllegalStateException()) is UploadResult.RetryableError)
-    }
-
-    @Test fun errorTextNeverContainsTheSecret() {
-        val secret = "my-api-secret-123"
-        listOf(401, 403, 404, 500).forEach { code ->
-            val msg = (Nightscout.resultFor(code) as? UploadResult.PermanentError)?.message
-                ?: (Nightscout.resultFor(code) as UploadResult.RetryableError).message
-            assertFalse(msg.contains(secret) || msg.contains(Nightscout.sha1(secret)))
-        }
+            .forEach { assertTrue(UploadHttp.resultFor(it) is UploadResult.Unreachable) }
+        assertTrue(UploadHttp.resultFor(IllegalStateException()) is UploadResult.RetryableError)
     }
 }
 
@@ -179,7 +135,7 @@ class UploadBatchTest {
 class SyncStatusTextTest {
     private val zone = java.util.TimeZone.getTimeZone("Europe/Budapest")
     private val now = ZonedDateTime.of(2026, 12, 4, 23, 50, 0, 0, zone.toZoneId()).toInstant().toEpochMilli()
-    private val cfg = UploadConfig("http://192.168.1.20:1337/", "abcdefghijkl", "Alice")
+    private val cfg = UploadConfig("http://192.168.1.20:8086/", "Alice")
     private fun line(s: SyncStatus) = java.util.TimeZone.getDefault().let { old ->
         java.util.TimeZone.setDefault(zone)
         try { SyncStatusText.line(s, now, Locale.UK) } finally { java.util.TimeZone.setDefault(old) }
@@ -199,15 +155,15 @@ class SyncStatusTextTest {
         assertFalse(SyncStatusText.isProblem(s))   // normal away from home — not red
     }
 
-    @Test fun wrongSecretIsAProblem() {
-        val s = SyncStatus(cfg, SyncState(lastError = "HTTP 401 — check the API secret", blockedConfig = cfg.fingerprint), 12)
-        assertEquals("HTTP 401 — check the API secret · 12 waiting", line(s))
+    @Test fun wrongTokenIsAProblem() {
+        val s = SyncStatus(cfg, SyncState(lastError = "HTTP 401 — check the access token", blockedConfig = cfg.fingerprint), 12)
+        assertEquals("HTTP 401 — check the access token · 12 waiting", line(s))
         assertTrue(SyncStatusText.isProblem(s))
         assertTrue(s.blocked)
     }
 
     @Test fun newConfigIsNotBlockedByAnOldError() {
-        val other = cfg.copy(apiSecret = "another-secret-1")
+        val other = cfg.copy(userName = "Bob")
         assertFalse(SyncStatus(other, SyncState(lastError = "HTTP 401", blockedConfig = cfg.fingerprint)).blocked)
     }
 

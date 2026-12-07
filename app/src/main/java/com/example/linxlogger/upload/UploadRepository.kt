@@ -32,6 +32,8 @@ class UploadRepository(
     val enabled: Boolean get() = status.value.enabled
 
     init {
+        // Nightscout removed (2026-12-07): wipe its settings and queued work once.
+        scope.launch { if (store.dropNightscoutSettings()) SyncWorker.cancelAll(appContext) }
         // 15-min safety net while upload is on — except when paused (M17) with nothing waiting,
         // so a paused phone has no periodic wake-ups. Back on when unpaused.
         scope.launch {
@@ -64,8 +66,6 @@ class UploadRepository(
         store.clear()
         SyncWorker.cancelAll(appContext)
     }
-
-    suspend fun testConnection(config: UploadConfig): Result<String> = NightscoutUploader(config).testConnection()
 
     fun uploadNow() = SyncWorker.runNow(appContext)
 

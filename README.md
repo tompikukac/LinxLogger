@@ -1,6 +1,6 @@
 # LinxLogger
 
-An Android app that reads glucose data from a **Linx CGM** sensor **in parallel with the official Linx app**, stores it on the phone and (planned) uploads it to your own Nightscout server.
+An Android app that reads glucose data from a **Linx CGM** sensor **in parallel with the official Linx app**, stores it on the phone and (planned) uploads it to your own InfluxDB + Grafana server.
 
 The official Linx app keeps working exactly as before: LinxLogger only reads, never starts or stops a sensor session, and relies on the pairing the Linx app already made.
 
@@ -82,14 +82,13 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - ✅ **Battery friendly** — no permanent wake locks; the phone is woken only briefly once a minute.
 
 ### Server
-- ✅ **Home server** — self-hosted Nightscout in Docker (`server/`), one private site per user, shown in mmol/L; a test script checks it without the app. See [`server/README.md`](server/README.md).
-
-- ✅ **Upload to your own server** — set the server address, API secret and your user name in Settings (with "Test connection"). Every new reading is uploaded within about a minute when the server is reachable; away from home readings wait and everything is sent once back (oldest first, no duplicates). Trend arrows included. The status shows "synced 23:42 · 0 waiting" or "Server not reachable · 1 234 waiting since 3 Dec".
-- 🧪 **Multiple users** — each phone uploads under its own user name to its own Nightscout site.
-- 🧪 **Nothing lost while away** — readings that haven't reached the server are kept in full detail (up to 2 months) instead of being averaged after 2 weeks.
+- 🔜 **Server upload is being rebuilt for InfluxDB + Grafana** (Nightscout was removed on 7 Dec 2026). Until then nothing is uploaded; every reading stays on the phone and is sent once the server is set up.
+- 🧪 **Upload queue** — kept from the Nightscout version for the InfluxDB upload: new readings are sent within about a minute when the server is reachable; away from home they wait and everything is sent once back (oldest first, in batches, no duplicates), with trend arrows. The status shows "synced 23:42 · 0 waiting" or "Server not reachable · 1 234 waiting since 3 Dec".
+- 🔜 **Multiple users** — each phone uploads under its own user name; Grafana shows them separately.
+- 🧪 **Nothing lost while away** — while upload is set up, readings that haven't reached the server are kept in full detail (up to 6 months) instead of being summarised per hour after 90 days.
 
 ### Planned
-- 🔜 **Upload to InfluxDB + Grafana dashboards** — readings go straight into your existing InfluxDB and show up in Grafana: current value, 24 h, time in range, estimated HbA1c. Nightscout stays available as an alternative upload target (choose in Settings).
+- 🔜 **Upload to InfluxDB + Grafana dashboards** — readings go straight into your existing InfluxDB and show up in Grafana: current value, 24 h, time in range, estimated HbA1c.
 - 🔜 **Local test setup** — a Docker Compose file with InfluxDB and Grafana (same versions as on the NAS) for testing on a computer.
 - 🔜 **Daily Google Sheets export** — every night the server copies yesterday's readings and a daily summary (average, time in range, estimated HbA1c, CV) into a Google Sheet, one tab per month.
 - 🔜 **One-command server setup** — `setup.sh` creates the database bucket, access tokens and Grafana dashboard, and rebuilds them after a disaster.

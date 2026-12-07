@@ -24,7 +24,7 @@
     <!-- M7: direct "let app always run in background" dialog -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-    <!-- M10b: upload to the user's Nightscout server -->
+    <!-- Upload to the user's own server (InfluxDB, M12a) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
