@@ -11,6 +11,7 @@ import com.example.linxlogger.ble.EventLog
 import com.example.linxlogger.ble.GattClient
 import com.example.linxlogger.ble.GattEvents
 import com.example.linxlogger.ble.Racp
+import com.example.linxlogger.ble.SensorPhase
 import com.example.linxlogger.ble.ReconnectBackoff
 import com.example.linxlogger.ble.Scheduler
 import com.example.linxlogger.ble.WakeLock
@@ -306,13 +307,60 @@ class CgmConnectionTest {
         assertEquals(readsBefore + 1, c.reads.count { it == BleConstants.CGM_SESSION_START })
         assertFalse(c.closed)
         assertEquals(1, env.clients.size)
-        // The Linx app starts the session ⇒ Ready, polling from offset 0.
-        scheduler.time = CgmParser.parseSessionStart(newStartBytes)!!.epochMillis + 60_000L
+        // The Linx app starts the session ⇒ Ready; the first request comes after the warm-up hour.
+        val start = CgmParser.parseSessionStart(newStartBytes)!!.epochMillis
+        scheduler.time = start + 60_000L
         c.events.onRead(c, BleConstants.CGM_SESSION_START, newStartBytes, 0)
         scheduler.runPending()
         assertEquals(BleState.Ready, conn.state.value)
+        assertTrue(c.racpWrites.isEmpty())
+        scheduler.advance(start + SensorPhase.WARM_UP_MS + CgmPoller.POLL_SLACK_MS - scheduler.time)
+        assertEquals(BleState.Ready, conn.state.value)   // the 0 h run time read before the start didn't end it
         assertArrayEquals(Racp.reportFrom(0), c.racpWrites.single())
         assertTrue(c.writes.none { it.first == BleConstants.CGM_SPECIFIC_OPS_CP })
+    }
+
+    /** Joined a session that started [minAgo] minutes ago, nothing stored for it. */
+    private fun connectNewSession(minAgo: Long): Long {
+        val start = CgmParser.parseSessionStart(newStartBytes)!!.epochMillis
+        scheduler.time = start + minAgo * 60_000L
+        conn.poller.storedOffsetLookup = { _, done -> done(null) }
+        env.linkUp = true
+        conn.connect(mac)
+        val c = client
+        c.events.onConnected(c)
+        c.events.onServicesDiscovered(c, true, 0)
+        c.events.onRead(c, BleConstants.CGM_SESSION_START, newStartBytes, 0)
+        c.events.onRead(c, BleConstants.CGM_SESSION_RUN_TIME, runTimeBytes, 0)
+        c.events.onRead(c, BleConstants.CGM_STATUS, statusBytes(minAgo.toInt()), 0)
+        scheduler.runPending()
+        return start
+    }
+
+    @Test fun noRequestsDuringTheWarmUpHourNotEvenOnLinxTicks() {
+        val start = connectNewSession(minAgo = 20)
+        val c = client
+        assertEquals(BleState.Ready, conn.state.value)
+        repeat(30) {
+            scheduler.advance(60_000L)
+            c.events.onChanged(c, BleConstants.LINX_TICK, byteArrayOf(1))
+            conn.onWatchdog()
+        }
+        assertTrue(c.racpWrites.isEmpty())
+        assertFalse(pollLock.held)
+        scheduler.advance(start + SensorPhase.WARM_UP_MS + CgmPoller.POLL_SLACK_MS - scheduler.time)
+        assertArrayEquals(Racp.reportFrom(0), c.racpWrites.single())
+    }
+
+    @Test fun afterTheWarmUpWithoutRecordsOncePerMinute() {
+        connectNewSession(minAgo = 75)
+        val c = client
+        assertEquals(1, c.racpWrites.size)
+        c.events.onChanged(c, BleConstants.RECORD_ACCESS_CP, hex("06 00 01 06"))   // no records yet
+        scheduler.advance(CgmPoller.POLL_RETRY_EMPTY_MS)
+        assertEquals(1, c.racpWrites.size)   // not every 15 s
+        scheduler.advance(CgmPoller.POLL_INTERVAL_MS - CgmPoller.POLL_RETRY_EMPTY_MS)
+        assertEquals(2, c.racpWrites.size)
     }
 
     @Test fun unreadableSensorBytesNeverThrow() {

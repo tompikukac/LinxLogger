@@ -36,6 +36,8 @@ class CgmPoller(
     private var busy = false
     private var received = 0
     private var lastPollStartedAt = 0L
+    /** Warm-up end already logged (once per session). */
+    private var warmUpLoggedFor = 0L
 
     /** First offset requested by the running round. */
     private var roundFrom = 0
@@ -122,7 +124,7 @@ class CgmPoller(
      * The wake lock was already taken on the binder thread.
      */
     fun onTick() {
-        val skip = !isReady() || busy || scheduler.now() - lastPollStartedAt < TICK_MIN_GAP_MS
+        val skip = !isReady() || busy || scheduler.now() - lastPollStartedAt < TICK_MIN_GAP_MS || warmUpEndsAt() != null
         if (skip) {
             if (!busy) wakeLock.release()  // a running poll owns the lock otherwise
             return
@@ -140,11 +142,22 @@ class CgmPoller(
             scheduler.cancel(timeoutTask)
             busy = false
         }
-        if (!busy && now - lastPollStartedAt > WATCHDOG_STALE_MS) {
+        if (!busy && warmUpEndsAt() == null && now - lastPollStartedAt > WATCHDOG_STALE_MS) {
             log.add("Watchdog: no poll for ${(now - lastPollStartedAt) / 60_000} min — polling")
             return poll()  // poll owns the wake lock now
         }
         if (!busy) wakeLock.release()
+    }
+
+    /**
+     * While a new session is in its warm-up (no record yet, less than [SensorPhase.WARM_UP_MS]
+     * since the start) the sensor stores nothing — don't ask. Returns when the warm-up ends.
+     */
+    private fun warmUpEndsAt(): Long? {
+        if (lastKnownOffset != null) return null
+        val start = session.start ?: return null
+        val end = start.epochMillis + SensorPhase.WARM_UP_MS
+        return end.takeIf { scheduler.now() < it }
     }
 
     private fun poll() {
@@ -153,6 +166,17 @@ class CgmPoller(
         scheduler.postDelayed(pollTask, POLL_INTERVAL_MS)
 
         if (busy) return log.add("RACP: previous request still running, skipping")
+        warmUpEndsAt()?.let { end ->
+            // First request a few seconds after the warm-up hour, nothing before.
+            scheduler.cancel(pollTask)
+            scheduler.postDelayed(pollTask, end - scheduler.now() + POLL_SLACK_MS)
+            if (warmUpLoggedFor != end) {
+                warmUpLoggedFor = end
+                log.add("Sensor warming up — first request at ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(end + POLL_SLACK_MS))}")
+            }
+            wakeLock.release()   // an F003 tick may have taken it
+            return
+        }
         if (lookupStartedAt != 0L) {
             if (scheduler.now() - lookupStartedAt < LOOKUP_TIMEOUT_MS) {
                 log.debug("Poll deferred — waiting for stored history lookup")
@@ -267,7 +291,10 @@ class CgmPoller(
     private fun scheduleNext(gotNew: Boolean) {
         val start = session.start
         val latest = lastKnownOffset
-        val delay = if (!gotNew || start == null || latest == null) {
+        val delay = if (!gotNew && start != null && latest == null) {
+            // New session past its warm-up, still no first record: once a minute is enough.
+            POLL_INTERVAL_MS
+        } else if (!gotNew || start == null || latest == null) {
             POLL_RETRY_EMPTY_MS
         } else {
             start.epochMillis + (latest + 1) * 60_000L + POLL_SLACK_MS - scheduler.now()

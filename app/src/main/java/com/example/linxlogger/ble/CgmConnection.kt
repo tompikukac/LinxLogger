@@ -337,7 +337,8 @@ class CgmConnection(
                     } else log.add("✗ Session start not understood: ${value.toHex()}")
                 }
                 BleConstants.CGM_STATUS -> CgmParser.parseStatus(value)?.let { onStatus(it) }
-                BleConstants.CGM_SESSION_RUN_TIME -> CgmParser.parseSessionRunTimeHours(value)?.let { session.setRunTime(it) }
+                // 0 h = not set (a sensor before its session start) — never "ended at the start".
+                BleConstants.CGM_SESSION_RUN_TIME -> CgmParser.parseSessionRunTimeHours(value)?.takeIf { it > 0 }?.let { session.setRunTime(it) }
             }
         } catch (e: RuntimeException) {
             log.add("✗ Read ${shortUuid(uuid)} not understood (${e.javaClass.simpleName}): ${value.toHex()}")
