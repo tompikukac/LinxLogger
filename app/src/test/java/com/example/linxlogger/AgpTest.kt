@@ -92,4 +92,14 @@ class AgpTest {
         assertEquals(0.0, Agp.compute(pts, now, zone, 14).bands[TirBand.VERY_HIGH]!!, 1e-9)
         assertEquals(6.0 / 20, Agp.compute(pts, now, zone, 30).bands[TirBand.VERY_HIGH]!!, 1e-9)
     }
+
+    @Test fun chartTopFollowsThe95thPercentile() {
+        fun slot(p95: Double) = com.example.linxlogger.stats.AgpSlot(4.0, 5.0, 6.0, 7.0, p95)
+        assertEquals(12.0, Agp.chartTop(emptyList()), 1e-9)
+        assertEquals(12.0, Agp.chartTop(listOf(null, null)), 1e-9)
+        assertEquals(12.0, Agp.chartTop(listOf(slot(9.0), null)), 1e-9)       // floor 12
+        assertEquals(14.0, Agp.chartTop(listOf(slot(11.6), slot(13.2))), 1e-9) // 13.2 + 0.5 → 14
+        assertEquals(16.0, Agp.chartTop(listOf(slot(13.6))), 1e-9)            // 14.1 → 16
+        assertEquals(22.0, Agp.chartTop(listOf(slot(25.0))), 1e-9)            // cap 22
+    }
 }

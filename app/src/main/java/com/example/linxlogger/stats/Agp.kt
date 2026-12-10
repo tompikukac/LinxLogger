@@ -127,4 +127,18 @@ object Agp {
             gmi = if (covered >= Variability.GMI_MIN_DAYS) mean?.let { Variability.gmiPercent(it * MGDL_PER_MMOL) } else null,
         )
     }
+    /** Lowest / highest top of the AGP chart's y axis (mmol/L). */
+    const val CHART_TOP_MIN = 12.0
+    const val CHART_TOP_MAX = 22.0
+
+    /**
+     * Top of the AGP chart: the highest 95th percentile plus a little headroom, rounded up to an even
+     * number, never below 12 (the 10.0 line and the target band always stay well inside) and never
+     * above 22. Empty profile ⇒ 12.
+     */
+    fun chartTop(slots: List<AgpSlot?>): Double {
+        val max = slots.filterNotNull().maxOfOrNull { it.p95 } ?: return CHART_TOP_MIN
+        val top = kotlin.math.ceil((max + 0.5) / 2.0) * 2.0
+        return top.coerceIn(CHART_TOP_MIN, CHART_TOP_MAX)
+    }
 }

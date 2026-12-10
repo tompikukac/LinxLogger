@@ -146,7 +146,7 @@ private fun ProfileChart(slots: List<AgpSlot?>) {
     val textMeasurer = rememberTextMeasurer()
     val labelStyle = TextStyle(fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     val grid = MaterialTheme.colorScheme.outlineVariant
-    val yLo = 0.0; val yHi = 22.0
+    val yLo = 0.0; val yHi = Agp.chartTop(slots)
     Canvas(Modifier.fillMaxWidth().height(280.dp)) {
         val left = 24.dp.toPx(); val bottom = 16.dp.toPx(); val top = 14.dp.toPx()
         val plotW = size.width - left; val plotH = size.height - bottom - top
@@ -167,7 +167,8 @@ private fun ProfileChart(slots: List<AgpSlot?>) {
         zone(18.0, 20.0, MealZone, 0.07f, "Dinner")
         // Target 3.9–10.0 shaded.
         drawRect(TirInRange.copy(alpha = 0.06f), Offset(left, y(10.0)), Size(plotW, y(3.9) - y(10.0)))
-        for (v in listOf(0.0, 4.0, 8.0, 12.0, 16.0, 20.0)) {
+        val step = if (yHi <= 14.0) 2 else 4
+        for (v in (0..yHi.toInt() step step).map { it.toDouble() }) {
             drawLine(grid, Offset(left, y(v)), Offset(size.width, y(v)), 1f)
             val l = textMeasurer.measure("${v.roundToInt()}", labelStyle)
             drawText(l, topLeft = Offset(left - l.size.width - 4.dp.toPx(), y(v) - l.size.height / 2f))
