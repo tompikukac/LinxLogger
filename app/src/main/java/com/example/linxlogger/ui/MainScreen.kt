@@ -60,6 +60,8 @@ fun MainScreen(
     var showLog by rememberSaveable { mutableStateOf(false) }
     // Settings sub-page (option B): full screen with a back arrow, null = the Settings menu.
     var settingsPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+    // Settings page of this build only (mock build: "Mock data", M19).
+    var flavorPage by rememberSaveable { mutableStateOf(false) }
 
     // M17: while paused and the app is on screen, check every 30 s whether the Linx app has
     // connected a new sensor (resumes by itself; nothing runs while the app is closed).
@@ -95,6 +97,11 @@ fun MainScreen(
         return
     }
 
+    if (flavorPage) {
+        com.example.linxlogger.flavor.FlavorSettingsPage(measurement, onBack = { flavorPage = false })
+        return
+    }
+
     settingsPage?.let { page ->
         SettingsSubPage(page.label, measurement, onBack = { settingsPage = null }) {
             when (page) {
@@ -115,7 +122,8 @@ fun MainScreen(
         topBar = {
             LinxTopBar(
                 title = when (tab) {
-                    Tab.GLUCOSE -> "LinxLogger"
+                    // "LinxLogger Mock" in the mock build (M19), so the two are never confused.
+                    Tab.GLUCOSE -> androidx.compose.ui.res.stringResource(com.example.linxlogger.R.string.app_name)
                     Tab.STATS -> statsPage.label
                     else -> tab.label
                 },
@@ -174,6 +182,7 @@ fun MainScreen(
                 alarmPermissions = alarmPermissions,
                 onOpen = { settingsPage = it },
                 modifier = modifier,
+                extraRows = { com.example.linxlogger.flavor.FlavorSettingsRows(onOpen = { flavorPage = true }) },
             )
         }
     }

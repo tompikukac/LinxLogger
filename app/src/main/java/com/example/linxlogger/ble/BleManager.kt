@@ -1,9 +1,9 @@
 package com.example.linxlogger.ble
 
 import android.content.Context
-import com.example.linxlogger.ble.android.AndroidBluetoothEnvironment
 import com.example.linxlogger.ble.android.AndroidScheduler
 import com.example.linxlogger.ble.android.AndroidWakeLock
+import com.example.linxlogger.flavor.Flavor
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -18,7 +18,8 @@ class BleManager(context: Context) {
 
     private val scheduler = AndroidScheduler()
     private val pollWakeLock = AndroidWakeLock(context, "LinxLogger:poll")
-    private val env = AndroidBluetoothEnvironment(context, scheduler, onNotificationBinder = { uuid ->
+    // The phone's Bluetooth (real build) or the simulated sensor (mock build, M19).
+    private val env = Flavor.bluetooth(context, scheduler, onNotificationBinder = { uuid ->
         // Grab the lock on the binder thread, before the hop to main, so the CPU can't go
         // back to sleep in between (the F003 tick is what wakes us with the screen off).
         if (uuid == BleConstants.LINX_TICK) pollWakeLock.acquire(CgmPoller.WAKE_LOCK_MAX_MS)

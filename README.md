@@ -90,11 +90,13 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - ✅ **One-command server setup** — `server/influx/setup.sh` creates the bucket, one write token per person, Grafana's read token, the datasource and the dashboard, then tests them; running it again changes nothing, and after a disaster it rebuilds everything. `backup.sh` makes a full backup.
 - ✅ **Local test server** — a Docker Compose file with InfluxDB 2.8 and Grafana 10.0.3 (the same versions as on the NAS) for testing on a computer.
 
+### Testing
+- 🧪 **Test mode** — a separate app, **LinxLogger Mock**, that runs on an emulator without Bluetooth or a sensor. A simulated sensor plays repeatable glucose scenarios — normal day, fast rise and fall, lows and highs, gaps and a lost connection, duplicated or broken data, sensor errors, the session ending — chosen in Settings › Mock data, live or sped up (a day in 24 or 4 minutes), with a button to send one reading of your choice (e.g. to trigger an alarm). It installs next to the real app and never mixes with your real readings; uploads from it always go to the user "mock". Checked on an emulator.
+
 ### Planned
 - 🔜 **Daily Google Sheets export** — every night the server copies yesterday's readings and a daily summary (average, time in range, estimated HbA1c, CV) into a Google Sheet, one tab per month.
 - 🔜 **Always-on server** on a Synology NAS at home, using its existing InfluxDB and Grafana (nothing new to run).
 - 🔜 **Upload from anywhere** via Tailscale (private network, HTTPS).
-- 🔜 **Test mode** — a separate "LinxLogger Mock" app that runs on an emulator without a sensor and plays repeatable glucose scenarios (normal day, fast rise/fall, lows and highs, gaps, sensor errors, session end), with a speed-up and a button to add a single reading. Never mixes with real readings.
 - 🔜 **Galaxy Watch 4** — glucose on the watch, sent from the phone (no network needed on the watch): a complication for any watch face, gentle vibration alerts (falling fast, low, no reading), a tile with a 3-hour mini chart, and optionally an own watch face. Greys out when the reading is older than 15 minutes (adjustable in Settings), never shows an old value as current.
 - 🔜 **Extras** — CSV export, optional mg/dL display.
 
@@ -108,8 +110,8 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 
 ## Building
 1. Copy `local.properties.example` to `local.properties` and set `sdk.dir`. `LINX_DEVICE_MAC` is optional (only a last-resort fallback — the app finds the sensor itself). `local.properties` is git-ignored; never commit it.
-2. Build and install: `./gradlew :app:installDebug`
-3. Unit tests: `./gradlew :app:testDebugUnitTest`
+2. Build and install the real app: `./gradlew :app:installRealDebug` (the test app with the simulated sensor: `:app:installMockDebug`)
+3. Unit tests: `./gradlew :app:test` (both builds; the test app adds the scenario tests)
 
 ## Tech
 Kotlin · Jetpack Compose · Android BLE (GATT) · Room · DataStore · WorkManager · Retrofit/OkHttp · foreground service · AlarmManager watchdog.

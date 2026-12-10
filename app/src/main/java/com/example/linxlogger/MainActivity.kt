@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import com.example.linxlogger.flavor.Flavor
 import com.example.linxlogger.ui.MainScreen
 import com.example.linxlogger.ui.theme.LinxLoggerTheme
 
@@ -67,17 +68,6 @@ class MainActivity : ComponentActivity() {
         permissionLauncher.launch(missingPermissions())
     }
 
-    private fun bluetoothPermissions(): Array<String> {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            arrayOf(
-                Manifest.permission.BLUETOOTH_SCAN,
-                Manifest.permission.BLUETOOTH_CONNECT
-            )
-        } else {
-            arrayOf(
-                Manifest.permission.BLUETOOTH,
-                Manifest.permission.ACCESS_FINE_LOCATION
-            )
-        }
-    }
+    /** Bluetooth permissions of this build (none in the mock build, M19). */
+    private fun bluetoothPermissions(): Array<String> = Flavor.bluetoothPermissions()
 }

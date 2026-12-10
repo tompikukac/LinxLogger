@@ -40,6 +40,8 @@ fun SettingsScreen(
     alarmPermissions: AlarmPermissions,
     onOpen: (SettingsPage) -> Unit,
     modifier: Modifier = Modifier,
+    /** Extra rows of this build (the mock build's "Mock data", M19); nothing in the real build. */
+    extraRows: @Composable () -> Unit = {},
 ) {
     val alarmSettings = ui.alarmSettings
     val storage = ui.storage
@@ -83,6 +85,7 @@ fun SettingsScreen(
                 SettingsPage.STORAGE.label,
                 SettingsSummary.storage(storage.raw, storage.hourly),
             ) { onOpen(SettingsPage.STORAGE) }
+            extraRows()
         }
 
         Text(
@@ -96,7 +99,7 @@ fun SettingsScreen(
 
 @Composable
 /** One Settings entry as its own tappable card (2026-12-06, user: separate cards look nicer). */
-private fun MenuRow(title: String, summary: String, problem: Boolean = false, onClick: () -> Unit) {
+internal fun MenuRow(title: String, summary: String, problem: Boolean = false, onClick: () -> Unit) {
     Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

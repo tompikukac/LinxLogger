@@ -1,15 +1,11 @@
 package com.example.linxlogger.service
 
-import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.content.pm.ServiceInfo
-import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import android.util.TypedValue
@@ -21,6 +17,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.example.linxlogger.container
+import com.example.linxlogger.flavor.Flavor
 import com.example.linxlogger.MainActivity
 import com.example.linxlogger.R
 import androidx.compose.ui.graphics.toArgb
@@ -72,8 +69,7 @@ class GlucoseService : Service() {
         )
         ServiceCompat.startForeground(
             this, NOTIFICATION_ID, buildNotification(this, initial),
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
+            Flavor.foregroundServiceType()
         )
 
         controller.ensureStarted()
@@ -147,11 +143,8 @@ class GlucoseService : Service() {
             context.stopService(Intent(context, GlucoseService::class.java))
         }
 
-        fun hasBluetoothPermission(context: Context): Boolean {
-            val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-                Manifest.permission.BLUETOOTH_CONNECT else Manifest.permission.BLUETOOTH
-            return ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
-        }
+        /** The permission the service needs (Bluetooth connect; none in the mock build, M19). */
+        fun hasBluetoothPermission(context: Context): Boolean = Flavor.hasServicePermission(context)
 
         private fun createChannel(context: Context) {
             val channel = NotificationChannel(CHANNEL_ID, "Glucose", NotificationManager.IMPORTANCE_LOW).apply {

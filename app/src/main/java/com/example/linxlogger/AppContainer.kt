@@ -6,8 +6,8 @@ import com.example.linxlogger.alarm.AlarmSettingsStore
 import com.example.linxlogger.alarm.GlucoseAlarms
 import com.example.linxlogger.ble.BleManager
 import com.example.linxlogger.data.AppDatabase
-import com.example.linxlogger.device.DeviceScanner
 import com.example.linxlogger.device.DeviceStore
+import com.example.linxlogger.flavor.Flavor
 import com.example.linxlogger.upload.UploadRepository
 import com.example.linxlogger.upload.UploadStore
 import kotlinx.coroutines.flow.map
@@ -34,7 +34,7 @@ class AppContainer(context: Context) {
         SensorController(
             ble = BleManager(appContext),
             deviceStore = deviceStore,
-            scanner = DeviceScanner(appContext),
+            scanner = Flavor.devices(appContext),
             database = database,
             upload = upload,
         )

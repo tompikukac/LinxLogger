@@ -58,7 +58,9 @@ class UploadRepository(
      * everything still on the phone (InfluxDB overwrites identical points, so nothing is duplicated).
      * Also on first setup: rows may carry an old "uploaded" mark (Nightscout, or upload turned off).
      */
-    suspend fun save(config: UploadConfig) {
+    suspend fun save(entered: UploadConfig) {
+        // Mock build (M19): always the user "mock", so test data never lands in a real user's series.
+        val config = com.example.linxlogger.flavor.Flavor.uploadConfig(entered)
         val previous = store.save(config)
         if (!config.sameTarget(previous)) dao.resetUploads()
         SyncWorker.schedulePeriodic(appContext)

@@ -27,7 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
  * Never pairs/bonds — pairing is the Linx app's job.
  */
 @SuppressLint("MissingPermission")
-class DeviceScanner(context: Context) {
+class DeviceScanner(context: Context) : DeviceSource {
 
     private val tag = "DeviceScanner"
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
@@ -36,10 +36,10 @@ class DeviceScanner(context: Context) {
     private val cgmServiceUuid = ParcelUuid.fromString(BleConstants.CGM_SERVICE)
 
     private val _candidates = MutableStateFlow<List<DeviceCandidate>>(emptyList())
-    val candidates: StateFlow<List<DeviceCandidate>> = _candidates
+    override val candidates: StateFlow<List<DeviceCandidate>> = _candidates
 
     private val _scanning = MutableStateFlow(false)
-    val scanning: StateFlow<Boolean> = _scanning
+    override val scanning: StateFlow<Boolean> = _scanning
 
     /** Seen during the current scan: mac → (rssi, advertises CGM service, name). */
     private val seen = mutableMapOf<String, Triple<Int, Boolean, String?>>()
@@ -47,7 +47,7 @@ class DeviceScanner(context: Context) {
     private val stopRunnable = Runnable { stopScan() }
 
     /** Bonded + currently-connected info only, no scan. Cheap; call before auto-selecting. */
-    fun refreshBonded(): List<DeviceCandidate> {
+    override fun refreshBonded(): List<DeviceCandidate> {
         if (!adapter.isEnabled) return emptyList<DeviceCandidate>().also { _candidates.value = it }
         val connected = bluetoothManager.getConnectedDevices(BluetoothProfile.GATT).map { it.address }.toSet()
         val bonded = adapter.bondedDevices
@@ -78,7 +78,7 @@ class DeviceScanner(context: Context) {
         return all
     }
 
-    fun startScan(durationMs: Long = SCAN_DURATION_MS) {
+    override fun startScan(durationMs: Long) {
         val scanner = adapter.bluetoothLeScanner ?: return Unit.also { refreshBonded() }
         if (_scanning.value) return
         seen.clear()
@@ -96,7 +96,7 @@ class DeviceScanner(context: Context) {
         }
     }
 
-    fun stopScan() {
+    override fun stopScan() {
         handler.removeCallbacks(stopRunnable)
         if (!_scanning.value) return
         try {
@@ -127,7 +127,4 @@ class DeviceScanner(context: Context) {
         }
     }
 
-    private companion object {
-        const val SCAN_DURATION_MS = 10_000L
-    }
 }

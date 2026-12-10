@@ -9,7 +9,7 @@ import com.example.linxlogger.data.AppDatabase
 import com.example.linxlogger.data.ReadingEntity
 import com.example.linxlogger.device.CgmDevice
 import com.example.linxlogger.device.DeviceCandidate
-import com.example.linxlogger.device.DeviceScanner
+import com.example.linxlogger.device.DeviceSource
 import com.example.linxlogger.device.DeviceSelection
 import com.example.linxlogger.device.DeviceStore
 import com.example.linxlogger.device.IdlePolicy
@@ -50,7 +50,7 @@ data class StorageStats(val raw: Int, val hourly: Int)
 class SensorController(
     private val ble: BleManager,
     private val deviceStore: DeviceStore,
-    private val scanner: DeviceScanner,
+    private val scanner: DeviceSource,
     database: AppDatabase,
     private val upload: UploadRepository,
 ) {

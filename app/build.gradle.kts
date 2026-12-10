@@ -33,6 +33,22 @@ android {
         )
     }
 
+    // M19: "real" = the app with the Linx sensor (unchanged); "mock" = a simulated CGM with test
+    // scenarios, installs next to it (own app id, database and settings), no Bluetooth needed.
+    flavorDimensions += "source"
+    productFlavors {
+        create("real") {
+            dimension = "source"
+        }
+        create("mock") {
+            dimension = "source"
+            applicationIdSuffix = ".mock"
+            versionNameSuffix = "-mock"
+            // The mock never uses a real sensor address.
+            buildConfigField("String", "LINX_DEVICE_MAC", "\"AA:BB:CC:DD:EE:FF\"")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
