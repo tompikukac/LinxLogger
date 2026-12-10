@@ -110,11 +110,14 @@ done
 [ "$(curl -s "$INFLUX_URL/health" | jq -r '.status // empty' 2>/dev/null)" = "pass" ] || fail "InfluxDB is not healthy"
 ok "healthy ($(curl -s "$INFLUX_URL/health" | jq -r .version))"
 
-ORG_ID="$(influx GET "/api/v2/orgs?org=$(jq -rn --arg o "$INFLUX_ORG" '$o|@uri')" | jq -r '.orgs[0].id // empty')"
+# A lookup by name answers 404 when nothing has that name (not an empty list).
+http influx_auth "$INFLUX_URL" GET "/api/v2/orgs?org=$(jq -rn --arg o "$INFLUX_ORG" '$o|@uri')"
+case "$HTTP_CODE" in 200) ORG_ID="$(jq -r '.orgs[0].id // empty' <<<"$BODY")" ;; 404) ORG_ID="" ;; *) fail "InfluxDB GET orgs → HTTP $HTTP_CODE (admin token accepted?)" ;; esac
 [ -n "$ORG_ID" ] || fail "organisation '$INFLUX_ORG' not found (check INFLUX_ORG and the admin token)"
 ok "organisation $INFLUX_ORG"
 
-BUCKET_ID="$(influx GET "/api/v2/buckets?orgID=$ORG_ID&name=$(jq -rn --arg b "$INFLUX_BUCKET" '$b|@uri')" | jq -r '.buckets[0].id // empty')"
+http influx_auth "$INFLUX_URL" GET "/api/v2/buckets?orgID=$ORG_ID&name=$(jq -rn --arg b "$INFLUX_BUCKET" '$b|@uri')"
+case "$HTTP_CODE" in 200) BUCKET_ID="$(jq -r '.buckets[0].id // empty' <<<"$BODY")" ;; 404) BUCKET_ID="" ;; *) fail "InfluxDB GET buckets → HTTP $HTTP_CODE" ;; esac
 if [ -n "$BUCKET_ID" ]; then ok "bucket $INFLUX_BUCKET exists"
 elif [ "$CHECK" = 1 ]; then info "would create bucket $INFLUX_BUCKET (kept forever)"
 else
