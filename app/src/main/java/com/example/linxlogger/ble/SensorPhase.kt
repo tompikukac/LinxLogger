@@ -12,6 +12,8 @@ import java.time.format.DateTimeFormatter
 object SensorPhase {
     /** Beyond this a started session without a reading is not called warm-up any more. */
     const val WARM_UP_MAX_MS = 6 * 3_600_000L
+    /** Linx warm-up (the Linx app says 1 hour, 2026-12-10): first reading ≈ session start + 60 min. */
+    const val WARM_UP_MS = 60 * 60_000L
 
     /** Connected to a session that started recently and has no stored reading yet. */
     fun isWarmingUp(state: BleState, session: SessionInfo?, lastReadingMillis: Long?, nowMillis: Long): Boolean {
@@ -21,12 +23,16 @@ object SensorPhase {
         return lastReadingMillis == null || lastReadingMillis < start
     }
 
-    /** "Sensor warming up — started 19:16 (12 min ago)" */
+    /**
+     * "Sensor warming up — first reading around 20:16 (in 38 min)"; once the hour is over
+     * "Sensor warming up — first reading expected since 20:16".
+     */
     fun warmUpText(startMillis: Long, nowMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String {
-        val at = DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(startMillis).atZone(zone))
-        val min = ((nowMillis - startMillis) / 60_000L).coerceAtLeast(0)
-        val ago = if (min < 60) "$min min ago" else "${min / 60} h ${min % 60} min ago"
-        return "Sensor warming up — started $at ($ago)"
+        val ready = startMillis + WARM_UP_MS
+        val at = DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(ready).atZone(zone))
+        if (nowMillis >= ready) return "Sensor warming up — first reading expected since $at"
+        val min = (ready - nowMillis + 59_999L) / 60_000L   // rounded up: never "in 0 min" too early
+        return "Sensor warming up — first reading around $at (in $min min)"
     }
 
     const val NOT_STARTED_TEXT = "New sensor not started yet — start it in the Linx app"

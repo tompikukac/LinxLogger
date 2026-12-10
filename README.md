@@ -37,7 +37,7 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - ✅ **Finds the sensor automatically** — picks the Linx sensor the Linx app is connected to, or the saved one; asks only if it can't decide.
 - ✅ **Sensor picker** — choose a sensor manually from paired and nearby devices.
 - ✅ **Remembers the sensor** and connects on app start.
-- ✅ **Switches to a new sensor automatically** when the Linx app starts using a different one (verified at a real sensor change). While the new sensor isn't started yet the app says "New sensor not started yet — start it in the Linx app" and waits; during warm-up the card, Settings and the notification say "Sensor warming up — started 19:16 (N min ago)" until the first reading arrives.
+- ✅ **Switches to a new sensor automatically** when the Linx app starts using a different one (verified at a real sensor change). While the new sensor isn't started yet the app says "New sensor not started yet — start it in the Linx app" and waits; during the 1-hour warm-up the card, Settings and the notification say "Sensor warming up — first reading around 20:16 (in N min)" until the first reading arrives.
 
 ### Glucose readings
 - ✅ **One reading per minute**, about 5 seconds after the sensor stores it.
