@@ -204,7 +204,72 @@ panels.append({"id": next(pid), "type": "piechart", "title": "Time in ranges (se
       "tooltip": {"mode": "single", "sort": "none"},
       "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False}},
   "description": TIR_DESC})
-# 6 AGP (user 2026-12-07, replaces "time in ranges per day"): same method as the phone's Stats › AGP (Agp.kt):
+# 6 Time in ranges per day (user 2026-12-10, like the phone's Stats › TIR › Per day): the last 14 local days incl.
+# today, one stacked bar each in the five BANDS, % in 3.9–10.0 in the day label. Today and days with < 70 % of their
+# minutes recorded are a second, faded set of fields (the bar chart colours per field, not per bar). Days without a
+# reading come from a zero row each, so they keep their slot. Fixed 14 days, not the time picker.
+DAY_ROWS = ",\n  ".join('{day: date.sub(d: %dd, from: today), b: "ir", n: 0}' % k for k in range(13, -1, -1))
+DAY_KEYS = ["lo", "ir", "mh", "hi", "vh"]   # bottom to top
+PER_DAY_Q = """import "array"
+import "date"
+import "internal/debug"
+import "math"
+import "timezone"
+option location = timezone.location(name: "${tz}")
+today = date.truncate(t: now(), unit: 1d)
+zeros = array.from(rows: [
+  """ + DAY_ROWS + """])
+counts = from(bucket: "${bucket}")
+  |> range(start: date.sub(d: 13d, from: today))
+  |> filter(fn: (r) => r._measurement == "glucose" and r.user == "${user}" and r._field == "mmol")
+  |> map(fn: (r) => ({day: date.truncate(t: r._time, unit: 1d), n: 1,
+       b: if r._value > 13.9 then "vh" else if r._value > 10.0 then "hi" else if r._value > 7.8 then "mh" else if r._value >= 3.9 then "ir" else "lo"}))
+union(tables: [counts, zeros])
+  |> group(columns: ["day", "b"])
+  |> sum(column: "n")
+  |> group()
+  |> pivot(rowKey: ["day"], columnKey: ["b"], valueColumn: "n")
+  |> sort(columns: ["day"])
+  |> map(fn: (r) => {
+""" + "".join("       %s = if exists r.%s then float(v: r.%s) else 0.0\n" % (k, k, k) for k in DAY_KEYS) + """       n = lo + ir + mh + hi + vh
+       minutes = float(v: int(v: date.add(d: 1d, to: r.day)) - int(v: r.day)) / 60000000000.0   // 23/25 h on DST days
+       faded = r.day == today or n < 0.7 * minutes
+       k = if n > 0.0 then 100.0 / n else 0.0
+       mo = date.month(t: r.day)
+       dd = date.monthDay(t: r.day)
+       md = (if mo < 10 then "0" else "") + string(v: mo) + "-" + (if dd < 10 then "0" else "") + string(v: dd)
+       pct = if n > 0.0 then string(v: int(v: math.round(x: (ir + mh) * k))) + " %" else "–"
+       nul = debug.null(type: "float")
+       return {label: md + " · " + pct,
+""" + ",\n".join("         %s: if faded then nul else %s * k, %s_f: if faded then %s * k else nul" % (k, k, k, k) for k in DAY_KEYS) + """}
+     })"""
+BAND_BY_KEY = {k: (n, col) for k, n, _, col in BANDS}
+def day_field(name, display, colour, opacity=100):
+    # The bar chart applies fillOpacity over the colour's own alpha, so fading is done with fillOpacity.
+    return {"matcher": {"id": "byName", "options": name}, "properties": [
+        {"id": "displayName", "value": display}, {"id": "color", "value": {"mode": "fixed", "fixedColor": colour}},
+        {"id": "custom.fillOpacity", "value": opacity}]}
+panels.append({"id": next(pid), "type": "barchart", "title": "Time in ranges per day (last 14 days)", "datasource": DS,
+  "gridPos": {"x": 0, "y": 25, "w": 24, "h": 9},
+  "targets": [target(PER_DAY_Q)],
+  "transformations": [{"id": "organize", "options": {"indexByName": dict(
+      [("label", 0)] + [(k, 1 + i) for i, k in enumerate(DAY_KEYS)] + [(k + "_f", 6 + i) for i, k in enumerate(DAY_KEYS)])}}],
+  "fieldConfig": {"defaults": {"unit": "percent", "decimals": 0, "min": 0, "max": 100,
+      "custom": {"fillOpacity": 100, "lineWidth": 0, "gradientMode": "none", "axisPlacement": "left", "axisLabel": "",
+                 "axisGridShow": True, "hideFrom": {"legend": False, "tooltip": False, "viz": False}}},
+    "overrides": [day_field(k, BAND_BY_KEY[k][0], BAND_BY_KEY[k][1]) for k in DAY_KEYS]
+               + [day_field(k + "_f", BAND_BY_KEY[k][0], BAND_BY_KEY[k][1], 40) for k in DAY_KEYS]},
+  "options": {"xField": "label", "orientation": "vertical", "stacking": "normal", "showValue": "never",
+      "barWidth": 0.8, "groupWidth": 0.7, "barRadius": 0, "fullHighlight": False, "xTickLabelRotation": 0,
+      "xTickLabelSpacing": 0, "legend": {"showLegend": False, "displayMode": "list", "placement": "bottom", "calcs": []},
+      "tooltip": {"mode": "multi", "sort": "none"}},
+  "description": "**Time in ranges per day** for the last 14 days (fixed, not the time picker), like the phone's "
+    "Stats › TIR › Per day. Each bar is one local day, bottom to top: low < 3.9 · in range 3.9–7.8 · mid-high 7.9–10.0 · "
+    "high 10.1–13.9 · very high > 13.9 (on the displayed value).\n\nUnder each bar: the date and the share in "
+    "**3.9–10.0** that day (goal > 70 %). **Faded** = today (still running) or a day with less than 70 % of its "
+    "readings. A day without readings stays empty."})
+
+# 7 AGP (user 2026-12-07, replaces "time in ranges per day"): same method as the phone's Stats › AGP (Agp.kt):
 # local 15-min slots, 5/25/50/75/95th percentiles, a slot needs ≥ 5 readings, circular ±2-slot (±30 min) mean.
 # Its own period (variable agp: 14/30/90 days, like the phone) — the slots are drawn on yesterday's date and the panel
 # shows yesterday 00:00–24:00 (relative time now/d + shift 1d/d; "now/d" alone = today *so far*), whatever the range is.
@@ -236,7 +301,7 @@ def series_override(name, props):
     return {"matcher": {"id": "byFrameRefID" if False else "byName", "options": name}, "properties": props}
 AGP_BAND = "#6F8BC4"
 panels.append({"id": next(pid), "type": "timeseries", "title": "AGP — typical day (last ${agp} days)", "datasource": DS,
-  "gridPos": {"x": 0, "y": 25, "w": 24, "h": 10},
+  "gridPos": {"x": 0, "y": 34, "w": 24, "h": 10},
   "timeFrom": "now/d", "timeShift": "1d/d", "hideTimeOverride": True,
   "targets": [target(AGP_Q)],
   "transformations": [{"id": "renameByRegex", "options": {"regex": "^_value (.*)$", "renamePattern": "$1"}}],
@@ -313,9 +378,9 @@ panels.append({"id": next(pid), "type": "table", "title": "Share, time per day a
 
 # Status (bottom): how complete the data is
 panels.append({"id": next(pid), "type": "row", "title": "Status", "collapsed": False, "panels": [],
-  "gridPos": {"x": 0, "y": 35, "w": 24, "h": 1}})
+  "gridPos": {"x": 0, "y": 44, "w": 24, "h": 1}})
 panels.append({"id": next(pid), "type": "stat", "title": "Data (selected period)", "datasource": DS,
-  "gridPos": {"x": 0, "y": 36, "w": 8, "h": 4},
+  "gridPos": {"x": 0, "y": 45, "w": 8, "h": 4},
   "targets": [target(STATS_HEAD + stats_q + '\n  |> keep(columns: ["readings", "coverage"])')],
   "fieldConfig": {"defaults": {"color": {"mode": "thresholds"}, "thresholds": thr([{"color": "#D7B4C4", "value": None}])},
     "overrides": [
@@ -328,7 +393,7 @@ panels.append({"id": next(pid), "type": "stat", "title": "Data (selected period)
 
 # Last reading (small, in Status — user 2026-12-07)
 panels.append({"id": next(pid), "type": "stat", "title": "Last reading", "datasource": DS,
-  "gridPos": {"x": 8, "y": 36, "w": 4, "h": 4},
+  "gridPos": {"x": 8, "y": 45, "w": 4, "h": 4},
   "targets": [target('from(bucket: "${bucket}")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == "glucose" and r.user == "${user}" and r._field == "mmol")\n  |> last()\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: int(v: now()) - int(v: r._time)) / 60000000000.0}))')],
   "fieldConfig": {"defaults": {"unit": "m", "decimals": 0, "displayName": "ago", "color": {"mode": "thresholds"},
       "thresholds": thr([{"color": "#669664", "value": None}, {"color": "#E3C9A0", "value": 6}, {"color": "#E2A6A6", "value": 20}])}, "overrides": []},

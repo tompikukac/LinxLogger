@@ -940,6 +940,327 @@
     },
     {
       "id": 9,
+      "type": "barchart",
+      "title": "Time in ranges per day (last 14 days)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "linxlogger-influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "linxlogger-influxdb"
+          },
+          "query": "import \"array\"\nimport \"date\"\nimport \"internal/debug\"\nimport \"math\"\nimport \"timezone\"\noption location = timezone.location(name: \"${tz}\")\ntoday = date.truncate(t: now(), unit: 1d)\nzeros = array.from(rows: [\n  {day: date.sub(d: 13d, from: today), b: \"ir\", n: 0},\n  {day: date.sub(d: 12d, from: today), b: \"ir\", n: 0},\n  {day: date.sub(d: 11d, from: today), b: \"ir\", n: 0},\n  {day: date.sub(d: 10d, from: today), b: \"ir\", n: 0},\n  {day: date.sub(d: 9d, from: today), b: \"ir\", n: 0},\n  {day: date.sub(d: 8d, from: today), b: \"ir\", n: 0},\n  {day: date.sub(d: 7d, from: today), b: \"ir\", n: 0},\n  {day: date.sub(d: 6d, from: today), b: \"ir\", n: 0},\n  {day: date.sub(d: 5d, from: today), b: \"ir\", n: 0},\n  {day: date.sub(d: 4d, from: today), b: \"ir\", n: 0},\n  {day: date.sub(d: 3d, from: today), b: \"ir\", n: 0},\n  {day: date.sub(d: 2d, from: today), b: \"ir\", n: 0},\n  {day: date.sub(d: 1d, from: today), b: \"ir\", n: 0},\n  {day: date.sub(d: 0d, from: today), b: \"ir\", n: 0}])\ncounts = from(bucket: \"${bucket}\")\n  |> range(start: date.sub(d: 13d, from: today))\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"mmol\")\n  |> map(fn: (r) => ({day: date.truncate(t: r._time, unit: 1d), n: 1,\n       b: if r._value > 13.9 then \"vh\" else if r._value > 10.0 then \"hi\" else if r._value > 7.8 then \"mh\" else if r._value >= 3.9 then \"ir\" else \"lo\"}))\nunion(tables: [counts, zeros])\n  |> group(columns: [\"day\", \"b\"])\n  |> sum(column: \"n\")\n  |> group()\n  |> pivot(rowKey: [\"day\"], columnKey: [\"b\"], valueColumn: \"n\")\n  |> sort(columns: [\"day\"])\n  |> map(fn: (r) => {\n       lo = if exists r.lo then float(v: r.lo) else 0.0\n       ir = if exists r.ir then float(v: r.ir) else 0.0\n       mh = if exists r.mh then float(v: r.mh) else 0.0\n       hi = if exists r.hi then float(v: r.hi) else 0.0\n       vh = if exists r.vh then float(v: r.vh) else 0.0\n       n = lo + ir + mh + hi + vh\n       minutes = float(v: int(v: date.add(d: 1d, to: r.day)) - int(v: r.day)) / 60000000000.0   // 23/25 h on DST days\n       faded = r.day == today or n < 0.7 * minutes\n       k = if n > 0.0 then 100.0 / n else 0.0\n       mo = date.month(t: r.day)\n       dd = date.monthDay(t: r.day)\n       md = (if mo < 10 then \"0\" else \"\") + string(v: mo) + \"-\" + (if dd < 10 then \"0\" else \"\") + string(v: dd)\n       pct = if n > 0.0 then string(v: int(v: math.round(x: (ir + mh) * k))) + \" %\" else \"–\"\n       nul = debug.null(type: \"float\")\n       return {label: md + \" · \" + pct,\n         lo: if faded then nul else lo * k, lo_f: if faded then lo * k else nul,\n         ir: if faded then nul else ir * k, ir_f: if faded then ir * k else nul,\n         mh: if faded then nul else mh * k, mh_f: if faded then mh * k else nul,\n         hi: if faded then nul else hi * k, hi_f: if faded then hi * k else nul,\n         vh: if faded then nul else vh * k, vh_f: if faded then vh * k else nul}\n     })",
+          "refId": "A"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "label": 0,
+              "lo": 1,
+              "ir": 2,
+              "mh": 3,
+              "hi": 4,
+              "vh": 5,
+              "lo_f": 6,
+              "ir_f": 7,
+              "mh_f": 8,
+              "hi_f": 9,
+              "vh_f": 10
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 0,
+          "min": 0,
+          "max": 100,
+          "custom": {
+            "fillOpacity": 100,
+            "lineWidth": 0,
+            "gradientMode": "none",
+            "axisPlacement": "left",
+            "axisLabel": "",
+            "axisGridShow": true,
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "lo"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Low < 3.9"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#77A5A1"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ir"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "In range 3.9–7.8"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#669664"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "mh"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Mid-high 7.9–10.0"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#B5A671"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "hi"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "High 10.1–13.9"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#B57B7C"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "vh"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Very high > 13.9"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#E0353F"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "lo_f"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Low < 3.9"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#77A5A1"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 40
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ir_f"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "In range 3.9–7.8"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#669664"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 40
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "mh_f"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Mid-high 7.9–10.0"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#B5A671"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 40
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "hi_f"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "High 10.1–13.9"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#B57B7C"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 40
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "vh_f"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Very high > 13.9"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#E0353F"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 40
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "xField": "label",
+        "orientation": "vertical",
+        "stacking": "normal",
+        "showValue": "never",
+        "barWidth": 0.8,
+        "groupWidth": 0.7,
+        "barRadius": 0,
+        "fullHighlight": false,
+        "xTickLabelRotation": 0,
+        "xTickLabelSpacing": 0,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "description": "**Time in ranges per day** for the last 14 days (fixed, not the time picker), like the phone's Stats › TIR › Per day. Each bar is one local day, bottom to top: low < 3.9 · in range 3.9–7.8 · mid-high 7.9–10.0 · high 10.1–13.9 · very high > 13.9 (on the displayed value).\n\nUnder each bar: the date and the share in **3.9–10.0** that day (goal > 70 %). **Faded** = today (still running) or a day with less than 70 % of its readings. A day without readings stays empty."
+    },
+    {
+      "id": 10,
       "type": "timeseries",
       "title": "AGP — typical day (last ${agp} days)",
       "datasource": {
@@ -948,7 +1269,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 25,
+        "y": 34,
         "w": 24,
         "h": 10
       },
@@ -1099,7 +1420,7 @@
       "description": "**AGP — Ambulatory Glucose Profile**: all days of the chosen period laid over one day, to show your *typical* day. Thick line = **median** (half of the readings at that time of day were higher, half lower); dark band = the middle half of the readings (**25–75 %**); light band = **5–95 %** (all but the most unusual).\n\nA narrow band = the same every day; a wide band = that time of day varies a lot. Dashed lines: 3.0 (very low), 3.9 (low), 10.0 (high).\n\nPeriod: the **AGP days** selector at the top (14 / 30 / 90 days, like the phone; 14 days is the clinical minimum). Same method as the phone's Stats › AGP: 15-minute slots, ±30 min smoothing, a slot needs ≥ 5 readings."
     },
     {
-      "id": 10,
+      "id": 11,
       "type": "table",
       "title": "Share, time per day and goals",
       "datasource": {
@@ -1340,20 +1661,20 @@
       "description": "**Time in ranges** over the dashboard's time range. Bands top to bottom: very high > 13.9 · high 10.1–13.9 · mid-high 7.9–10.0 · in range 3.9–7.8 · low < 3.9 — the phone's 24 h card bands plus very high. On the displayed (1-decimal) value, like the app.\n\nConsensus goals: **3.9–10.0 > 70 %** (in range + mid-high), below 3.9 < 4 %, above 10.0 < 25 %, above 13.9 < 5 %.\n\n**Per day** = the share as hours and minutes of an average day."
     },
     {
-      "id": 11,
+      "id": 12,
       "type": "row",
       "title": "Status",
       "collapsed": false,
       "panels": [],
       "gridPos": {
         "x": 0,
-        "y": 35,
+        "y": 44,
         "w": 24,
         "h": 1
       }
     },
     {
-      "id": 12,
+      "id": 13,
       "type": "stat",
       "title": "Data (selected period)",
       "datasource": {
@@ -1362,7 +1683,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 36,
+        "y": 45,
         "w": 8,
         "h": 4
       },
@@ -1467,7 +1788,7 @@
       "description": "Readings in the time range and the share of its minutes with a reading (one per minute). Below 70 % the statistics above are less reliable (the phone's rule)."
     },
     {
-      "id": 13,
+      "id": 14,
       "type": "stat",
       "title": "Last reading",
       "datasource": {
@@ -1476,7 +1797,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 36,
+        "y": 45,
         "w": 4,
         "h": 4
       },
