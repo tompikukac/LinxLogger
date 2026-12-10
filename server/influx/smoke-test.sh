@@ -5,7 +5,15 @@
 # Never prints a token.
 set -euo pipefail
 cd "$(dirname "$0")"
+# Keep an admin token setup.sh asked for (not stored in .env); ask if run on its own.
+admin_from_env="${INFLUX_ADMIN_TOKEN:-}"
 set -a; . ./.env; set +a
+INFLUX_ADMIN_TOKEN="${INFLUX_ADMIN_TOKEN:-$admin_from_env}"
+if [ -z "$INFLUX_ADMIN_TOKEN" ]; then
+  read -r -s -p "  InfluxDB all-access token (hidden, for the clean-up): " INFLUX_ADMIN_TOKEN </dev/tty; echo
+fi
+# Tokens reach curl through its config on stdin, never on the command line.
+auth() { local s="Authorization: Token $1"; s="${s//\\/\\\\}"; printf 'header = "%s"\n' "${s//\"/\\\"}"; }
 
 pass=0; failed=0
 check() { if [ "$2" = "$3" ]; then printf '  ✓ %s\n' "$1"; pass=$((pass + 1)); else printf '  ✗ %s (expected %s, got %s)\n' "$1" "$3" "$2"; failed=$((failed + 1)); fi; }
@@ -21,11 +29,11 @@ ts=$(( $(date +%s) * 1000 - 60000 ))
 point="glucose,user=smoke-test sgv_mgdl=92i,mmol=5.1,direction=\"Flat\",status=0i,warning=0i $ts"
 
 write() {   # write TOKEN → HTTP code
-  curl -s -o /dev/null -w '%{http_code}' -X POST "$INFLUX_URL/api/v2/write?org=$org_q&bucket=$bucket_q&precision=ms" \
-    -H "Authorization: Token $1" -H 'Content-Type: text/plain; charset=utf-8' --data-binary "$point"
+  auth "$1" | curl -s -K - -o /dev/null -w '%{http_code}' -X POST "$INFLUX_URL/api/v2/write?org=$org_q&bucket=$bucket_q&precision=ms" \
+    -H 'Content-Type: text/plain; charset=utf-8' --data-binary "$point"
 }
 count() {   # number of smoke-test points (read token)
-  curl -s -X POST "$INFLUX_URL/api/v2/query?org=$org_q" -H "Authorization: Token $INFLUX_READ_TOKEN" \
+  auth "$INFLUX_READ_TOKEN" | curl -s -K - -X POST "$INFLUX_URL/api/v2/query?org=$org_q" \
     -H 'Accept: application/csv' -H 'Content-Type: application/vnd.flux' \
     --data "from(bucket: \"$INFLUX_BUCKET\") |> range(start: -1h)
       |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"smoke-test\" and r._field == \"sgv_mgdl\")
@@ -41,8 +49,8 @@ code="$(write "$INFLUX_READ_TOKEN")"; [ "$code" = 401 ] || [ "$code" = 403 ] && 
 check "read token cannot write" "$code" refused
 
 # Clean up with the admin token.
-code="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$INFLUX_URL/api/v2/delete?org=$org_q&bucket=$bucket_q" \
-  -H "Authorization: Token $INFLUX_ADMIN_TOKEN" -H 'Content-Type: application/json' \
+code="$(auth "$INFLUX_ADMIN_TOKEN" | curl -s -K - -o /dev/null -w '%{http_code}' -X POST "$INFLUX_URL/api/v2/delete?org=$org_q&bucket=$bucket_q" \
+  -H 'Content-Type: application/json' \
   --data "$(jq -nc '{start: "1970-01-01T00:00:00Z", stop: "2100-01-01T00:00:00Z",
                      predicate: "_measurement=\"glucose\" AND \"user\"=\"smoke-test\""}')")"
 check "test point deleted" "$code" 204
