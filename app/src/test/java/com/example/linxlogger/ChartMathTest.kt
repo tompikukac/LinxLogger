@@ -112,4 +112,16 @@ class ChartMathTest {
         assertEquals(2 * 60_000L, ChartMath.downsampleBucketMs(48 * h))
         assertEquals(5 * 60_000L, ChartMath.downsampleBucketMs(7 * 24 * h))
     }
+
+    @Test fun nearestPointToATap() {
+        val m = 60_000L
+        val pts = listOf(0L to 5.0, m to 5.5, 2 * m to 6.0, 10 * m to 7.0)
+        assertEquals(m to 5.5, ChartMath.nearest(pts, m + 20_000, m))
+        assertEquals(2 * m to 6.0, ChartMath.nearest(pts, m + 40_000, m))
+        assertEquals(0L to 5.0, ChartMath.nearest(pts, -30_000, m))         // before the first
+        assertEquals(10 * m to 7.0, ChartMath.nearest(pts, 10 * m + 50_000, m)) // after the last
+        assertEquals(m to 5.5, ChartMath.nearest(pts, m + 30_000, m))       // tie → older
+        assertEquals(null, ChartMath.nearest(pts, 6 * m, m))                // inside a gap
+        assertEquals(null, ChartMath.nearest(emptyList(), 0, m))
+    }
 }

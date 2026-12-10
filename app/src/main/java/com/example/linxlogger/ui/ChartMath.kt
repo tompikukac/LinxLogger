@@ -1,6 +1,7 @@
 package com.example.linxlogger.ui
 
 import java.util.TimeZone
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -100,6 +101,18 @@ object ChartMath {
         timeTicksMinutes(startMs, endMs, 24 * 60, zone).filter { it in (startMs + 1) until endMs }
 
     private fun ceilDiv(a: Long, b: Long): Long = -Math.floorDiv(-a, b)
+
+    /**
+     * The point closest in time to [t] (input oldest first), or null if none is within [maxDistMs]
+     * (e.g. a tap into a gap). Ties go to the older point.
+     */
+    fun nearest(points: List<Pair<Long, Double>>, t: Long, maxDistMs: Long): Pair<Long, Double>? {
+        if (points.isEmpty()) return null
+        var lo = 0; var hi = points.size - 1
+        while (lo < hi) { val mid = (lo + hi) / 2; if (points[mid].first < t) lo = mid + 1 else hi = mid }
+        val best = listOfNotNull(points.getOrNull(lo - 1), points[lo]).minByOrNull { abs(it.first - t) }!!
+        return best.takeIf { abs(it.first - t) <= maxDistMs }
+    }
 
     /**
      * Averages points per [bucketMs] (time = bucket's mean time), so a 14-day chart draws ~4 000

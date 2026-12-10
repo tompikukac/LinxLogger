@@ -8,6 +8,8 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
@@ -64,7 +66,8 @@ private const val PLOT_RIGHT_DP = 12
 /**
  * Glucose line chart (mmol/L) of [viewport] within the last 14 days, target range shaded, line
  * coloured by range. Pinch to zoom (1 h – 14 d), drag sideways to move back in time, double-tap to
- * reset — vertical drags are left to the page's scrolling.
+ * reset — vertical drags are left to the page's scrolling. A tap (no movement) shows the reading
+ * closest in time in a small popup; tapping it again, into a gap or double-tapping hides it.
  */
 @Composable
 fun GlucoseChart(
@@ -119,13 +122,38 @@ fun GlucoseChart(
     val currentNow by rememberUpdatedState(nowMs)
     val change by rememberUpdatedState(onViewportChange)
     val reset by rememberUpdatedState(onReset)
+    val currentAll by rememberUpdatedState(all)
+    val currentStart by rememberUpdatedState(startMs)
+    val currentSpan by rememberUpdatedState(spanMs)
+    // Tapped reading (its time); follows the line while dragging/zooming, hidden when out of view.
+    var selectedMs by remember { mutableStateOf<Long?>(null) }
+    val selected = selectedMs?.let { ChartMath.nearest(all, it, 0) }?.takeIf { it.first in startMs..endMs }
+    val popupStyle = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold)
+    val popupTimeStyle = TextStyle(fontSize = 11.sp)
+    val markerColor = MaterialTheme.colorScheme.onSurface
 
     // No card of its own: it sits in the readings card with its buttons (GlucoseScreen).
     Box(modifier = modifier.fillMaxWidth()) {
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(Unit) { detectTapGestures(onDoubleTap = { reset() }) }
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onDoubleTap = { selectedMs = null; reset() },
+                        onTap = { pos ->
+                            val left = PLOT_LEFT_DP.dp.toPx()
+                            val plotW = (size.width - left - PLOT_RIGHT_DP.dp.toPx()).coerceAtLeast(1f)
+                            val frac = (pos.x - left) / plotW
+                            val hit = if (frac !in 0f..1f) null else {
+                                val t = currentStart + (frac * currentSpan).toLong()
+                                // Within ~24 dp of the finger, at least 1½ min (one reading either side).
+                                val tolerance = maxOf((24.dp.toPx() / plotW * currentSpan).toLong(), 90_000L)
+                                ChartMath.nearest(currentAll, t, tolerance)
+                            }
+                            selectedMs = if (hit == null || hit.first == selectedMs) null else hit.first
+                        },
+                    )
+                }
                 .pointerInput(Unit) {
                     val left = PLOT_LEFT_DP.dp.toPx()
                     val right = PLOT_RIGHT_DP.dp.toPx()
@@ -269,6 +297,31 @@ fun GlucoseChart(
                     }
                     if (mids.isEmpty() && !leftShown) tag(leftText, leftGutter + pad)
                 }
+            }
+
+            // Tapped reading: marker line + ring, popup with value and time above the point
+            // (below it when there's no room), kept inside the chart.
+            selected?.let { (t, v) ->
+                val px = x(t); val py = y(v).coerceIn(0f, plotH)
+                val range = GlucoseRange.of(v)
+                drawLine(markerColor.copy(alpha = 0.5f), Offset(px, 0f), Offset(px, plotH), strokeWidth = 1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 2.dp.toPx())))
+                drawCircle(markerColor, radius = 6.dp.toPx(), center = Offset(px, py))
+                drawCircle(lineColor(range), radius = 4.5.dp.toPx(), center = Offset(px, py))
+
+                val fg = onRangeColor(range)
+                val value = textMeasurer.measure(v.mmolText() + " mmol/L", popupStyle.copy(color = fg))
+                val sameDay = tagDateFmt.format(Date(t)) == tagDateFmt.format(Date(nowMs))
+                val whenText = (if (sameDay) "" else tagDateFmt.format(Date(t)) + " " + dayFmt.format(Date(t)) + " ") + timeFmt.format(Date(t))
+                val time = textMeasurer.measure(whenText, popupTimeStyle.copy(color = fg))
+                val pad = 6.dp.toPx(); val gap = 10.dp.toPx()
+                val w = maxOf(value.size.width, time.size.width) + 2 * pad
+                val h = value.size.height + time.size.height + 2 * pad
+                val bx = (px - w / 2).coerceIn(leftGutter, size.width - w)
+                val by = if (py - gap - h >= 0f) py - gap - h else (py + gap).coerceAtMost(plotH - h)
+                drawRoundRect(rangeColor(range), Offset(bx, by), Size(w, h), CornerRadius(6.dp.toPx()))
+                drawText(value, topLeft = Offset(bx + (w - value.size.width) / 2, by + pad))
+                drawText(time, topLeft = Offset(bx + (w - time.size.width) / 2, by + pad + value.size.height))
             }
         }
     }
