@@ -120,6 +120,13 @@ Response `06 00 <req op> <code>`: 01 success, 02 op not supported, 03 invalid op
 - `local.properties.example` is committed as a template for teammates
 - **Never hardcode the MAC in source files**
 
+## Development workflow
+(Added 2026-12-10 with M19/M20; the flavor and watch parts apply once those milestones exist.)
+- **Primary:** the real phone and the real Galaxy Watch 4 over **wireless debugging**, with the real Linx CGM (`realDebug`). Pair once per device: Developer options › Wireless debugging › "Pair device with pairing code" ⇒ `adb pair <ip>:<pair-port>`, then `adb connect <ip>:<port>` (Galaxy Watch: Developer options › ADB debugging + Wireless debugging, same steps). With phone + watch (+ emulators) attached, **always pass `-s <serial>`** (`adb devices -l` to list) — otherwise adb refuses or picks the wrong one.
+- **Repeatable testing:** emulators with the **mock flavor** (M19) — a phone emulator paired with a Wear OS emulator through Android Studio's pairing assistant (Device Manager › pair Wear OS) for the watch pipeline and the scenarios. Never use the mock flavor to judge BLE behaviour.
+- **Picking the flavor (after M19):** Android Studio › Build Variants `realDebug` / `mockDebug`, or `./gradlew :app:installRealDebug` / `:app:installMockDebug` (both can be installed at once). How to run each scenario: to be written when M19 is done.
+- **Watch checks without waiting:** the phone's debug action "Push test reading to watch" (M20a) sends a reading immediately.
+
 ## Project Structure
 ```
 LinxLogger/
@@ -376,7 +383,7 @@ Done 2026-12-04, verified on device (Samsung, One UI 7, Android 15).
 - Phone reboot verified 2026-12-05: the service started by itself after boot. No retention/pruning yet (~1 440 rows/day ≈ 0.2 MB/day — negligible).
 
 ### Roadmap (restructured 2026-12-04; M12a/M12b/M13 moved after M15 on 2026-12-05)
-Order and dependencies — **the table is in execution order: M11 → M14 → M15 → M12a → M12b → M13 → M16** (IDs kept). **Start a milestone only when the user explicitly asks for it.** The test track **T** is independent and runs alongside any milestone.
+Order and dependencies — **the table is in execution order: M11 → M14 → M15 → M12a → M19 → M12b → M13 → M20a → M20b → M20c → (M20d) → M16** (IDs kept — M19/M20 are new labels, not a renumbering; added 2026-12-10). **Start a milestone only when the user explicitly asks for it.** The test track **T** is independent and runs alongside any milestone.
 
 | # | Milestone | Depends on | Why this order |
 |---|---|---|---|
@@ -387,12 +394,17 @@ Order and dependencies — **the table is in execution order: M11 → M14 → M1
 | M14 | Code refactor | M10b, M11 | Refactor once the upload and alarm code exist, so they are covered too (the InfluxDB uploader, M12a, is built on the refactored code); makes T4 possible |
 | M15 | ✅ UI review & refactor (done 2026-12-07) | M9, M14 | Long-range history needs M9 aggregates; built on the cleaned-up state APIs |
 | M12a | App → InfluxDB upload + local InfluxDB/Grafana test stack + reproducible `setup.sh` | M10b, M15 | Moved after M15 (user, 2026-12-05); reuses the user's existing NAS stack; everything verified on the notebook first with the same versions (MS1–MS3) |
+| M19 | Mock data source + test scenarios (`mock` / `real` product flavors, simulated CGM, scenario engine; added 2026-12-10) | M3, M14 | Logically right after the BLE reader (M1–M3); all of those are done, so it is the **next** milestone. Later features (watch, alarms, charts) are tested on emulators with it |
 | M12b | Deploy to the Synology NAS (existing InfluxDB/Grafana, no new containers) | M12a | Always-on server instead of the notebook, same `setup.sh` (MS4) |
 | M13 | Remote server access via Tailscale | M12b | Same upload, reachable from anywhere, phone behind double NAT (MS5) |
+| M20a | Watch: complication (SHORT_TEXT / LONG_TEXT / RANGED_VALUE) + Data Layer push + `shared`/`wear` modules (added 2026-12-10) | M6, M19 | Needs the background service (the phone keeps reading and pushing); M19 makes the watch pipeline testable on a phone + Wear OS emulator pair. Placed after the server work (M12b/M13, already agreed order) — could be pulled forward, it doesn't depend on the server |
+| M20b | Watch: alerts with haptics (falling fast, low, no reading) | M20a, M11 | Builds on M11's alarm logic and settings |
+| M20c | Watch: Tile (value, trend, delta, age, 3 h sparkline) | M20a | Same payload as the complication |
+| M20d | Watch: own watch face (Watch Face Format XML, optional) | M20a | Optional; only a host for the complication |
 | M16 | Extras: CSV export, mg/dL toggle | M15 | Lowest priority |
 | M17 | Long pause / stopped using the sensor (added 2026-12-07; implemented 2026-12-07) | M5, M6, M11 | Independent of the server; started before M12a (user, 2026-12-07) so the sensor end on 10 Dec can test it |
 | M18 | Daily export InfluxDB → Google Sheets (added 2026-12-07, user's spec) | M12a (M12b for the NAS) | Needs readings in InfluxDB first. Order not decided yet |
-| T | Testing track (independent) | — | Run any time; items unlock as milestones land |
+| T | Testing track (independent) | — | Run any time; items unlock as milestones land (M19 makes many of them repeatable on an emulator) |
 
 ### M9 — Data Retention & Downsampling (implemented 2026-12-04, **revised 2026-12-06**, verified with on-device tests)
 Keep the database bounded while keeping full detail where it matters.
@@ -533,6 +545,28 @@ Server plan MS1–MS3 (option A, decided 2026-12-05). The app writes straight in
 
 **Done when (MS3):** on the notebook, `docker compose -f docker-compose.local.yml up -d` + `./setup.sh` brings up InfluxDB/Grafana with the bucket, tokens, datasource and dashboard from nothing; the phone uploads to the local InfluxDB (history + live readings, ~1 min latency, no duplicates after a re-sync); the Grafana dashboard shows them in mmol/L; a backlog with old timestamps arrives; wrong token ⇒ clear error on the phone; `setup.sh` a second time changes nothing.
 
+### M19 — Mock Data Source + Test Scenarios (planned 2026-12-10, user's spec, not started)
+**Goal:** the whole app testable on a plain emulator (no Bluetooth, no Linx CGM, no MAC) with repeatable synthetic glucose data. **Real-device work with the real CGM stays the primary workflow** — the mock is only for repeatable testing. Placement: logically right after the BLE reader (M1–M3); since those are done it is the next milestone, before the watch (M20), which is tested with it.
+
+**Design (proposal — confirm when starting):**
+- **Source behind an interface:** the glucose source is already an interface boundary since M14 — `GattClient` + `BluetoothEnvironment` (`ble/Platform.kt`). The mock implements them as a **simulated CGM peripheral** (`FakeCgmPeripheral`): answers reads of `2AAA` / `2AAB` / `2AA9`, accepts CCCD writes, answers RACP `01 03 01 <offset>` with `2AA7` notifications + `06 00 01 01`/`06`, sends the `F003` tick each minute, reports the link as up. Then `CgmConnection`, `CgmPoller`, RACP, **`CgmParser` + CRC**, Room, trend, delta, alarms, notification and upload all run unchanged — the spec's "same raw byte format, so the parser is exercised" for free. (A higher-level `GlucoseSource` interface that hands over `GlucoseReading`s would skip the parser and the poller — not proposed.) The same fake replaces the hand-written GATT fakes in `CgmConnectionTest` where useful.
+- **Product flavors** (dimension `source`): `real` = today's app, unchanged; `mock` = `applicationIdSuffix ".mock"`, app name "LinxLogger Mock", installs next to the real app with its **own DB, DataStore and settings** (separate app id ⇒ test data never mixes with real readings). Mock code only in `src/mock/` (real build never contains it); `AppContainer` gets the platform implementations from a flavor-specific factory. The mock manifest removes the Bluetooth permissions (`tools:node="remove"`) and needs a foreground-service type other than `connectedDevice` (that one requires a granted Bluetooth permission on Android 14+) — e.g. `specialUse`, to decide. `LINX_DEVICE_MAC` not needed in mock; device picker skipped (a fixed fake sensor `LinX-MOCK`).
+- **Upload in the mock flavor:** off by default; it must never write into the real InfluxDB user — proposal: the mock forces user name `mock` (or refuses a target that equals the real app's). The local test stack (M12a) is the place to try it.
+- **Scenario engine** (pure, seeded, deterministic — same seed ⇒ same bytes): produces per minute (time offset, mg/dL, status/cal-temp/warning octets), encoded as real `2AA7` records with CRC. Scenarios:
+  1. normal day, slow drift (meal bumps, night plateau)
+  2. fast rise and fast fall (trend arrows ⇈/⇊, 15-min change bands)
+  3. lows and highs crossing the thresholds (3.0 / 3.9 / 7.8 / 10.0 / 13.0 bands, alarms incl. hysteresis)
+  4. gap with no readings (stale grey card, signal-loss alarm, "N min missing" rows, backfill when it ends)
+  5. duplicate and out-of-order records (dedup by the Room PK, gap rows stay correct)
+  6. sensor error / session ended (severe status bits ⇒ greyed value, frozen alarms; session stopped / run time over ⇒ `SessionEnded`, M17 pause)
+  plus CRC-broken records (must be dropped).
+- **Speed multiplier:** all app logic uses wall-clock time (staleness, alarms, charts), and a reading's time is session start + offset — so "1 reading per second" can't run ahead of now. Proposal: **fast mode = replay into the past** — the fake session starts N hours ago and the CGM releases its stored minutes at ×N speed until it reaches now, then 1 per minute (exercises backfill, charts, stats, alarms on the latest reading). A true virtual clock would need an injectable `Clock` through the whole app — only if really needed.
+- **Mock control screen** (mock flavor only, e.g. Settings › Mock data): scenario dropdown, seed, speed, restart session, **"Inject reading"** (value in mmol/L + optional status bits, delivered as the next record).
+
+**Testing:** unit tests run each scenario through the pipeline (fake scheduler + `FakeCgmPeripheral` + parser + in-memory store) and assert trend, 15-min change, gap detection and dedup; `./gradlew :app:testRealDebugUnitTest` / `testMockDebugUnitTest` (task names change with flavors — update the Conventions line and README "Building" when this lands). The mock flavor must run on a plain emulator with Bluetooth unavailable.
+**Document when done (in this file, "Development workflow"):** how to pick the flavor (Build Variants / `./gradlew :app:installMockDebug`) and how to run each scenario.
+**Done when:** `mockDebug` runs on a stock emulator and shows each scenario correctly (card colours, arrows, change, gaps, alarms, session end); the real flavor is byte-for-byte unchanged in behaviour (`realDebug` verified on the phone); scenario tests pass in CI-style `./gradlew test`.
+
 ### M12b — Deploy to the Synology NAS
 Server plan MS4. Same repo, same `setup.sh`, Synology values in `.env` — **no new containers**, only configuration in the existing InfluxDB 2.8 + Grafana 10.0.3.
 - **Check first:** InfluxDB/Grafana container names, the Grafana provisioning folder path on the NAS, an InfluxDB admin (all-access) token, the Grafana restart policy.
@@ -550,6 +584,30 @@ Server plan MS5. Upload from anywhere, not only at home: the server joins a **Ta
 - Notes: Android allows **one VPN at a time** (conflicts with other VPN apps); Tailscale must stay allowed in the background; MagicDNS must be on for `ts.net` names.
 - Grafana can be exposed the same way (`tailscale serve` on another port/path) to view dashboards away from home.
 - **Done when (MS5):** away from home on mobile data (double NAT), readings arrive in InfluxDB/Grafana within ~1 min; with Tailscale off, readings wait and arrive after it's turned on again.
+
+### M20 — Galaxy Watch 4 (Wear OS) (planned 2026-12-10, user's spec, not started)
+**Goal:** glucose on a Galaxy Watch 4. The phone stays the **only BLE reader** and pushes each new reading over the **Wearable Data Layer** (`play-services-wearable`) — the watch needs no network and no Tailscale. Depends on the background service (M6: the phone keeps reading and pushing) and is tested on emulators with M19.
+`Linx CGM → LinxLogger (phone) → Wearable Data Layer → watch module`
+**Out of scope:** a full watch app with history — Grafana covers that.
+
+**Repo structure (same repo, same Gradle build):**
+- `app/` — phone app (BLE, service, storage, upload) + the Data Layer sender
+- `wear/` — watch side: complication data source, alerts, tile
+- `watchface/` — optional, pure Watch Face Format XML package, no code (M20d)
+- `shared/` — small module with the data model used by both (payload, encode/decode, and the pure display rules that must match the phone: mmol/L conversion, `GlucoseRange` bands, trend directions)
+- **Signing in one place**, keystores + passwords git-ignored (e.g. `keystore.properties`, never committed). Phone and watch apps need the **same applicationId and signing key** for the Data Layer to connect them — `wear` uses `com.example.linxlogger` too, and gets the same `mock`/`real` flavors (the `.mock` phone app pairs with the `.mock` watch app). Debug builds share the machine's debug key, so they match already.
+
+**Payload per reading** (pushed on every new reading — Linx gives **one per minute**, not every 5 min as in the original spec): glucose mmol/L (raw mg/dL too), trend direction, 15-min change (computed on the phone, `GlucoseDelta`), reading timestamp, severe/stale flag, plus the last N readings for a sparkline (3 h ≈ 180 values, small). As a `DataItem` (latest state, survives watch reconnects) rather than a one-shot message.
+
+**Staleness rule (safety, every watch surface):** last reading older than the **watch staleness limit** ⇒ grey out and show the age; never show a frozen value as current. **Default 15 min** (user, 2026-12-10; the original spec said 10), **configurable** as a setting item in the phone's Settings (new row, e.g. "Watch: grey out after 15 min", stepper like the alarm thresholds, stored in DataStore, sent to the watch inside the payload/`DataItem` so the watch needs no settings UI of its own). The phone's own card keeps its 5-min rule. Complications also get a **validity time range** = reading time + the same limit, so they expire to "no data" if the phone stops sending.
+
+**Milestones, in order:**
+- **M20a — Complication:** `ComplicationDataSourceService` with `SHORT_TEXT` ("6.8" + trend arrow), `LONG_TEXT` ("6.8 mmol/L ↗ +0.4 · 3 min ago"), `RANGED_VALUE` (scale 2–15, coloured in/out of range with the app's range colours). The phone's `DataItem` arrives in a `WearableListenerService` on the watch, which calls `ComplicationDataSourceUpdateRequester`. Works on any watch face with complication slots. Includes the `shared`/`wear` modules, signing setup and the phone-side sender (in the reading flow next to the notification/upload nudge, conflated like the notification). **Debug action on the phone: "Push test reading to watch"** (e.g. in the event log's top bar, next to "Refresh now") so complication/tile checks don't wait for the next reading.
+- **M20b — Alerts:** phone notifications bridged to the watch with haptics. Triggers: falling fast, low (< 3.9), no reading for 10+ min (to align with the watch staleness limit when starting); thresholds configurable in the phone's Settings. Calm "react early" alerts, not only emergencies. ⚠ To decide when starting: M11 already has low / falling fast / signal loss (defaults: low off, falling fast off, signal loss 20 min) — reuse its evaluator and settings (watch = another output) rather than a second alarm system; Samsung already bridges phone notifications to the watch via Galaxy Wearable, so check first what arrives today and only add a watch-side notification (Data Layer message → local notification with its own vibration pattern) where bridging isn't enough. Never confusable with the Linx app's alarms ("LinxLogger" label).
+- **M20c — Tile:** Wear OS Tile (ProtoLayout) with current value, trend, 15-min change, age and a 3-hour sparkline; same staleness rule; refreshed from the same `DataItem`.
+- **M20d — Watch face (optional):** in `watchface/`, Watch Face Format XML (no code, Wear OS 4+ — the Galaxy Watch 4 has it since One UI 5 Watch). Shows glucose through a complication slot (default provider = our data source), built-in steps and battery; the **always-on (ambient) look defined explicitly** (dim, no colour fills, minimal burn-in).
+
+**Done when:** on the real phone + Galaxy Watch 4, each new reading shows on the complication (and later tile) within seconds; turning off the phone's Bluetooth to the watch / stopping the app makes the watch surfaces go grey and then "no data" by themselves; the mock flavor drives the same pipeline on a phone emulator paired with a Wear OS emulator.
 
 ### M17 — Long Pause / Stopped Using the Sensor (implemented 2026-12-07, not yet verified on device)
 **Implemented (user decisions 2026-12-07, these override the plan below):** threshold **7 days**, configurable in **Settings › Pause without sensor** (1–30 days, `DeviceStore.pauseAfterDays`); **no notification while paused**; **no automatic wake-up from the background** — monitoring resumes when the user **opens the app** after the Linx app has connected a usable sensor (no ACL manifest receiver, no daily check); **no "Stop using LinxLogger" and no "Delete all data"**.
@@ -629,6 +687,10 @@ Goal: prove the app copes with failures. Record every run in the **test log** be
 
 **T5 — Alarms (after M11)**: urgent low with the screen off / in Doze / in Do Not Disturb, snooze and re-alert, signal-loss alarm when walking out of range, no alarm on backfilled or stale data, alarm while the Linx app also alarms (no confusion).
 
+**Scenario runs (after M19):** each M19 scenario on the emulator (`mockDebug`) as a repeatable regression check before device runs — gaps, duplicates, out-of-order, CRC errors, session end, threshold crossings.
+
+**T6 — Watch (after M20):** watch out of Bluetooth range of the phone (stale → no data → recovers), phone app killed, watch reboot, ambient mode, alerts with the screen off.
+
 #### Test log
 | Date | Test | Result |
 |---|---|---|
@@ -643,4 +705,4 @@ Goal: prove the app copes with failures. Record every run in the **test log** be
 | — | Join-only: next real signal drop | ⏳ expect: Linx app reconnects first, we join ~2 s later |
 
 ## Current Status
-M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. M9: retention implemented (14 d raw → hourly → daily), DB v2 migrated on the phone. M10a/M10b: Nightscout server + upload built and verified 2026-12-04, **Nightscout and MongoDB removed 2026-12-07** — the upload engine (queue, worker, status, DB v3 `uploadedAt`) stays and gets the InfluxDB backend in M12a; until then nothing is uploaded. M11: alarms implemented (urgent low on by default), installed on the phone, not yet tested with a real/provoked alarm; 135 unit tests + 15 on-device tests pass. M14 (refactor) done 2026-12-06: BLE logic pure + fake-tested, `AppContainer`, lint without errors. M15 (UI review) done 2026-12-07. **M12a done 2026-12-07:** local InfluxDB + Grafana stack, `setup.sh`, dashboard and the app's InfluxDB uploader; the phone uploads its history and live readings to the notebook, catches up after an outage and reports a wrong token (verified 2026-12-07). Next: M12b (NAS), when the user asks. Order (2026-12-05): M11 → M14 → M15 → M12a → M12b → M13 → M16; M17 (long pause / stopped using) implemented 2026-12-07, device verification pending. Decided 2026-12-05 (option A): the app uploads **directly to the user's existing InfluxDB 2.8 + Grafana 10.0.3** (M12a, tested locally with a docker-compose of the same versions + `setup.sh`) (Nightscout removed 2026-12-07); then the NAS (M12b, no new containers) and Tailscale (M13).
+M1–M3 done. M4/M5 verified on device except link loss, Bluetooth toggle and sensor change. M6 done: runs in the background with an ongoing notification, restarts after boot/update. M7 done: allowlisted, survives forced Doze. M8: readings persisted in Room, restart resumes from the DB. M9: retention implemented (14 d raw → hourly → daily), DB v2 migrated on the phone. M10a/M10b: Nightscout server + upload built and verified 2026-12-04, **Nightscout and MongoDB removed 2026-12-07** — the upload engine (queue, worker, status, DB v3 `uploadedAt`) stays and gets the InfluxDB backend in M12a; until then nothing is uploaded. M11: alarms implemented (urgent low on by default), installed on the phone, not yet tested with a real/provoked alarm; 135 unit tests + 15 on-device tests pass. M14 (refactor) done 2026-12-06: BLE logic pure + fake-tested, `AppContainer`, lint without errors. M15 (UI review) done 2026-12-07. **M12a done 2026-12-07:** local InfluxDB + Grafana stack, `setup.sh`, dashboard and the app's InfluxDB uploader; the phone uploads its history and live readings to the notebook, catches up after an outage and reports a wrong token (verified 2026-12-07). Next (order 2026-12-10): **M19** (mock data source + test scenarios, new), then M12b (NAS) → M13 (Tailscale) → **M20a–d** (Galaxy Watch 4: complication, alerts, tile, optional watch face; new) → M16 — each only when the user asks. Earlier order (2026-12-05): M11 → M14 → M15 → M12a → M12b → M13 → M16; M17 (long pause / stopped using) implemented 2026-12-07, device verification pending. Decided 2026-12-05 (option A): the app uploads **directly to the user's existing InfluxDB 2.8 + Grafana 10.0.3** (M12a, tested locally with a docker-compose of the same versions + `setup.sh`) (Nightscout removed 2026-12-07); then the NAS (M12b, no new containers) and Tailscale (M13).
