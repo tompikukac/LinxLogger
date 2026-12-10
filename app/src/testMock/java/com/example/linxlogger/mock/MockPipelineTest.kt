@@ -38,7 +38,7 @@ class MockPipelineTest {
 
     @Test fun replayAt60xFillsTheWholeDayWithoutGaps() {
         val p = Pipeline(Scenario.NORMAL_DAY, speed = 60).apply { start(); minutes(30) }
-        assertEquals(0, p.stored.firstKey())
+        assertEquals(1, p.stored.firstKey())   // records start at offset 1, like the real sensor
         assertEquals(p.cgm.cursor(), p.stored.lastKey())
         assertTrue(p.stored.size > ScenarioEngine.HISTORY_MIN)
         assertTrue(p.gaps().isEmpty())

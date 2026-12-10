@@ -12,8 +12,12 @@ class PersistenceTest {
     @Test fun firstConnectBackfillsThreeHours() =
         assertEquals(12_000 - 179, Backfill.from(lastKnownOffset = null, currentOffset = 12_000))
 
-    @Test fun firstConnectEarlyInSessionStartsAtZero() =
-        assertEquals(0, Backfill.from(lastKnownOffset = null, currentOffset = 30))
+    // Never 0: the sensor answers "≥ 0" with "no records" (2026-12-10). Records start at 1.
+    @Test fun firstConnectEarlyInSessionStartsAtOne() {
+        assertEquals(1, Backfill.from(lastKnownOffset = null, currentOffset = 30))
+        assertEquals(1, Backfill.from(lastKnownOffset = null, currentOffset = null))
+        assertEquals(1, Backfill.from(lastKnownOffset = null, currentOffset = 0))
+    }
 
     @Test fun resumesRightAfterStoredRecord() =
         assertEquals(11_501, Backfill.from(lastKnownOffset = 11_500, currentOffset = 12_000))

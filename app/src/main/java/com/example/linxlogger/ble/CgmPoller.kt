@@ -49,6 +49,7 @@ class CgmPoller(
 
     private val pollTask = Runnable { poll() }
     private val timeoutTask = Runnable {
+        diagnosing = false
         log.add("RACP: no response in ${RACP_TIMEOUT_MS / 1000}s, giving up on this round")
         busy = false
         wakeLock.release()
@@ -69,6 +70,40 @@ class CgmPoller(
 
     /** Fetch new records right now. */
     fun pollNow() = scheduler.post { poll() }
+
+    /** Diagnostics in progress: count all records, then report all (no offset filter). */
+    private var diagnosing = false
+
+    /**
+     * Debug: ask the sensor how many records it holds (`04 01`), then for all of them (`01 01`)
+     * — both read-only report requests, like the normal poll. Records that arrive are stored as
+     * usual. Ignores the warm-up rule (that's the point: does the sensor hold anything?).
+     */
+    /** Debug: one plain "records ≥ [from]" request, outside the schedule (stored as usual). */
+    fun diagnoseFrom(from: Int) = scheduler.post {
+        val c = client() ?: return@post log.add("Diagnose: not connected (state must be Ready)")
+        if (busy) return@post log.add("Diagnose: a request is running — try again in a few seconds")
+        busy = true
+        received = 0
+        lastPollStartedAt = scheduler.now()
+        wakeLock.acquire(WAKE_LOCK_MAX_MS)
+        scheduler.postDelayed(timeoutTask, RACP_TIMEOUT_MS)
+        log.add("Diagnose ⇒ RACP: records ≥ $from: ${Racp.reportFrom(from).toHex()}")
+        c.write(BleConstants.RECORD_ACCESS_CP, Racp.reportFrom(from), "RACP: records ≥ $from")
+    }
+
+    fun diagnose() = scheduler.post {
+        val c = client() ?: return@post log.add("Diagnose: not connected (state must be Ready)")
+        if (busy) return@post log.add("Diagnose: a request is running — try again in a few seconds")
+        diagnosing = true
+        busy = true
+        received = 0
+        lastPollStartedAt = scheduler.now()
+        wakeLock.acquire(WAKE_LOCK_MAX_MS)
+        scheduler.postDelayed(timeoutTask, RACP_TIMEOUT_MS)
+        log.add("Diagnose ⇒ RACP: number of all stored records: 04 01")
+        c.write(BleConstants.RECORD_ACCESS_CP, Racp.countAll(), "RACP: count all")
+    }
 
     /** Forget the session's resume point (sensor switched). */
     fun reset() {
@@ -209,6 +244,19 @@ class CgmPoller(
 
     fun onRacpResponse(v: ByteArray) {
         log.add("RACP: ${Racp.describe(v)}")
+        val count = Racp.count(v)
+        if (count != null && diagnosing) {
+            log.add("Diagnose: the sensor holds $count record(s) ⇒ RACP: report all: 01 01")
+            scheduler.cancel(timeoutTask)
+            scheduler.postDelayed(timeoutTask, RACP_TIMEOUT_MS)
+            val c = client() ?: run { diagnosing = false; busy = false; wakeLock.release(); return }
+            c.write(BleConstants.RECORD_ACCESS_CP, Racp.reportAll(), "RACP: report all")
+            return
+        }
+        if (diagnosing && Racp.responseCode(v) != null) {
+            diagnosing = false
+            log.add("Diagnose: report all finished — ${received} record(s) received")
+        }
         val code = Racp.responseCode(v) ?: return
         scheduler.cancel(timeoutTask)
         busy = false

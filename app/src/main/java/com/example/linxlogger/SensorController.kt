@@ -359,6 +359,8 @@ class SensorController(
     }
 
     fun refreshNow() = ble.refreshNow()
+    /** Debug: count + report all records (see `CgmPoller.diagnose`). */
+    fun diagnose(from: Int? = null) = ble.diagnose(from)
 
     /** Doze-safe watchdog alarm fired (see WatchdogAlarm). */
     fun onWatchdog() = ble.onWatchdog()

@@ -54,6 +54,7 @@ class BleManager(context: Context) {
     fun note(message: String) = connection.log.add(message)
     /** Fetch new records right now instead of waiting for the next poll. */
     fun refreshNow() = connection.poller.pollNow()
+    fun diagnose(from: Int? = null) = if (from == null) connection.poller.diagnose() else connection.poller.diagnoseFrom(from)
     /** Called by the Doze-safe watchdog alarm (~every 5 min). */
     fun onWatchdog() = connection.onWatchdog()
 }

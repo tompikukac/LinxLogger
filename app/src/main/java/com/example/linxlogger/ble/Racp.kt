@@ -20,6 +20,17 @@ object Racp {
         (from and 0xFF).toByte(), (from shr 8 and 0xFF).toByte(),
     )
 
+    /** "Number of all stored records": `04 01` (answer `05 00 <u16 count>`). Diagnostics only. */
+    fun countAll(): ByteArray = byteArrayOf(0x04, 0x01)
+
+    /** "Report all stored records": `01 01`. Diagnostics only. */
+    fun reportAll(): ByteArray = byteArrayOf(OP_REPORT_STORED.toByte(), 0x01)
+
+    /** Record count from a `05 00 <u16>` answer, else null. */
+    fun count(v: ByteArray): Int? =
+        if (v.size >= 4 && (v[0].toInt() and 0xFF) == OP_NUMBER_OF_RECORDS_RESPONSE)
+            (v[2].toInt() and 0xFF) or ((v[3].toInt() and 0xFF) shl 8) else null
+
     /** Response code of a finished procedure (`06 00 <req op> <code>`), or null for anything else. */
     fun responseCode(v: ByteArray): Int? =
         if (v.size >= 4 && (v[0].toInt() and 0xFF) == OP_RESPONSE_CODE) v[3].toInt() and 0xFF else null

@@ -53,14 +53,14 @@ class MockCgm(private val scheduler: Scheduler, private val store: MockStore) {
     fun cursor(): Int = session.cursor(scheduler.now())
     fun linkUp(): Boolean = ScenarioEngine.linkUp(session, session.cursor(scheduler.now()))
 
-    /** Stored records with offset ≥ [from], oldest first (as RACP "≥ offset" reports them). */
+    /** Stored records with offset ≥ [from], oldest first (as RACP "≥ offset" reports them). The real sensor's records start at offset 1. */
     fun records(from: Int): List<MockRecord> {
         val c = cursor()
-        val lo = maxOf(from, 0, c - MAX_REPORT + 1)
+        val lo = maxOf(from, 1, c - MAX_REPORT + 1)
         return (lo..c).mapNotNull { o -> overrides[o] ?: ScenarioEngine.record(session, o) }
     }
 
-    fun storedCount(): Int = (0..cursor()).count { o -> overrides[o] != null || ScenarioEngine.record(session, o) != null }
+    fun storedCount(): Int = (1..cursor()).count { o -> overrides[o] != null || ScenarioEngine.record(session, o) != null }
 
     /** Status octet of the CGM Status characteristic now. */
     fun statusOctet(): Int = ScenarioEngine.statusAt(session, cursor())

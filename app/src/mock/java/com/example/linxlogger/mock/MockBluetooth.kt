@@ -147,6 +147,8 @@ class MockBluetoothEnvironment(
                 op == 0x04 && operator == 0x01 -> return notifyRacp(MockEncoding.racpCount(cgm.storedCount()))
                 else -> return notifyRacp(MockEncoding.racpResponse(op, 0x02))   // op code not supported
             }
+            // Like the real sensor (2026-12-10): "≥ 0" is answered with "no records".
+            if (operator == 0x03 && from == 0) return notifyRacp(MockEncoding.racpResponse(0x01, 0x06))
             var records = cgm.records(from)
             if (records.isEmpty()) return notifyRacp(MockEncoding.racpResponse(0x01, 0x06))   // no records
 

@@ -316,7 +316,7 @@ class CgmConnectionTest {
         assertTrue(c.racpWrites.isEmpty())
         scheduler.advance(start + SensorPhase.WARM_UP_MS + CgmPoller.POLL_SLACK_MS - scheduler.time)
         assertEquals(BleState.Ready, conn.state.value)   // the 0 h run time read before the start didn't end it
-        assertArrayEquals(Racp.reportFrom(0), c.racpWrites.single())
+        assertArrayEquals(Racp.reportFrom(1), c.racpWrites.single())
         assertTrue(c.writes.none { it.first == BleConstants.CGM_SPECIFIC_OPS_CP })
     }
 
@@ -349,7 +349,7 @@ class CgmConnectionTest {
         assertTrue(c.racpWrites.isEmpty())
         assertFalse(pollLock.held)
         scheduler.advance(start + SensorPhase.WARM_UP_MS + CgmPoller.POLL_SLACK_MS - scheduler.time)
-        assertArrayEquals(Racp.reportFrom(0), c.racpWrites.single())
+        assertArrayEquals(Racp.reportFrom(1), c.racpWrites.single())
     }
 
     @Test fun afterTheWarmUpWithoutRecordsOncePerMinute() {
@@ -370,6 +370,20 @@ class CgmConnectionTest {
         c.events.onChanged(c, BleConstants.CGM_MEASUREMENT, hex("0A A0"))
         c.events.onChanged(c, BleConstants.RECORD_ACCESS_CP, hex("06"))
         assertEquals(BleState.Ready, conn.state.value)
+    }
+
+    @Test fun diagnoseCountsThenReportsAllOnlyWithReportRequests() {
+        connectNewSession(minAgo = 20)   // in the warm-up: the normal poll is quiet
+        val c = client
+        conn.poller.diagnose()
+        scheduler.runPending()
+        assertArrayEquals(Racp.countAll(), c.racpWrites.single())
+        c.events.onChanged(c, BleConstants.RECORD_ACCESS_CP, hex("05 00 00 00"))
+        assertArrayEquals(Racp.reportAll(), c.racpWrites.last())
+        c.events.onChanged(c, BleConstants.RECORD_ACCESS_CP, hex("06 00 01 06"))
+        assertTrue(conn.log.lines.value.any { it.contains("holds 0 record(s)") })
+        assertTrue(c.writes.all { it.first == BleConstants.RECORD_ACCESS_CP })
+        assertFalse(pollLock.held)
     }
 
     // ── Link loss ────────────────────────────────────────────────────────
