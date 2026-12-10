@@ -570,14 +570,59 @@ Server plan MS1–MS3 (option A, decided 2026-12-05). The app writes straight in
 
 **Done when:** `mockDebug` runs on a stock emulator and shows each scenario correctly (✅ checked: replay, lows/highs colours + arrows + change, alarm via injection; the other scenarios are covered by the pipeline tests); the real flavor is unchanged in behaviour (✅ `realDebug` installed on the phone 2026-12-10 as an update — data kept, service running, joined the sensor link and "Setup complete" 6 s after launch, next reading 48 s later); scenario tests pass (✅).
 
-### M12b — Deploy to the Synology NAS
-Server plan MS4. Same repo, same `setup.sh`, Synology values in `.env` — **no new containers**, only configuration in the existing InfluxDB 2.8 + Grafana 10.0.3.
-- **Check first:** InfluxDB/Grafana container names, the Grafana provisioning folder path on the NAS, an InfluxDB admin (all-access) token, the Grafana restart policy.
-- **Run via SSH** (`git clone` into `/volume1/docker/linxlogger`, fill `.env`, `./setup.sh`).
-- **Data migration:** none needed from InfluxDB on the notebook — point each phone at the NAS (URL + token); changing the URL re-sends everything still on the phone (up to 90 days raw / 180 if not uploaded). Optional: `influx backup` on the notebook → `influx restore --bucket` on the NAS to keep test history.
-- **Address:** DHCP reservation for the NAS; phones use `http://<nas-ip>:8086`.
-- **Backup:** scheduled `influx backup` (Task Scheduler running `backup.sh`) into a Hyper Backup folder + the `.env` stored safely outside the NAS (admin token, created tokens).
-- **Done when:** all phones upload to the NAS, the Grafana dashboard on the NAS shows them, a NAS reboot brings everything back by itself, and a **disaster-recovery drill** works (delete the bucket/tokens/provisioning → `setup.sh` + `influx restore` → data and dashboard back, phones only need the new token).
+### M12b — Deploy to the Synology NAS (step-by-step plan refined 2026-12-10, not started)
+Server plan MS4. Same repo, same `setup.sh`, Synology values in `.env` — **no new containers**, only configuration in the existing InfluxDB 2.8 + Grafana 10.0.3. The NAS InfluxDB/Grafana **already hold the user's other data** ⇒ every step is additive (own bucket, own tokens, own datasource uid `linxlogger-influxdb`, own dashboard uid `linxlogger`, own folder), nothing existing is changed or restarted, and **each step ends with a test before the next one starts**. Record results in the test log.
+
+**Ground rules for this milestone:**
+- Tokens and passwords never go into the chat, the event log, shell history or a command line (`.env` is `chmod 600`; scripts read it; `setup.sh` never prints tokens without `--show-tokens`). When a step needs a value, the user enters it on the NAS.
+- **Never `influx restore --full` on the NAS** — it replaces the whole InfluxDB metadata incl. the other buckets/users. On the NAS only `influx restore --bucket linxlogger` (into a new bucket name first, see step 11).
+- **Never stop or restart the NAS's InfluxDB/Grafana containers** for a test (other things depend on them); outages are simulated on the phone side (Wi-Fi off) instead. Only step 10 (NAS reboot) restarts them — with the user's OK and at a time they choose.
+- The notebook stack stays as it is until step 8 passes (fallback target for the phone).
+- Who runs the NAS commands: the user over SSH (Claude prepares each command block and explains what it changes), unless the user sets up SSH key access for Claude — to decide at step 0.
+
+**Step 0 — Inventory (read-only, nothing changes).** SSH into the NAS (DSM › Control Panel › Terminal & SNMP › SSH on; an admin account; `sudo` needed for `docker`). Collect: DSM version, CPU arch (`uname -m`), `bash`/`curl`/`jq`/`git` present (`command -v`), `sudo docker ps --format '{{.Names}} {{.Image}} {{.Status}} {{.Ports}}'`, InfluxDB/Grafana image versions, `docker inspect` of both: mounts (where Grafana's `/etc/grafana/provisioning` and a dashboards folder live on the host), networks (can Grafana reach InfluxDB by container name?), restart policy, published ports; existing InfluxDB orgs/buckets (names only), whether an all-access token exists; Grafana admin login works; existing Grafana datasources/dashboards/folders (names + uids, for a before/after comparison); NAS firewall rules for 8086/3000; free disk space; whether the NAS has a fixed IP / DHCP reservation.
+- *Test:* an inventory table filled in (in this section) — no unknowns left for `.env`. Stop and decide if: Grafana has **no** host-mounted provisioning folder (adding a mount means recreating the container ⇒ needs the user's decision), no `jq` (step 3), or the image versions differ from 2.8 / 10.0.3 (re-test the dashboard locally with those versions first).
+
+**Step 1 — Safety backup of what exists (before touching anything).** `influx backup` of the whole NAS InfluxDB (all buckets + metadata) via the container's CLI, plus a copy of Grafana's `grafana.db` (`docker cp` while running is fine for a backup of a SQLite file at rest; or Grafana's data folder via Hyper Backup) into a dated folder outside the repo.
+- *Test:* the backup folder exists, its size is plausible, `influx backup` printed every bucket; `grafana.db` copy opens (`sqlite3 … 'select count(*) from dashboard'` on the notebook, or size > 0). This is the rollback point for everything below.
+
+**Step 2 — Repo on the NAS.** `git clone` (DSM: Package Center › Git, or a static git) into `/volume1/docker/linxlogger`; fallback: `git archive` on the notebook + `scp`. Only `server/influx/` is used.
+- *Test:* `git log -1` shows the current commit; `bash -n setup.sh smoke-test.sh backup.sh` (syntax) passes; scripts are executable.
+
+**Step 3 — Tools.** `setup.sh` needs `bash`, `curl`, `jq`. If `jq` is missing: a static `jq` 1.7 binary into `~/bin` (download on the notebook, check its SHA-256 against the release page, `scp`) — or, if the user prefers nothing extra on the NAS, run `setup.sh` from the notebook against the NAS (`INFLUX_URL`/`GRAFANA_URL` = NAS address) with the provisioning folders mounted over SMB.
+- *Test:* `jq --version`, `curl --version`; `curl -s http://localhost:8086/health` and `http://localhost:3000/api/health` from the NAS shell answer `pass` / `ok`.
+
+**Step 4 — `.env` for the NAS + new read-only `setup.sh --check` (code change).** Copy `.env.example` → `.env`, `chmod 600`, fill from the inventory: `INFLUX_URL=http://localhost:8086`, `INFLUX_URL_FOR_GRAFANA` (container name if they share a Docker network, else `http://<nas-ip>:8086`), `INFLUX_ORG` (the existing org), `INFLUX_BUCKET=linxlogger`, `INFLUX_ADMIN_TOKEN` (existing all-access token, typed in by the user), `INFLUX_CONTAINER`, `USERS`, `TIMEZONE`, Grafana URL/admin/paths. **New in the repo:** `./setup.sh --check` — a dry run that changes nothing: `.env` complete, InfluxDB healthy + version, org found with the admin token, bucket exists or not (says what it would create), which `linxlogger …` tokens exist, Grafana healthy + admin login, provisioning/dashboard folders exist and are writable, the dashboards path is visible inside the Grafana container (`docker exec … ls`), no other datasource uses uid `linxlogger-influxdb` and no dashboard uses uid `linxlogger`. Built and tested locally first (against the notebook stack: all ✓; with a wrong admin token / missing folder / clashing uid: a clear ✗ each).
+- *Test:* `./setup.sh --check` on the NAS shows all ✓ and "would create: bucket linxlogger, N tokens, datasource, dashboard"; nothing changed (Grafana datasource/dashboard list = step 0).
+
+**Step 5 — Run `setup.sh`.** Creates the bucket, one write token per user, the Grafana read token, writes the provisioning files, reloads Grafana via its API (no restart), runs the smoke test.
+- *Test:* the script's own checks pass (bucket, tokens, datasource health with the read token, dashboard `/api/dashboards/uid/linxlogger` found), **smoke test 8/8** (write 204, read back, no duplicate, wrong token 401, read token can't write 403, delete 204); in the Grafana UI: folder LinxLogger › Glucose opens (empty), the **other datasources and dashboards are unchanged** (compare with step 0); InfluxDB: the other buckets untouched.
+
+**Step 6 — Idempotency.** Run `./setup.sh` a second time.
+- *Test:* every token "kept"; `sha256sum .env` unchanged; the InfluxDB token list has no new entries; Grafana still one LinxLogger datasource and one dashboard.
+
+**Step 7 — Network path from the phone.** DHCP reservation for the NAS in the router (fixed IP). Check DSM firewall allows 8086 from the LAN.
+- *Test:* from the notebook `curl -s http://<nas-ip>:8086/health` = pass; on the phone, Settings › Server upload with the NAS address + the user's write token → **Test connection** = "✓ Connected — the token can write to linxlogger" (don't save yet).
+
+**Step 8 — Switch the phone to the NAS.** Save the NAS settings ⇒ `resetUploads` ⇒ the phone re-sends everything it holds (~1 440/day since 4 Dec ≈ 10 000 readings) in batches of 500.
+- *Test (= T2 "server moved"):* status line "synced · 0 waiting" within a minute; the reading count in InfluxDB (Flux `count()` over the bucket, read token) **equals** the phone's Storage count; first and last timestamps match; no gaps except the sensor's own ("N min missing" rows on the phone); a new live reading arrives in InfluxDB ~4 s after its record time; the dashboard on the NAS shows history + Now/AGP/TIR like the notebook's; **Save a second time** ⇒ count unchanged (no duplicates). Then stop the notebook stack (`docker compose … stop`, volume kept until M12b is done).
+
+**Step 9 — Outage and catch-up (phone side, nothing stopped on the NAS).** Phone Wi-Fi off for ~10 min (mobile data can't reach the NAS until M13).
+- *Test:* the phone shows "Server not reachable · N waiting" (grey, not an error); Wi-Fi on ⇒ caught up within a few minutes (or "Upload now" immediately); every reading of the outage in InfluxDB, no gap, no duplicates.
+
+**Step 10 — NAS reboot (user's OK and timing).**
+- *Test:* after the reboot without touching anything: both containers running (restart policy), Grafana still has the LinxLogger datasource + dashboard (provisioning persisted on the host folder), the phone's waiting readings arrive by themselves, the dashboard is complete.
+
+**Step 11 — Scheduled backup + restore check.** `backup.sh` via DSM Task Scheduler (user root, daily, e.g. 03:30) into a folder included in Hyper Backup; **new in `backup.sh`:** a bucket-only mode (`--bucket linxlogger`, so the NAS backup holds only our data) and pruning (`BACKUP_KEEP=14` newest kept). `.env` copied to a safe place off the NAS (password manager / encrypted).
+- *Test:* run the task once by hand ⇒ new backup folder, older ones beyond 14 pruned; the next morning the scheduled run has produced one too; **restore check without risk:** `influx restore --bucket linxlogger --new-bucket linxlogger_restore_test` on the NAS ⇒ the same `count()` as `linxlogger` for the backup's time range ⇒ delete `linxlogger_restore_test`.
+
+**Step 12 — Disaster-recovery drill (two parts, nothing of the user's other data at risk).**
+- *a) Full rebuild on the notebook:* fresh local stack (`docker compose down -v` of the *local* stack only, `up -d`), `influx restore --bucket linxlogger` from the NAS backup, `./setup.sh` with the local `.env` ⇒ *Test:* data count = the backup's, dashboard shows it, phones would only need the new token.
+- *b) LinxLogger configuration on the NAS:* delete the LinxLogger provisioning files and the `linxlogger …` tokens (not the bucket) ⇒ Grafana panel shows the datasource error, the phone shows "Token not accepted" ⇒ `./setup.sh` ⇒ *Test:* datasource + dashboard back, new write token entered on the phone ⇒ the readings that waited meanwhile arrive, no gap.
+
+**Step 13 — Docs and clean-up.** `server/influx/README.md` gets a "Synology NAS" section (inventory items, `.env` values, Task Scheduler, restore commands with `--bucket`, never `--full`); README.md server line updated (✅ once verified); CLAUDE.md test log + Current Status; remove the notebook stack's volume after the user's OK.
+
+**Done when:** steps 0–12 pass — all phones upload to the NAS, the Grafana dashboard on the NAS shows them, a NAS reboot brings everything back by itself, the daily backup runs and restores, and the disaster-recovery drill works (phones only need the new token). The user's other InfluxDB/Grafana content is unchanged throughout.
 
 ### M13 — Remote Server Access via Tailscale
 Server plan MS5. Upload from anywhere, not only at home: the server joins a **Tailscale** tailnet, the phone runs the **Tailscale Android app** (VPN). The phone is behind **double NAT** — fine for Tailscale (outbound connections only; direct path via NAT traversal, DERP relay as fallback), no port forwarding on the router.
