@@ -37,6 +37,14 @@ class CgmPoller(
     private var received = 0
     private var lastPollStartedAt = 0L
 
+    /** First offset requested by the running round. */
+    private var roundFrom = 0
+    /** Oldest offset this round dropped for a bad CRC — the resume point stays before it. */
+    private var roundHole: Int? = null
+    /** The hole of the previous rounds and how often it was asked for again. */
+    private var lastHole: Int? = null
+    private var holeRetries = 0
+
     private val pollTask = Runnable { poll() }
     private val timeoutTask = Runnable {
         log.add("RACP: no response in ${RACP_TIMEOUT_MS / 1000}s, giving up on this round")
@@ -65,11 +73,19 @@ class CgmPoller(
         lastKnownOffset = null
         lookupStartedAt = 0L
         deferred = false
+        clearHole()
     }
 
     /** A new session started: drop the old resume point. */
     fun onNewSession() {
         lastKnownOffset = null
+        clearHole()
+    }
+
+    private fun clearHole() {
+        roundHole = null
+        lastHole = null
+        holeRetries = 0
     }
 
     /** Ask the database where this session's history ends (if we don't know yet); polling waits. */
@@ -159,6 +175,8 @@ class CgmPoller(
         lastPollStartedAt = scheduler.now()
         busy = true
         received = 0
+        roundFrom = from
+        roundHole = null
         scheduler.postDelayed(timeoutTask, RACP_TIMEOUT_MS)
         val label = "RACP: records ≥ $from"
         log.add("⇒ $label: ${cmd.toHex()}")
@@ -192,17 +210,54 @@ class CgmPoller(
     fun onMeasurement(value: ByteArray) {
         val parsed = CgmParser.parseMeasurements(value)
         if (parsed.isEmpty()) return log.add("⇐ 2AA7: unparsed ${value.toHex()}")
-        val bad = parsed.count { !it.crcOk }
-        if (bad > 0) log.add("✗ 2AA7: $bad record(s) failed CRC, dropped")
+        val bad = parsed.filter { !it.crcOk }
+        if (bad.isNotEmpty()) {
+            log.add("✗ 2AA7: ${bad.size} record(s) failed CRC, dropped")
+            bad.forEach { noteHole(it.timeOffsetMin) }
+        }
         val good = parsed.filter { it.crcOk }
-        if (good.isEmpty()) return
+        if (good.isEmpty()) return holdBeforeHole()
         // Only advance the resume point past records we actually hand on for storage —
         // dropped ones must be requested again by the next poll.
         val s = session.start ?: return log.add("✗ 2AA7: records before session start is known, dropped (will re-request)")
         val mac = sensorMac() ?: return log.add("✗ 2AA7: records without a selected sensor, dropped (will re-request)")
         received += good.size
         lastKnownOffset = maxOf(lastKnownOffset ?: -1, good.maxOf { it.timeOffsetMin })
+        holdBeforeHole()
         recordSink?.invoke(s, mac, good)
+    }
+
+    /**
+     * A record of this round failed its CRC. Records after it in the same answer are stored,
+     * but the resume point must stay before it, or it would never be asked for again (a
+     * permanent 1-min gap). Its offset comes from the broken bytes, so it is only trusted
+     * inside what this round asked for; otherwise the whole round is asked for again
+     * (records already stored are ignored by the database). A record that stays broken is
+     * given up after [MAX_HOLE_RETRIES] tries so polling can't loop on it.
+     */
+    private fun noteHole(parsedOffset: Int) {
+        val current = session.currentOffset
+        val plausible = parsedOffset >= roundFrom && (current == null || parsedOffset <= current + 1)
+        val hole = if (plausible) parsedOffset else roundFrom
+        if (roundHole?.let { it <= hole } == true) return
+        if (hole == lastHole) {
+            if (holeRetries >= MAX_HOLE_RETRIES) {
+                log.add("✗ 2AA7: record ≥ $hole still broken after $holeRetries retries — giving up (1-min gap)")
+                return
+            }
+        } else {
+            lastHole = hole
+            holeRetries = 0
+        }
+        holeRetries++
+        roundHole = hole
+        log.add("2AA7: will ask again from offset $hole")
+    }
+
+    private fun holdBeforeHole() {
+        val hole = roundHole ?: return
+        val known = lastKnownOffset
+        if (known == null || known >= hole) lastKnownOffset = hole - 1
     }
 
     /**
@@ -240,5 +295,7 @@ class CgmPoller(
         const val WATCHDOG_STALE_MS = 150_000L
         const val RACP_RETRY_MS = 5_000L
         const val RACP_TIMEOUT_MS = 30_000L
+        /** How often a record dropped for a bad CRC is asked for again. */
+        const val MAX_HOLE_RETRIES = 3
     }
 }

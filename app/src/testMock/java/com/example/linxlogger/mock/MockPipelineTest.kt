@@ -83,11 +83,10 @@ class MockPipelineTest {
         p.minutes(30)
         assertTrue(p.stored.values.all { it.crcOk })
         assertTrue(p.log.lines.value.any { it.contains("failed CRC") })
-        // What happens to them today: a broken record in the middle of an answer (the 3-h backfill)
-        // is not asked for again — the poller resumes after the newest good one ⇒ a 1-min gap.
-        val gaps = p.gaps()
-        assertTrue(gaps.isNotEmpty())
-        assertTrue(gaps.all { it.missingMin == 1 && (it.afterOffset + 1) % 11 == 5 && it.afterOffset < liveFrom })
+        // A broken record in the middle of an answer (the 3-h backfill) is asked for again ⇒ no gap.
+        assertTrue(p.gaps().isEmpty())
+        val backfillBroken = (liveFrom - 180 until liveFrom).filter { it % 11 == 5 }
+        assertTrue(backfillBroken.isNotEmpty() && backfillBroken.all { it in p.stored })
         // Live, a broken record is the only one in its answer ⇒ asked for again and stored.
         val liveBroken = (liveFrom..p.cgm.cursor()).filter { it % 11 == 5 }
         assertTrue(liveBroken.isNotEmpty() && liveBroken.all { it in p.stored })

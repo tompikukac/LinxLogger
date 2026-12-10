@@ -5,6 +5,7 @@ import com.example.linxlogger.ble.BleState
 import com.example.linxlogger.ble.BluetoothEnvironment
 import com.example.linxlogger.ble.CgmConnection
 import com.example.linxlogger.ble.CgmParser
+import com.example.linxlogger.ble.CgmPoller
 import com.example.linxlogger.ble.CgmRecord
 import com.example.linxlogger.ble.EventLog
 import com.example.linxlogger.ble.GattClient
@@ -236,6 +237,49 @@ class CgmConnectionTest {
         val broken = measurement11777.copyOf().also { it[9] = 0 }
         client.events.onChanged(client, BleConstants.CGM_MEASUREMENT, broken)
         assertTrue(stored.isEmpty())
+    }
+
+    /** A 10-byte 2AA7 record for [offset] (82 mg/dL), CRC broken if [broken]. */
+    private fun record(offset: Int, broken: Boolean = false): ByteArray {
+        val body = byteArrayOf(0x0A, 0xA0.toByte(), 0x52, 0x00, (offset and 0xFF).toByte(), (offset shr 8).toByte(), 0, 0)
+        val crc = CgmParser.crcCcitt(body, 0, body.size) xor (if (broken) 0x0101 else 0)
+        return body + byteArrayOf((crc and 0xFF).toByte(), (crc shr 8).toByte())
+    }
+
+    @Test fun aBrokenRecordInsideAnAnswerIsAskedForAgain() {
+        connectReady(storedOffset = 11_776)
+        val c = client
+        c.events.onChanged(c, BleConstants.CGM_MEASUREMENT, record(11_777) + record(11_778, broken = true) + record(11_779))
+        c.events.onChanged(c, BleConstants.RECORD_ACCESS_CP, hex("06 00 01 01"))
+        assertEquals(listOf(11_777, 11_779), stored.map { it.timeOffsetMin })
+        scheduler.advance(CgmPoller.POLL_MIN_MS)
+        assertArrayEquals(Racp.reportFrom(11_778), c.racpWrites.last())
+        c.events.onChanged(c, BleConstants.CGM_MEASUREMENT, record(11_778) + record(11_779) + record(11_780))
+        c.events.onChanged(c, BleConstants.RECORD_ACCESS_CP, hex("06 00 01 01"))
+        assertEquals(listOf(11_777, 11_778, 11_779, 11_779, 11_780), stored.map { it.timeOffsetMin }.sorted())
+        scheduler.advance(60_000L)
+        assertArrayEquals(Racp.reportFrom(11_781), c.racpWrites.last())
+    }
+
+    @Test fun aRecordThatStaysBrokenIsGivenUp() {
+        connectReady(storedOffset = 11_776)
+        val c = client
+        repeat(1 + CgmPoller.MAX_HOLE_RETRIES) {
+            assertArrayEquals(Racp.reportFrom(11_777), c.racpWrites.last())
+            c.events.onChanged(c, BleConstants.CGM_MEASUREMENT, record(11_777, broken = true) + record(11_778))
+            c.events.onChanged(c, BleConstants.RECORD_ACCESS_CP, hex("06 00 01 01"))
+            scheduler.advance(CgmPoller.POLL_MIN_MS)
+        }
+        assertArrayEquals(Racp.reportFrom(11_779), c.racpWrites.last())
+    }
+
+    @Test fun aBrokenOffsetOutsideTheRequestAsksForTheWholeRoundAgain() {
+        connectReady(storedOffset = 11_776)
+        val c = client
+        c.events.onChanged(c, BleConstants.CGM_MEASUREMENT, record(11_777) + record(50, broken = true) + record(11_779))
+        c.events.onChanged(c, BleConstants.RECORD_ACCESS_CP, hex("06 00 01 01"))
+        scheduler.advance(CgmPoller.POLL_MIN_MS)
+        assertArrayEquals(Racp.reportFrom(11_777), c.racpWrites.last())
     }
 
     // ── Link loss ────────────────────────────────────────────────────────
