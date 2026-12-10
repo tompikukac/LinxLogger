@@ -310,6 +310,8 @@ server/influx/                       # M12a — the only server (InfluxDB + Graf
 ├── .gitignore                       # run/ (generated provisioning, holds the read token), backups/
 ├── setup.sh                         # idempotent: checks, bucket, tokens (kept / replaced), provisioning files, Grafana reload, smoke test
 ├── smoke-test.sh                    # write like the app → read back (read token) → no duplicate → wrong/read token refused → delete
+├── update.sh                        # git pull + setup.sh --grafana-only (dashboard/datasource only, asks only the Grafana password)
+├── count.sh                         # readings per user: count, first/last, minutes since the last (read token)
 ├── backup.sh                        # influx backup (CLI in the container) → backups/<time>/
 ├── grafana/templates/               # datasource.yaml.tmpl (Flux, read token), dashboards.yaml.tmpl (provider)
 ├── grafana/dashboards/linxlogger.json   # generated — edit grafana/make_dashboard.py, not the JSON

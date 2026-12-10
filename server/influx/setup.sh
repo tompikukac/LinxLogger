@@ -17,17 +17,20 @@
 # config on stdin, never on a command line (other users could see it in the process list).
 # Never prints a token unless --show-tokens is given.
 #
-#   ./setup.sh [--check] [--show-tokens] [--no-test]
-#     --check   read-only: shows what exists and what would be created; changes nothing
+#   ./setup.sh [--check] [--show-tokens] [--no-test] [--grafana-only]
+#     --check          read-only: shows what exists and what would be created; changes nothing
+#     --grafana-only   only Grafana's datasource + folder + dashboard (asks only for the Grafana password;
+#                      uses the read token already in .env) — what update.sh runs after a git pull
 set -euo pipefail
 cd "$(dirname "$0")"
 
-SHOW_TOKENS=0; RUN_TEST=1; CHECK=0
+SHOW_TOKENS=0; RUN_TEST=1; CHECK=0; GRAFANA_ONLY=0
 for arg in "$@"; do
   case "$arg" in
     --show-tokens) SHOW_TOKENS=1 ;;
     --no-test) RUN_TEST=0 ;;
     --check) CHECK=1 ;;
+    --grafana-only) GRAFANA_ONLY=1; RUN_TEST=0 ;;
     *) echo "Unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -54,7 +57,9 @@ done
 ok ".env complete (Grafana mode: $GRAFANA_MODE)"
 
 # Secrets not kept in .env: ask (hidden). Exported for smoke-test.sh, never written to a file.
-if [ -z "${INFLUX_ADMIN_TOKEN:-}" ]; then
+if [ "$GRAFANA_ONLY" = 1 ]; then
+  [ -n "${INFLUX_READ_TOKEN:-}" ] || fail "INFLUX_READ_TOKEN is empty in .env — run ./setup.sh once first"
+elif [ -z "${INFLUX_ADMIN_TOKEN:-}" ]; then
   read -r -s -p "  InfluxDB all-access token (hidden): " INFLUX_ADMIN_TOKEN </dev/tty; echo
   [ -n "$INFLUX_ADMIN_TOKEN" ] || fail "no InfluxDB admin token"
 fi
@@ -62,7 +67,7 @@ if [ -z "${GRAFANA_ADMIN_PASSWORD:-}" ]; then
   read -r -s -p "  Grafana password for $GRAFANA_ADMIN_USER (hidden): " GRAFANA_ADMIN_PASSWORD </dev/tty; echo
   [ -n "$GRAFANA_ADMIN_PASSWORD" ] || fail "no Grafana password"
 fi
-export INFLUX_ADMIN_TOKEN GRAFANA_ADMIN_PASSWORD
+export INFLUX_ADMIN_TOKEN="${INFLUX_ADMIN_TOKEN:-}" GRAFANA_ADMIN_PASSWORD
 
 # curl config lines on stdin (keeps secrets off the command line). Quotes/backslashes escaped.
 cfg_quote() { local s="${1//\\/\\\\}"; printf '"%s"' "${s//\"/\\\"}"; }
@@ -102,6 +107,7 @@ influx()  { http influx_auth "$INFLUX_URL" "$@"; must "InfluxDB $1 $2"; printf '
 grafana() { http grafana_auth "$GRAFANA_URL" "$@"; must "Grafana $1 $2"; printf '%s' "$BODY"; }
 
 # ── 2. InfluxDB: org, bucket, tokens ──────────────────────────────────────
+if [ "$GRAFANA_ONLY" = 0 ]; then
 say "2. InfluxDB ($INFLUX_URL)"
 for _ in $(seq 1 30); do
   [ "$(curl -s "$INFLUX_URL/health" | jq -r '.status // empty' 2>/dev/null)" = "pass" ] && break
@@ -157,6 +163,7 @@ ensure_token() {
 
 ensure_token INFLUX_READ_TOKEN "linxlogger grafana read" read
 for u in $USERS; do ensure_token "WRITE_TOKEN_$u" "linxlogger write $u" write; done
+fi
 
 # ── 3. Grafana: datasource + folder + dashboard ───────────────────────────
 say "3. Grafana ($GRAFANA_URL, $GRAFANA_MODE)"
@@ -264,6 +271,7 @@ if [ "$CHECK" = 0 ]; then
 fi
 
 if [ "$CHECK" = 1 ]; then say ""; say "Check done — nothing was changed."; exit 0; fi
+if [ "$GRAFANA_ONLY" = 1 ]; then say ""; say "Grafana updated: $GRAFANA_URL → Dashboards › ${FOLDER_TITLE:-LinxLogger} › Glucose"; exit 0; fi
 
 # ── 4. Smoke test ─────────────────────────────────────────────────────────
 if [ "$RUN_TEST" = 1 ]; then

@@ -11,6 +11,7 @@ disaster and the whole configuration is back (bucket, tokens, datasource, dashbo
 | `setup.sh` | Idempotent setup: bucket, one write token per user, Grafana's read token, datasource + dashboard, smoke test. `--check` = read-only dry run. Grafana via provisioning files (`GRAFANA_MODE=files`, local) or its HTTP API (`api`, NAS). Empty `INFLUX_ADMIN_TOKEN` / `GRAFANA_ADMIN_PASSWORD` are asked for (hidden) and never stored |
 | `smoke-test.sh` | Writes a test reading like the app, reads it back, checks no duplicates and refused tokens, deletes it |
 | `backup.sh` | Full `influx backup` into `./backups/<time>/` (git-ignored) |
+| `update.sh` | After a change in the repo: `git pull`, then only Grafana's datasource + dashboard (`setup.sh --grafana-only`); asks only for the Grafana password, InfluxDB untouched |
 | `count.sh` | Readings per user: count, first/last reading, minutes since the last one (`./count.sh 24h` for a window); read token, read-only |
 | `nas-inventory.sh` | M12b step 0: read-only inventory of a NAS (containers, versions, folders, Grafana/InfluxDB names) — prints no secrets |
 | `nas-safety-backup.sh` | M12b step 1: backup of the NAS's existing InfluxDB + `grafana.db` before LinxLogger touches it |
