@@ -4,6 +4,7 @@ import com.example.linxlogger.ble.CgmParser
 import com.example.linxlogger.ble.Gap
 import com.example.linxlogger.ble.SensorStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -92,4 +93,16 @@ class TrendTest {
     @Test fun risingSlow() = assertEquals(com.example.linxlogger.ble.Trend.RISING_SLOW, com.example.linxlogger.ble.Trend.from(series(0.08)))
     @Test fun fallingFast() = assertEquals(com.example.linxlogger.ble.Trend.FALLING_FAST, com.example.linxlogger.ble.Trend.from(series(-0.2)))
     @Test fun tooFewPoints() = assertEquals(com.example.linxlogger.ble.Trend.UNKNOWN, com.example.linxlogger.ble.Trend.from(series(0.0).take(3)))
+
+    private fun hex(s: String) = s.split(" ").map { it.toInt(16).toByte() }.toByteArray()
+
+    @Test fun sessionStartOfANotStartedSensorIsUnsetNotACrash() {
+        val zeros = hex("00 00 00 00 00 00 00 00 00 72 18")   // new sensor before the Linx app starts it
+        assertTrue(CgmParser.isSessionStartUnset(zeros))
+        assertEquals(null, CgmParser.parseSessionStart(zeros))
+        assertEquals(null, CgmParser.parseSessionStart(hex("EA 07 0D 20 19 3D 3D 04 00 00 00")))   // impossible date
+        val started = CgmParser.parseSessionStart(hex("EA 07 0C 0A 13 10 2C 04 00 40 6D"))!!
+        assertFalse(CgmParser.isSessionStartUnset(hex("EA 07 0C 0A 13 10 2C 04 00 40 6D")))
+        assertEquals(java.time.ZonedDateTime.parse("2026-12-10T19:16:44+01:00").toInstant().toEpochMilli(), started.epochMillis)
+    }
 }

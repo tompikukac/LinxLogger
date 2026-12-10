@@ -2,6 +2,8 @@ package com.example.linxlogger.service
 
 import com.example.linxlogger.ble.BleState
 import com.example.linxlogger.ble.GlucoseReading
+import com.example.linxlogger.ble.SensorPhase
+import com.example.linxlogger.ble.SessionInfo
 import com.example.linxlogger.ble.Trend
 import com.example.linxlogger.stats.DeltaPoint
 import com.example.linxlogger.stats.GlucoseDelta
@@ -49,6 +51,8 @@ object NotificationContentBuilder {
         nowMillis: Long,
         /** The sensor's current status reports a severe fault. */
         sensorFault: Boolean = false,
+        /** Current session (for the warm-up text); null if unknown. */
+        session: SessionInfo? = null,
     ): NotificationContent {
         val latest = readings.lastOrNull()
         val ageMs = latest?.let { nowMillis - it.epochMillis }
@@ -59,8 +63,10 @@ object NotificationContentBuilder {
         val bigValue = number?.let { if (stale) it else "$it ${trend.arrow}" }
         val value = number?.let { if (stale) "$it mmol/L" else "$it mmol/L ${trend.arrow}" }
 
+        val warmingUp = SensorPhase.isWarmingUp(state, session, latest?.epochMillis, nowMillis)
         val status: String? = when (state) {
-            is BleState.Ready -> null
+            is BleState.Ready -> if (warmingUp && session != null) SensorPhase.warmUpText(session.start.epochMillis, nowMillis) else null
+            is BleState.SensorNotStarted -> SensorPhase.NOT_STARTED_TEXT
             is BleState.WaitingForSensor -> "Waiting for the Linx app to reconnect"
             is BleState.BluetoothOff -> "Bluetooth is off"
             is BleState.SessionEnded -> "Sensor session ended — insert a new sensor"
@@ -90,7 +96,7 @@ object NotificationContentBuilder {
         val chart = readings.filter { it.epochMillis >= chartStart && !it.record.annunciation.isSevere }
             .map { it.epochMillis to it.mmol }
         return NotificationContent(
-            title, text, latest?.epochMillis, stale || state !is BleState.Ready, bigValue, range, grey, delta,
+            title, text, latest?.epochMillis, stale || state !is BleState.Ready || warmingUp, bigValue, range, grey, delta,
             chart = chart,
             chartEndMillis = chartEnd,
         )

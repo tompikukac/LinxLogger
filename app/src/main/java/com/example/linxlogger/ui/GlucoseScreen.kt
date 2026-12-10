@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.example.linxlogger.R
 import com.example.linxlogger.ble.BleState
 import com.example.linxlogger.ble.GlucoseReading
+import com.example.linxlogger.ble.SensorPhase
 import com.example.linxlogger.ble.SessionInfo
 import com.example.linxlogger.upload.SyncStatus
 import com.example.linxlogger.upload.SyncStatusText
@@ -61,7 +62,7 @@ fun GlucoseScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         GlucoseCard(readings = readings, session = session, style = style)
-        ConnectionHint(state, ui.pausedSince)
+        ConnectionHint(state, ui.pausedSince, session, readings.lastOrNull()?.epochMillis)
         // Chart by default; the top-right button switches to the list and back.
         var showList by rememberSaveable { mutableStateOf(false) }
         // Visible window: a range button (live, ending now) or a pinched / dragged window.
@@ -159,7 +160,7 @@ private fun SyncLine(sync: SyncStatus) {
 
 /** One line under the value when readings aren't flowing — details live in Settings → Sensor. */
 @Composable
-private fun ConnectionHint(state: BleState, pausedSince: Long?) {
+private fun ConnectionHint(state: BleState, pausedSince: Long?, session: SessionInfo?, lastReadingMillis: Long?) {
     // M17: paused is a calm state, not an error.
     if (pausedSince != null) {
         Text(
@@ -170,8 +171,20 @@ private fun ConnectionHint(state: BleState, pausedSince: Long?) {
         )
         return
     }
+    // A new sensor: not started yet / warming up — expected, not an error (2026-12-10).
+    val now = System.currentTimeMillis()
+    val calm = when {
+        state is BleState.SensorNotStarted -> SensorPhase.NOT_STARTED_TEXT
+        session != null && SensorPhase.isWarmingUp(state, session, lastReadingMillis, now) ->
+            SensorPhase.warmUpText(session.start.epochMillis, now) + ". The first reading comes when the Linx app shows one."
+        else -> null
+    }
+    if (calm != null) {
+        Text(calm, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
     val text = when (state) {
-        is BleState.Ready -> return
+        is BleState.Ready, is BleState.SensorNotStarted -> return
         is BleState.Connecting, is BleState.DiscoveringServices, is BleState.Connected -> "Connecting to the sensor…"
         is BleState.WaitingForSensor -> "Waiting for the Linx app to reconnect to the sensor"
         is BleState.BluetoothOff -> "Bluetooth is off"

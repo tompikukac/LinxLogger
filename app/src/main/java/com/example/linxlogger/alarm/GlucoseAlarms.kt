@@ -79,7 +79,9 @@ class GlucoseAlarms(
             },
             nowMillis = now,
             sensorFault = controller.session.value?.status?.isSevere == true,
-            expectingData = bleState !is BleState.Disconnected && bleState !is BleState.SessionEnded,
+            // Not started: the readings shown are still the old sensor's — no signal-loss alarm.
+            expectingData = bleState !is BleState.Disconnected && bleState !is BleState.SessionEnded &&
+                bleState !is BleState.SensorNotStarted,
         )
         val result = AlarmEvaluator.evaluate(input, settings, _state.value)
         _state.value = result.state

@@ -65,7 +65,7 @@ class GlucoseService : Service() {
         val controller = application.container.controller
         val initial = NotificationContentBuilder.build(
             controller.state.value, controller.readings.value, System.currentTimeMillis(),
-            controller.session.value?.status?.isSevere == true,
+            controller.session.value?.status?.isSevere == true, controller.session.value,
         )
         ServiceCompat.startForeground(
             this, NOTIFICATION_ID, buildNotification(this, initial),
@@ -93,7 +93,7 @@ class GlucoseService : Service() {
             val ticker = flow { while (true) { emit(Unit); delay(30_000) } }
             scope.launch {
                 combine(controller.state, controller.readings, controller.session, ticker) { st, rs, session, _ ->
-                    NotificationContentBuilder.build(st, rs, System.currentTimeMillis(), session?.status?.isSevere == true)
+                    NotificationContentBuilder.build(st, rs, System.currentTimeMillis(), session?.status?.isSevere == true, session)
                 }
                     // Android drops notification updates above ~5/s per app (a backfill
                     // produces ~15/s), so the final one could be lost. Post at most one per

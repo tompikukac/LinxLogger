@@ -47,6 +47,11 @@ class CgmConnection(
 
     private val reconnectTask = Runnable { attemptReconnect() }
 
+    /** The last 0x2AAA read had no date: the sensor's session isn't started yet. */
+    private var startUnset = false
+    /** While [BleState.SensorNotStarted]: re-read the session start until the Linx app starts it. */
+    private val startCheckTask = Runnable { checkSessionStarted() }
+
     init {
         env.setListener(this)
     }
@@ -55,7 +60,8 @@ class CgmConnection(
 
     fun connect(mac: String) {
         if (currentMac != null && !currentMac.equals(mac, ignoreCase = true)) {
-            log.add("Switching sensor → clearing history")
+            log.add("Switching sensor → forgetting the old session")
+            startUnset = false
             poller.reset()
             session.reset()
         }
@@ -109,6 +115,7 @@ class CgmConnection(
     fun onWatchdog() {
         when (_state.value) {
             is BleState.Ready -> poller.onWatchdog()
+            is BleState.SensorNotStarted -> checkSessionStarted()
             is BleState.WaitingForSensor, is BleState.Connecting,
             is BleState.DiscoveringServices, is BleState.Connected -> attemptReconnect()
             else -> Unit
@@ -148,7 +155,7 @@ class CgmConnection(
     private fun attemptReconnect() {
         val mac = currentMac ?: return
         val st = _state.value
-        if (userDisconnected || st is BleState.Ready || st is BleState.SessionEnded ||
+        if (userDisconnected || st is BleState.Ready || st is BleState.SensorNotStarted || st is BleState.SessionEnded ||
             st is BleState.BluetoothOff || st is BleState.Error
         ) return
         if (session.isOver()) return endSession(session.classify())
@@ -159,9 +166,29 @@ class CgmConnection(
     private fun onReady() {
         connectWakeLock.release()
         scheduler.cancel(reconnectTask)
+        scheduler.cancel(startCheckTask)
         backoff.reset()
+        if (session.start == null && startUnset) {
+            // A new sensor the Linx app hasn't started yet: no records exist and their times
+            // couldn't be resolved anyway. Stay joined and wait for the session to start.
+            log.add("Sensor session not started yet — waiting for the Linx app to start it")
+            updateState(BleState.SensorNotStarted)
+            scheduler.postDelayed(startCheckTask, START_CHECK_MS)
+            return
+        }
         updateState(BleState.Ready)
         poller.start()
+    }
+
+    /** Re-read the session start (and run time / status, also unset before the start). */
+    private fun checkSessionStarted() {
+        scheduler.cancel(startCheckTask)
+        val c = client ?: return
+        if (_state.value !is BleState.SensorNotStarted) return
+        c.read(BleConstants.CGM_SESSION_START)
+        c.read(BleConstants.CGM_SESSION_RUN_TIME)
+        c.read(BleConstants.CGM_STATUS)
+        scheduler.postDelayed(startCheckTask, START_CHECK_MS)
     }
 
     /** Link dropped without the user asking. */
@@ -297,10 +324,23 @@ class CgmConnection(
         if (client !== this.client) return
         if (value == null) return log.add("✗ Read ${shortUuid(uuid)} failed (status=$status)")
         log.debug("Read ${shortUuid(uuid)}: ${value.toHex()}")
-        when (uuid) {
-            BleConstants.CGM_SESSION_START -> CgmParser.parseSessionStart(value)?.let { onSessionStart(it) }
-            BleConstants.CGM_STATUS -> CgmParser.parseStatus(value)?.let { onStatus(it) }
-            BleConstants.CGM_SESSION_RUN_TIME -> CgmParser.parseSessionRunTimeHours(value)?.let { session.setRunTime(it) }
+        // Bytes from the sensor must never crash the app (a bad value would loop: crash →
+        // restart → same read → crash).
+        try {
+            when (uuid) {
+                BleConstants.CGM_SESSION_START -> {
+                    val s = CgmParser.parseSessionStart(value)
+                    if (s != null) onSessionStart(s)
+                    else if (CgmParser.isSessionStartUnset(value)) {
+                        if (!startUnset) log.add("Session start not set — the sensor hasn't been started yet")
+                        startUnset = true
+                    } else log.add("✗ Session start not understood: ${value.toHex()}")
+                }
+                BleConstants.CGM_STATUS -> CgmParser.parseStatus(value)?.let { onStatus(it) }
+                BleConstants.CGM_SESSION_RUN_TIME -> CgmParser.parseSessionRunTimeHours(value)?.let { session.setRunTime(it) }
+            }
+        } catch (e: RuntimeException) {
+            log.add("✗ Read ${shortUuid(uuid)} not understood (${e.javaClass.simpleName}): ${value.toHex()}")
         }
     }
 
@@ -317,11 +357,15 @@ class CgmConnection(
 
     override fun onChanged(client: GattClient, uuid: String, value: ByteArray) {
         if (client !== this.client) return
-        when (uuid) {
-            BleConstants.CGM_MEASUREMENT -> poller.onMeasurement(value)
-            BleConstants.RECORD_ACCESS_CP -> poller.onRacpResponse(value)
-            BleConstants.LINX_TICK -> poller.onTick()
-            else -> log.debug("⇐ ${shortUuid(uuid)}: ${value.toHex()}")
+        try {
+            when (uuid) {
+                BleConstants.CGM_MEASUREMENT -> poller.onMeasurement(value)
+                BleConstants.RECORD_ACCESS_CP -> poller.onRacpResponse(value)
+                BleConstants.LINX_TICK -> poller.onTick()
+                else -> log.debug("⇐ ${shortUuid(uuid)}: ${value.toHex()}")
+            }
+        } catch (e: RuntimeException) {
+            log.add("✗ ${shortUuid(uuid)} not understood (${e.javaClass.simpleName}): ${value.toHex()}")
         }
     }
 
@@ -333,12 +377,17 @@ class CgmConnection(
     // ── Session data ─────────────────────────────────────────────────────
 
     private fun onSessionStart(s: SessionStart) {
+        startUnset = false
         if (session.setStart(s)) {
             log.add("New sensor session detected")
             poller.onNewSession()
         }
         log.add("Session start: ${java.util.Date(s.epochMillis)}")
         poller.onSessionStart(s)
+        if (_state.value is BleState.SensorNotStarted) {
+            log.add("Sensor session started — warming up")
+            onReady()
+        }
     }
 
     private fun onStatus(st: CgmStatus) {
@@ -365,5 +414,7 @@ class CgmConnection(
         const val JOIN_DELAY_MS = 2_000L
         const val BT_ON_DELAY_MS = 1_500L
         const val CONNECT_WAKE_LOCK_MAX_MS = 20_000L
+        /** Re-read the session start this often while the sensor isn't started. */
+        const val START_CHECK_MS = 30_000L
     }
 }

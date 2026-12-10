@@ -78,6 +78,9 @@ Example: `0A A0 52 00 01 2E 00 00 EA 75`
 `EA 07 0B 19 12 07 26 04 00 + CRC` → year 2026 (u16), month 11, day 25, 18:07:38, **time zone `04`** (signed, ×15 min = UTC+1), **DST `00`** (0=std, 2=+0.5h, 4=+1h, 8=+2h).
 **Reading wall-clock time = session start + time offset minutes.**
 
+**New sensor, before its session is started (seen 2026-12-10):** `0x2AAA` reads `00 00 00 00 00 00 00 00 00 72 18` — all zeros with a valid CRC — until the Linx app starts the session; run time and status are unset too. Parsing it as a date crashed the app ("MonthOfYear 0", crash loop until the start). Now `CgmParser.isSessionStartUnset` (year or month 0) ⇒ `parseSessionStart` returns null (also for any impossible date), the connection goes to **`BleState.SensorNotStarted`** (joined, no RACP, re-reads 2AAA/2AAB/2AA9 every 30 s, `START_CHECK_MS`) and switches to Ready as soon as a real start appears. Every sensor read/notification is parsed inside a try/catch in `CgmConnection` — sensor bytes must never crash the app.
+**Warm-up:** right after the start (`EA 07 0C 0A 13 10 2C 04 00 40 6D` = 2026-12-10 19:16:44 UTC+1, run time 360 h) the time offset in `0x2AA9` counts up from 0, cal/temp octet `0x02` ("calibration not allowed"), and RACP `≥ 0` answers `06 00 01 06` (no records). `SensorPhase.isWarmingUp` (pure: Ready, session started ≤ 6 h ago, no stored reading since the start) ⇒ "Sensor warming up — started HH:mm (N min ago)" on the Glucose tab, in Settings › Sensor (amber dot) and in the notification. Warm-up length: to be noted when the first record arrives.
+
 ### CGM Status `0x2AA9`
 `28 2E 00 00 00 + CRC` → current time offset u16 (11 816 min), then status/cal-temp/warning octets.
 
@@ -153,11 +156,12 @@ LinxLogger/
 │       │       │   ├── CgmConnection.kt   # pure: join-only connection, setup (reads, CCCDs), backoff, 133 retry, Bluetooth off/on, session end; GattEvents + BluetoothEnvironment.Listener
 │       │       │   ├── CgmPoller.kt       # pure: RACP polling on the record clock / F003 tick, resume offset + DB lookup, watchdog, wake lock, record sink
 │       │       │   ├── SessionTracker.kt  # session start / run time / status / current offset → SessionInfo flow, end check
+│       │       │   ├── SensorPhase.kt     # pure: new sensor warming up (started, no reading yet) + texts; not-started is BleState.SensorNotStarted (2026-12-10)
 │       │       │   ├── Platform.kt        # interfaces: Scheduler, WakeLock, BluetoothEnvironment, GattClient, GattEvents (fakes in CgmConnectionTest)
 │       │       │   ├── android/           # AndroidScheduler (main Handler), AndroidWakeLock, AndroidBluetooth (env + GattClient: op queue, callbacks hopped to main; F003 wake lock taken on the binder thread)
 │       │       │   ├── GattOpQueue.kt     # one outstanding GATT op at a time (generic, tested)
 │       │       │   ├── Racp.kt            # pure: RACP request bytes, response code, log text (tested)
-│       │       │   ├── BleModels.kt       # BleState, GlucoseReading, SessionInfo
+│       │       │   ├── BleModels.kt       # BleState (incl. SensorNotStarted), GlucoseReading, SessionInfo
 │       │       │   ├── EventLog.kt        # on-screen event log (last 300) + logcat
 │       │       │   ├── CgmParser.kt       # pure Kotlin: 2AA7/2AAA/2AA9/2AAB parsing, SFLOAT, CRC, status bits, gaps
 │       │       │   ├── Reliability.kt     # pure: ReconnectBackoff, LinkDiagnosis (temporary loss vs session over)
@@ -339,7 +343,7 @@ Implemented (`device/` package):
 - Picker screen (`ui/DevicePicker.kt`) via "Change" in the status card; CGM-like devices first, other paired devices behind a toggle. Re-picking the active sensor does not reconnect.
 - Auto-reconnect: on unexpected link loss state → `WaitingForSensor`, our GATT client is closed and we wait for the Linx app to re-make the link, then join it (ACL broadcast); history kept, first poll after rejoining backfills the gap. Fallback checks with backoff — see M5.
 
-Remaining: verify auto-reconnect on device (walk out of range), verify sensor-change auto-switch at the next sensor change (current sensor ends 2026-12-10 18:07).
+Remaining: verify auto-reconnect on device (walk out of range). **Sensor-change auto-switch verified 2026-12-10:** the old sensor ended 18:07 ("Sensor session expired" → `SessionEnded`), the user inserted a new one, and 19:16:11 the app logged "New sensor detected: LinX-…755V" and joined it by itself (then crashed on the unset session start — fixed, see Protocol Reference).
 
 ### M5 — Reliability & Reconnection (implemented, not yet verified on device)
 Pure logic in `ble/Reliability.kt` (unit-tested in `ReliabilityTest.kt`); wiring in `BleManager` + `MainViewModel`.
@@ -752,6 +756,7 @@ Goal: prove the app copes with failures. Record every run in the **test log** be
 | 2026-12-05 | Phone reboot | ✅ app started by itself after boot (`BootReceiver`) |
 | 2026-12-07 | InfluxDB down 10 min (T2) | ✅ "not reachable · N waiting", caught up 3 min after restart, 13/13 readings, no gap, no duplicates |
 | 2026-12-07 | Wrong write token (Test connection) | ✅ red "Token not accepted — check the write token" |
+| 2026-12-10 | Sensor end (15 days) + sensor change | ✅ `SessionEnded` at 18:07; new sensor detected and joined automatically 19:16. ❌ crash loop on the new sensor's all-zero session start (twice, until the Linx app started the session) ⇒ fixed: `SensorNotStarted` state + warm-up text, verified on the phone during warm-up |
 | — | Join-only: next real signal drop | ⏳ expect: Linx app reconnects first, we join ~2 s later |
 
 ## Current Status

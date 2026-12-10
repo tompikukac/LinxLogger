@@ -141,10 +141,18 @@ object CgmParser {
         return CgmRecord(offset, mgdl, status, calTemp, warning, crcOk)
     }
 
-    /** Parse 0x2AAA: year(u16) month day hour min sec, tz (s8, 15-min units), dst (u8 code). */
+    /**
+     * Parse 0x2AAA: year(u16) month day hour min sec, tz (s8, 15-min units), dst (u8 code).
+     * Null if the date isn't a real one — a new sensor answers all zeros until the Linx app
+     * starts its session ([isSessionStartUnset]); that used to crash the app (2026-12-10).
+     */
     fun parseSessionStart(b: ByteArray): SessionStart? {
-        if (b.size < 9) return null
-        val local = LocalDateTime.of(b.u16(0), b.u8(2), b.u8(3), b.u8(4), b.u8(5), b.u8(6))
+        if (b.size < 9 || isSessionStartUnset(b)) return null
+        val local = try {
+            LocalDateTime.of(b.u16(0), b.u8(2), b.u8(3), b.u8(4), b.u8(5), b.u8(6))
+        } catch (e: java.time.DateTimeException) {
+            return null
+        }
         val tzQuarterHours = b[7].toInt() // signed
         val dstQuarterHours = when (b.u8(8)) {
             0 -> 0; 2 -> 2; 4 -> 4; 8 -> 8 // 0, +0.5h, +1h, +2h
@@ -153,6 +161,9 @@ object CgmParser {
         val offset = ZoneOffset.ofTotalSeconds((tzQuarterHours + dstQuarterHours) * 15 * 60)
         return SessionStart(ZonedDateTime.of(local, offset).toInstant().toEpochMilli())
     }
+
+    /** 0x2AAA with no date (year or month 0): the sensor's session hasn't been started yet. */
+    fun isSessionStartUnset(b: ByteArray): Boolean = b.size >= 4 && (b.u16(0) == 0 || b.u8(2) == 0)
 
     /** Parse 0x2AA9 CGM Status: time offset u16, then status / cal-temp / warning octets. */
     fun parseStatus(b: ByteArray): CgmStatus? {

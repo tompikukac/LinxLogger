@@ -282,6 +282,48 @@ class CgmConnectionTest {
         assertArrayEquals(Racp.reportFrom(11_777), c.racpWrites.last())
     }
 
+    // ── New sensor: not started, then warming up (captured at the sensor change 2026-12-10) ──
+
+    private val unsetStartBytes = hex("00 00 00 00 00 00 00 00 00 72 18")
+    private val newStartBytes = hex("EA 07 0C 0A 13 10 2C 04 00 40 6D")   // 2026-12-10 19:16:44 UTC+1
+
+    @Test fun aSensorWithoutASessionWaitsForTheStartInsteadOfCrashing() {
+        conn.poller.storedOffsetLookup = { _, done -> done(null) }
+        env.linkUp = true
+        conn.connect(mac)
+        val c = client
+        c.events.onConnected(c)
+        c.events.onServicesDiscovered(c, true, 0)
+        c.events.onRead(c, BleConstants.CGM_SESSION_START, unsetStartBytes, 0)
+        c.events.onRead(c, BleConstants.CGM_SESSION_RUN_TIME, hex("00 00 00 00"), 0)
+        c.events.onRead(c, BleConstants.CGM_STATUS, statusBytes(0), 0)
+        scheduler.runPending()
+        assertEquals(BleState.SensorNotStarted, conn.state.value)
+        assertTrue(c.racpWrites.isEmpty())
+        // Stays joined and re-reads the session start every 30 s.
+        val readsBefore = c.reads.count { it == BleConstants.CGM_SESSION_START }
+        scheduler.advance(CgmConnection.START_CHECK_MS)
+        assertEquals(readsBefore + 1, c.reads.count { it == BleConstants.CGM_SESSION_START })
+        assertFalse(c.closed)
+        assertEquals(1, env.clients.size)
+        // The Linx app starts the session ⇒ Ready, polling from offset 0.
+        scheduler.time = CgmParser.parseSessionStart(newStartBytes)!!.epochMillis + 60_000L
+        c.events.onRead(c, BleConstants.CGM_SESSION_START, newStartBytes, 0)
+        scheduler.runPending()
+        assertEquals(BleState.Ready, conn.state.value)
+        assertArrayEquals(Racp.reportFrom(0), c.racpWrites.single())
+        assertTrue(c.writes.none { it.first == BleConstants.CGM_SPECIFIC_OPS_CP })
+    }
+
+    @Test fun unreadableSensorBytesNeverThrow() {
+        connectReady(storedOffset = 11_776)
+        val c = client
+        c.events.onRead(c, BleConstants.CGM_SESSION_START, hex("EA 07 0D 20 19 3D 3D 04 00 00 00"), 0)  // month 13
+        c.events.onChanged(c, BleConstants.CGM_MEASUREMENT, hex("0A A0"))
+        c.events.onChanged(c, BleConstants.RECORD_ACCESS_CP, hex("06"))
+        assertEquals(BleState.Ready, conn.state.value)
+    }
+
     // ── Link loss ────────────────────────────────────────────────────────
 
     @Test fun linkLossClosesOurClientAndWaitsForTheLinxApp() {

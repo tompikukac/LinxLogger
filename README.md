@@ -37,7 +37,7 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - ✅ **Finds the sensor automatically** — picks the Linx sensor the Linx app is connected to, or the saved one; asks only if it can't decide.
 - ✅ **Sensor picker** — choose a sensor manually from paired and nearby devices.
 - ✅ **Remembers the sensor** and connects on app start.
-- 🧪 **Switches to a new sensor automatically** when the Linx app starts using a different one.
+- ✅ **Switches to a new sensor automatically** when the Linx app starts using a different one (verified at a real sensor change). While the new sensor isn't started yet the app says "New sensor not started yet — start it in the Linx app" and waits; during warm-up the card, Settings and the notification say "Sensor warming up — started 19:16 (N min ago)" until the first reading arrives.
 
 ### Glucose readings
 - ✅ **One reading per minute**, about 5 seconds after the sensor stores it.
@@ -66,7 +66,7 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - ✅ **Starts by itself** after an app update and after a phone reboot.
 - 🧪 **Reconnects without getting in the Linx app's way** — after a signal drop LinxLogger waits until the Linx app has reconnected to the sensor, then joins within seconds. It never reconnects on its own, so the Linx app can't be locked out (this happened once and is fixed).
 - 🧪 **Bluetooth off/on** — waits and reconnects when Bluetooth comes back.
-- 🧪 **Sensor end detection** — recognises an expired or stopped session and asks for a new sensor instead of retrying forever.
+- ✅ **Sensor end detection** — recognises an expired or stopped session and asks for a new sensor instead of retrying forever (verified when a sensor's 15 days ran out).
 
 ### Alarms
 - 🧪 **Low / high glucose alarms** — urgent low (below 3.0, on by default), low (below 3.9), high (above 13.0), signal loss (no reading for 20 min), falling / rising fast. Each can be switched on or off, with its own threshold (mmol/L) and snooze time, in Settings.

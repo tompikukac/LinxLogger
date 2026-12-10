@@ -105,4 +105,13 @@ class NotificationContentTest {
         assertEquals(inWindow - 1, c.chart.size)            // the severe reading is left out
         assertFalse(c.chart.any { it.first == now - 40 * 60_000L })
     }
+
+    @Test fun newSensorNotStartedAndWarmingUp() {
+        val notStarted = NotificationContentBuilder.build(BleState.SensorNotStarted, emptyList(), now)
+        assertEquals("New sensor not started yet — start it in the Linx app", notStarted.title)
+        val session = com.example.linxlogger.ble.SessionInfo(com.example.linxlogger.ble.SessionStart(now - 20 * 60_000L), 360)
+        val warming = NotificationContentBuilder.build(BleState.Ready, emptyList(), now, session = session)
+        assertTrue(warming.title.startsWith("Sensor warming up — started "))
+        assertTrue(warming.title.endsWith("(20 min ago)"))
+    }
 }

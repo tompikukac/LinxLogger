@@ -8,6 +8,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.linxlogger.ble.BleState
+import com.example.linxlogger.ble.SensorPhase
 import com.example.linxlogger.ble.SessionInfo
 import com.example.linxlogger.device.CgmDevice
 import com.example.linxlogger.ui.theme.CvBorderline
@@ -33,11 +34,12 @@ fun SensorSection(
     val session = ui.session
     val lastReadingMillis = ui.lastReadingMillis
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        StatusCard(state = state, device = device, session = session, onChangeSensor = onChangeSensor, pausedSince = ui.pausedSince)
+        StatusCard(state = state, device = device, session = session, onChangeSensor = onChangeSensor, pausedSince = ui.pausedSince,
+            lastReadingMillis = lastReadingMillis)
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val paused = ui.pausedSince != null
-            val active = !paused && (state is BleState.Ready || state is BleState.Connected ||
+            val active = !paused && (state is BleState.Ready || state is BleState.SensorNotStarted || state is BleState.Connected ||
                 state is BleState.WaitingForSensor || state is BleState.BluetoothOff)
             Button(
                 onClick = if (paused) onChangeSensor else when (state) {
@@ -57,7 +59,7 @@ fun SensorSection(
                         is BleState.Connecting -> "Connecting…"
                         is BleState.DiscoveringServices -> "Discovering…"
                         is BleState.Connected -> "Setting up…"
-                        is BleState.Ready, is BleState.WaitingForSensor,
+                        is BleState.Ready, is BleState.SensorNotStarted, is BleState.WaitingForSensor,
                         is BleState.BluetoothOff -> "Disconnect"
                         is BleState.SessionEnded -> "Choose sensor"
                     }
@@ -96,13 +98,20 @@ fun StatusCard(
     state: BleState, device: CgmDevice?, session: SessionInfo?, onChangeSensor: () -> Unit,
     /** M17: monitoring paused, no sensor since this time. */
     pausedSince: Long? = null,
+    /** Newest stored reading — none since the session start ⇒ warming up. */
+    lastReadingMillis: Long? = null,
 ) {
-    val label = if (pausedSince != null) "Paused — no sensor since ${pausedDate(pausedSince)}" else when (state) {
+    val now = System.currentTimeMillis()
+    val warmingUp = SensorPhase.isWarmingUp(state, session, lastReadingMillis, now)
+    val label = if (pausedSince != null) "Paused — no sensor since ${pausedDate(pausedSince)}"
+    else if (warmingUp && session != null) "Connected — " + SensorPhase.warmUpText(session.start.epochMillis, now).replaceFirstChar { it.lowercase() }
+    else when (state) {
         is BleState.Disconnected -> "Disconnected"
         is BleState.Connecting -> "Connecting…"
         is BleState.Connected -> "Connected"
         is BleState.DiscoveringServices -> "Discovering…"
         is BleState.Ready -> "Connected — readings every minute"
+        is BleState.SensorNotStarted -> SensorPhase.NOT_STARTED_TEXT
         is BleState.WaitingForSensor -> waitingText(state)
         is BleState.BluetoothOff -> "Bluetooth is off — reconnects when it's turned on"
         is BleState.SessionEnded ->
@@ -115,8 +124,8 @@ fun StatusCard(
         is BleState.Disconnected, is BleState.Error, is BleState.BluetoothOff,
         is BleState.SessionEnded -> CvHigh
         is BleState.Connecting, is BleState.DiscoveringServices, is BleState.Connected,
-        is BleState.WaitingForSensor -> CvBorderline
-        is BleState.Ready -> CvGood
+        is BleState.WaitingForSensor, is BleState.SensorNotStarted -> CvBorderline
+        is BleState.Ready -> if (warmingUp) CvBorderline else CvGood
     }
 
     Card(modifier = Modifier.fillMaxWidth()) {
