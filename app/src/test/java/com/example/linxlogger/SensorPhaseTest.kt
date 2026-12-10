@@ -38,6 +38,6 @@ class SensorPhaseTest {
         // 1-hour warm-up: started 19:16:44 ⇒ first reading around 20:16.
         assertEquals("Sensor warming up — first reading around 20:16 (in 48 min)", SensorPhase.warmUpText(start, start + 12 * min + 30_000, zone))
         assertEquals("Sensor warming up — first reading around 20:16 (in 1 min)", SensorPhase.warmUpText(start, start + 59 * min + 30_000, zone))
-        assertEquals("Sensor warming up — first reading expected since 20:16", SensorPhase.warmUpText(start, start + 65 * min, zone))
+        assertEquals("Warm-up finished at 20:16, waiting for the first reading", SensorPhase.warmUpText(start, start + 65 * min, zone))
     }
 }

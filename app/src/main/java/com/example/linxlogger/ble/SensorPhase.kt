@@ -25,12 +25,12 @@ object SensorPhase {
 
     /**
      * "Sensor warming up — first reading around 20:16 (in 38 min)"; once the hour is over
-     * "Sensor warming up — first reading expected since 20:16".
+     * "Warm-up finished at 20:16, waiting for the first reading" (normally only for a minute).
      */
     fun warmUpText(startMillis: Long, nowMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String {
         val ready = startMillis + WARM_UP_MS
         val at = DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(ready).atZone(zone))
-        if (nowMillis >= ready) return "Sensor warming up — first reading expected since $at"
+        if (nowMillis >= ready) return "Warm-up finished at $at, waiting for the first reading"
         val min = (ready - nowMillis + 59_999L) / 60_000L   // rounded up: never "in 0 min" too early
         return "Sensor warming up — first reading around $at (in $min min)"
     }

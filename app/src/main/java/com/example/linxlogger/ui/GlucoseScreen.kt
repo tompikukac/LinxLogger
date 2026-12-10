@@ -176,7 +176,8 @@ private fun ConnectionHint(state: BleState, pausedSince: Long?, session: Session
     val calm = when {
         state is BleState.SensorNotStarted -> SensorPhase.NOT_STARTED_TEXT
         session != null && SensorPhase.isWarmingUp(state, session, lastReadingMillis, now) ->
-            SensorPhase.warmUpText(session.start.epochMillis, now) + ". The Linx app's warm-up takes 1 hour."
+            SensorPhase.warmUpText(session.start.epochMillis, now) +
+                (if (now < session.start.epochMillis + SensorPhase.WARM_UP_MS) ". The Linx app's warm-up takes 1 hour." else "")
         else -> null
     }
     if (calm != null) {
