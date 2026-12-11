@@ -156,9 +156,10 @@ def helper(name, props):
         {"id": "custom.lineWidth", "value": 0}, {"id": "custom.hideFrom", "value": {"tooltip": True, "legend": True, "viz": False}},
         {"id": "color", "value": {"mode": "fixed", "fixedColor": "#A9C4B0"}}, {"id": "custom.gradientMode", "value": "none"},
         {"id": "custom.thresholdsStyle", "value": {"mode": "off"}}] + props}
-panels.append({"id": next(pid), "type": "timeseries", "title": "Glucose (mmol/L)", "datasource": DS,
+GLUCOSE_ID = next(pid)
+panels.append({"id": GLUCOSE_ID, "type": "timeseries", "title": "Glucose (mmol/L)", "datasource": DS,
   "gridPos": {"x": 0, "y": 6, "w": 24, "h": 10},
-  "targets": [target(BASE % "mmol" + '\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> keep(columns: ["_time", "_value"])\n  |> rename(columns: {_value: "mmol/L"})'),
+  "targets": [target(BASE % "mmol" + '\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: true)\n  |> keep(columns: ["_time", "_value"])\n  |> rename(columns: {_value: "mmol/L"})'),
               target(BAND_Q, "B")],
   "fieldConfig": {"defaults": {"unit": "none", "decimals": 1, "color": {"mode": "thresholds"},
       # Axis follows the data but always shows at least 3–12 (like the phone's chart), so the target band is visible.
@@ -401,6 +402,18 @@ panels.append({"id": next(pid), "type": "stat", "title": "Last reading", "dataso
       "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False}, "orientation": "auto"},
   "description": "Minutes since the newest reading arrived (green ≤ 5 min)."})
 
+# Day marks on the glucose curve (user 2026-12-11, sketch option 2a + shade C): Grafana's built-in time regions
+# (annotations of the "-- Grafana --" datasource), only on the glucose panel. Weekend Sat 00:00 → Mon 00:00 as a faint
+# mauve tint, a thin line at every midnight (a region without an end = a point). The dashboard's time zone (browser).
+WEEKEND_FILL = "#61555E"  # Grafana ignores the alpha and fills regions at 10 %: this dimmed mauve gives ≈ mauve #D7B4C4 at 4 % (sketch C)
+MIDNIGHT_LINE = "rgba(204, 204, 220, 0.3)"
+def time_region(name, colour, region):
+    return {"name": name, "enable": True, "hide": True, "iconColor": colour,
+            "datasource": {"type": "datasource", "uid": "grafana"},
+            "filter": {"exclude": False, "ids": [GLUCOSE_ID]},
+            "target": {"queryType": "timeRegions", "refId": "Anno", "limit": 100, "matchAny": False, "tags": [],
+                       "timeRegion": dict(region, timezone="browser")}}
+
 dash = {
   "uid": "linxlogger", "title": "Glucose", "tags": ["linxlogger", "glucose"], "timezone": "browser",
   "schemaVersion": 38, "version": 1, "editable": False, "refresh": "1m", "graphTooltip": 1,
@@ -418,7 +431,8 @@ dash = {
      "query": 'import "influxdata/influxdb/schema"\nschema.tagValues(bucket: "${bucket}", tag: "user", predicate: (r) => r._measurement == "glucose", start: -365d)',
      "definition": "user tag values", "current": {}, "options": []},
   ]},
-  "annotations": {"list": []},
+  "annotations": {"list": [time_region("Weekend", WEEKEND_FILL, {"from": "00:00", "fromDayOfWeek": 6, "to": "00:00", "toDayOfWeek": 1}),
+                           time_region("Midnight", MIDNIGHT_LINE, {"from": "00:00"})]},
   "panels": panels,
 }
 json.dump(dash, open(sys.argv[1], "w"), indent=2, ensure_ascii=False)

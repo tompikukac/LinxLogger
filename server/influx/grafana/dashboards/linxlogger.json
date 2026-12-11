@@ -108,7 +108,65 @@
     ]
   },
   "annotations": {
-    "list": []
+    "list": [
+      {
+        "name": "Weekend",
+        "enable": true,
+        "hide": true,
+        "iconColor": "#61555E",
+        "datasource": {
+          "type": "datasource",
+          "uid": "grafana"
+        },
+        "filter": {
+          "exclude": false,
+          "ids": [
+            7
+          ]
+        },
+        "target": {
+          "queryType": "timeRegions",
+          "refId": "Anno",
+          "limit": 100,
+          "matchAny": false,
+          "tags": [],
+          "timeRegion": {
+            "from": "00:00",
+            "fromDayOfWeek": 6,
+            "to": "00:00",
+            "toDayOfWeek": 1,
+            "timezone": "browser"
+          }
+        }
+      },
+      {
+        "name": "Midnight",
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(204, 204, 220, 0.3)",
+        "datasource": {
+          "type": "datasource",
+          "uid": "grafana"
+        },
+        "filter": {
+          "exclude": false,
+          "ids": [
+            7
+          ]
+        },
+        "target": {
+          "queryType": "timeRegions",
+          "refId": "Anno",
+          "limit": 100,
+          "matchAny": false,
+          "tags": [],
+          "timeRegion": {
+            "from": "00:00",
+            "timezone": "browser"
+          }
+        }
+      }
+    ]
   },
   "panels": [
     {
@@ -581,7 +639,7 @@
             "type": "influxdb",
             "uid": "linxlogger-influxdb"
           },
-          "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"mmol\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> keep(columns: [\"_time\", \"_value\"])\n  |> rename(columns: {_value: \"mmol/L\"})",
+          "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"mmol\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: true)\n  |> keep(columns: [\"_time\", \"_value\"])\n  |> rename(columns: {_value: \"mmol/L\"})",
           "refId": "A"
         },
         {
