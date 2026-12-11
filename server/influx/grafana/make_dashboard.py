@@ -251,7 +251,7 @@ def day_field(name, display, colour, opacity=100):
         {"id": "displayName", "value": display}, {"id": "color", "value": {"mode": "fixed", "fixedColor": colour}},
         {"id": "custom.fillOpacity", "value": opacity}]}
 panels.append({"id": next(pid), "type": "barchart", "title": "Time in ranges per day (last 14 days)", "datasource": DS,
-  "gridPos": {"x": 0, "y": 25, "w": 24, "h": 9},
+  "gridPos": {"x": 0, "y": 33, "w": 24, "h": 9},
   "targets": [target(PER_DAY_Q)],
   "transformations": [{"id": "organize", "options": {"indexByName": dict(
       [("label", 0)] + [(k, 1 + i) for i, k in enumerate(DAY_KEYS)] + [(k + "_f", 6 + i) for i, k in enumerate(DAY_KEYS)])}}],
@@ -302,7 +302,7 @@ def series_override(name, props):
     return {"matcher": {"id": "byFrameRefID" if False else "byName", "options": name}, "properties": props}
 AGP_BAND = "#6F8BC4"
 panels.append({"id": next(pid), "type": "timeseries", "title": "AGP — typical day (last ${agp} days)", "datasource": DS,
-  "gridPos": {"x": 0, "y": 34, "w": 24, "h": 10},
+  "gridPos": {"x": 0, "y": 42, "w": 24, "h": 10},
   "timeFrom": "now/d", "timeShift": "1d/d", "hideTimeOverride": True,
   "targets": [target(AGP_Q)],
   "transformations": [{"id": "renameByRegex", "options": {"regex": "^_value (.*)$", "renamePattern": "$1"}}],
@@ -379,9 +379,9 @@ panels.append({"id": next(pid), "type": "table", "title": "Share, time per day a
 
 # Status (bottom): how complete the data is
 panels.append({"id": next(pid), "type": "row", "title": "Status", "collapsed": False, "panels": [],
-  "gridPos": {"x": 0, "y": 44, "w": 24, "h": 1}})
+  "gridPos": {"x": 0, "y": 52, "w": 24, "h": 1}})
 panels.append({"id": next(pid), "type": "stat", "title": "Data (selected period)", "datasource": DS,
-  "gridPos": {"x": 0, "y": 45, "w": 8, "h": 4},
+  "gridPos": {"x": 0, "y": 53, "w": 8, "h": 4},
   "targets": [target(STATS_HEAD + stats_q + '\n  |> keep(columns: ["readings", "coverage"])')],
   "fieldConfig": {"defaults": {"color": {"mode": "thresholds"}, "thresholds": thr([{"color": "#D7B4C4", "value": None}])},
     "overrides": [
@@ -394,7 +394,7 @@ panels.append({"id": next(pid), "type": "stat", "title": "Data (selected period)
 
 # Last reading (small, in Status — user 2026-12-07)
 panels.append({"id": next(pid), "type": "stat", "title": "Last reading", "datasource": DS,
-  "gridPos": {"x": 8, "y": 45, "w": 4, "h": 4},
+  "gridPos": {"x": 8, "y": 53, "w": 4, "h": 4},
   "targets": [target('from(bucket: "${bucket}")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == "glucose" and r.user == "${user}" and r._field == "mmol")\n  |> last()\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: int(v: now()) - int(v: r._time)) / 60000000000.0}))')],
   "fieldConfig": {"defaults": {"unit": "m", "decimals": 0, "displayName": "ago", "color": {"mode": "thresholds"},
       "thresholds": thr([{"color": "#669664", "value": None}, {"color": "#E3C9A0", "value": 6}, {"color": "#E2A6A6", "value": 20}])}, "overrides": []},
@@ -402,15 +402,69 @@ panels.append({"id": next(pid), "type": "stat", "title": "Last reading", "dataso
       "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False}, "orientation": "auto"},
   "description": "Minutes since the newest reading arrived (green ≤ 5 min)."})
 
+# Time in ranges over the selected period (user 2026-12-11, sketch option B): 100 % stacked area of the five BANDS,
+# each point = the shares in the window that ends there (rolling), so the bands move smoothly instead of jumping per
+# bucket. Follows the time picker, sits right above the 14-day per-day bars. Window and step adapt to the range:
+# ≤ 7 h → 1 h window, 5 min step · ≤ 30 h → 3 h, 15 min · ≤ 4 d → 24 h, 30 min · ≤ 8 d → 24 h, 1 h ·
+# ≤ 31 d → 24 h, 3 h · ≤ 45 d → 24 h, 6 h · longer → 7 d, 12 h. Counts per band per step (empty steps = 0), then a
+# moving sum over window ÷ step steps; data loaded from one window before the range so the first point is full.
+# A point whose window holds no reading is empty (gap).
+ROLL_KEYS = ["lo", "ir", "mh", "hi", "vh"]   # bottom to top
+ROLL_Q = """import "date"
+import "internal/debug"
+start = v.timeRangeStart
+stop = v.timeRangeStop
+span = int(v: stop) - int(v: start)
+win = if span <= int(v: 7h) then 1h else if span <= int(v: 30h) then 3h else if span <= int(v: 45d) then 24h else 7d
+step = if span <= int(v: 7h) then 5m else if span <= int(v: 30h) then 15m else if span <= int(v: 4d) then 30m
+  else if span <= int(v: 8d) then 1h else if span <= int(v: 31d) then 3h else if span <= int(v: 45d) then 6h else 12h
+steps = int(v: win) / int(v: step)
+from(bucket: "${bucket}")
+  |> range(start: date.sub(d: win, from: start), stop: stop)
+  |> filter(fn: (r) => r._measurement == "glucose" and r.user == "${user}" and r._field == "mmol")
+  |> map(fn: (r) => ({_time: r._time, _start: r._start, _stop: r._stop, _value: 1.0,
+       b: if r._value > 13.9 then "vh" else if r._value > 10.0 then "hi" else if r._value > 7.8 then "mh" else if r._value >= 3.9 then "ir" else "lo"}))
+  |> group(columns: ["b"])
+  |> aggregateWindow(every: step, fn: sum, createEmpty: true)
+  |> fill(value: 0.0)
+  |> movingAverage(n: steps)
+  |> filter(fn: (r) => r._time >= start)
+  |> group()
+  |> pivot(rowKey: ["_time"], columnKey: ["b"], valueColumn: "_value")
+  |> map(fn: (r) => {
+""" + "".join("       %s = if exists r.%s then r.%s else 0.0\n" % (k, k, k) for k in ROLL_KEYS) + """       n = lo + ir + mh + hi + vh
+       nul = debug.null(type: "float")
+       return {_time: r._time,
+""" + ",\n".join('         "%s": if n > 0.0 then %s * 100.0 / n else nul' % (BAND_BY_KEY[k][0], k) for k in ROLL_KEYS) + """}
+     })"""
+ROLL_ID = next(pid)
+panels.append({"id": ROLL_ID, "type": "timeseries", "title": "Time in ranges over the selected period (rolling)", "datasource": DS,
+  "gridPos": {"x": 0, "y": 25, "w": 24, "h": 8},
+  "targets": [target(ROLL_Q)],
+  # Stacking follows the field order: first = bottom.
+  "transformations": [{"id": "organize", "options": {"indexByName": dict(
+      [("_time", 0)] + [(BAND_BY_KEY[k][0], 1 + i) for i, k in enumerate(ROLL_KEYS)])}}],
+  "fieldConfig": {"defaults": {"unit": "percent", "decimals": 0, "min": 0, "max": 100,
+      "custom": {"drawStyle": "line", "lineWidth": 1, "fillOpacity": 85, "gradientMode": "none", "showPoints": "never",
+                 "spanNulls": False, "lineInterpolation": "smooth", "stacking": {"mode": "normal", "group": "A"},
+                 "axisSoftMin": 0, "axisSoftMax": 100}},
+    "overrides": [color_override(BAND_BY_KEY[k][0], BAND_BY_KEY[k][1]) for k in ROLL_KEYS]},
+  "options": {"legend": {"showLegend": False, "displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi", "sort": "none"}},
+  "description": "**Time in ranges, rolling** over the dashboard's time range. Each point shows the shares of the "
+    "**window that ends there** — 24 h for ranges from 2 to 45 days (3 h for a 24 h range, 1 h up to 7 h, 7 days for "
+    "longer ranges) — so the bands move smoothly: a bad evening shows as a bulge that fades a day later.\n\n"
+    "Bottom to top: low < 3.9 · in range 3.9–7.8 · mid-high 7.9–10.0 · high 10.1–13.9 · very high > 13.9 (on the "
+    "displayed value). Goal: green + yellow (3.9–10.0) > 70 %. Empty where the window holds no reading."})
+
 # Day marks on the glucose curve (user 2026-12-11, sketch option 2a + shade C): Grafana's built-in time regions
-# (annotations of the "-- Grafana --" datasource), only on the glucose panel. Weekend Sat 00:00 → Mon 00:00 as a faint
+# (annotations of the "-- Grafana --" datasource), on the glucose panel (and the rolling TIR panel). Weekend Sat 00:00 → Mon 00:00 as a faint
 # mauve tint, a thin line at every midnight (a region without an end = a point). The dashboard's time zone (browser).
 WEEKEND_FILL = "#61555E"  # Grafana ignores the alpha and fills regions at 10 %: this dimmed mauve gives ≈ mauve #D7B4C4 at 4 % (sketch C)
 MIDNIGHT_LINE = "rgba(204, 204, 220, 0.3)"
 def time_region(name, colour, region):
     return {"name": name, "enable": True, "hide": True, "iconColor": colour,
             "datasource": {"type": "datasource", "uid": "grafana"},
-            "filter": {"exclude": False, "ids": [GLUCOSE_ID]},
+            "filter": {"exclude": False, "ids": [GLUCOSE_ID, ROLL_ID]},
             "target": {"queryType": "timeRegions", "refId": "Anno", "limit": 100, "matchAny": False, "tags": [],
                        "timeRegion": dict(region, timezone="browser")}}
 

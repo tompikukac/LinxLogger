@@ -121,7 +121,8 @@
         "filter": {
           "exclude": false,
           "ids": [
-            7
+            7,
+            15
           ]
         },
         "target": {
@@ -151,7 +152,8 @@
         "filter": {
           "exclude": false,
           "ids": [
-            7
+            7,
+            15
           ]
         },
         "target": {
@@ -1006,7 +1008,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 25,
+        "y": 33,
         "w": 24,
         "h": 9
       },
@@ -1327,7 +1329,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 34,
+        "y": 42,
         "w": 24,
         "h": 10
       },
@@ -1726,7 +1728,7 @@
       "panels": [],
       "gridPos": {
         "x": 0,
-        "y": 44,
+        "y": 52,
         "w": 24,
         "h": 1
       }
@@ -1741,7 +1743,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 45,
+        "y": 53,
         "w": 8,
         "h": 4
       },
@@ -1855,7 +1857,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 45,
+        "y": 53,
         "w": 4,
         "h": 4
       },
@@ -1912,6 +1914,158 @@
         "orientation": "auto"
       },
       "description": "Minutes since the newest reading arrived (green ≤ 5 min)."
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "Time in ranges over the selected period (rolling)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "linxlogger-influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "linxlogger-influxdb"
+          },
+          "query": "import \"date\"\nimport \"internal/debug\"\nstart = v.timeRangeStart\nstop = v.timeRangeStop\nspan = int(v: stop) - int(v: start)\nwin = if span <= int(v: 7h) then 1h else if span <= int(v: 30h) then 3h else if span <= int(v: 45d) then 24h else 7d\nstep = if span <= int(v: 7h) then 5m else if span <= int(v: 30h) then 15m else if span <= int(v: 4d) then 30m\n  else if span <= int(v: 8d) then 1h else if span <= int(v: 31d) then 3h else if span <= int(v: 45d) then 6h else 12h\nsteps = int(v: win) / int(v: step)\nfrom(bucket: \"${bucket}\")\n  |> range(start: date.sub(d: win, from: start), stop: stop)\n  |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"mmol\")\n  |> map(fn: (r) => ({_time: r._time, _start: r._start, _stop: r._stop, _value: 1.0,\n       b: if r._value > 13.9 then \"vh\" else if r._value > 10.0 then \"hi\" else if r._value > 7.8 then \"mh\" else if r._value >= 3.9 then \"ir\" else \"lo\"}))\n  |> group(columns: [\"b\"])\n  |> aggregateWindow(every: step, fn: sum, createEmpty: true)\n  |> fill(value: 0.0)\n  |> movingAverage(n: steps)\n  |> filter(fn: (r) => r._time >= start)\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"b\"], valueColumn: \"_value\")\n  |> map(fn: (r) => {\n       lo = if exists r.lo then r.lo else 0.0\n       ir = if exists r.ir then r.ir else 0.0\n       mh = if exists r.mh then r.mh else 0.0\n       hi = if exists r.hi then r.hi else 0.0\n       vh = if exists r.vh then r.vh else 0.0\n       n = lo + ir + mh + hi + vh\n       nul = debug.null(type: \"float\")\n       return {_time: r._time,\n         \"Low < 3.9\": if n > 0.0 then lo * 100.0 / n else nul,\n         \"In range 3.9–7.8\": if n > 0.0 then ir * 100.0 / n else nul,\n         \"Mid-high 7.9–10.0\": if n > 0.0 then mh * 100.0 / n else nul,\n         \"High 10.1–13.9\": if n > 0.0 then hi * 100.0 / n else nul,\n         \"Very high > 13.9\": if n > 0.0 then vh * 100.0 / n else nul}\n     })",
+          "refId": "A"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "_time": 0,
+              "Low < 3.9": 1,
+              "In range 3.9–7.8": 2,
+              "Mid-high 7.9–10.0": 3,
+              "High 10.1–13.9": 4,
+              "Very high > 13.9": 5
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 0,
+          "min": 0,
+          "max": 100,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 85,
+            "gradientMode": "none",
+            "showPoints": "never",
+            "spanNulls": false,
+            "lineInterpolation": "smooth",
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "axisSoftMin": 0,
+            "axisSoftMax": 100
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Low < 3.9"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#77A5A1"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "In range 3.9–7.8"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#669664"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Mid-high 7.9–10.0"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#B5A671"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "High 10.1–13.9"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#B57B7C"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Very high > 13.9"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#E0353F"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "description": "**Time in ranges, rolling** over the dashboard's time range. Each point shows the shares of the **window that ends there** — 24 h for ranges from 2 to 45 days (3 h for a 24 h range, 1 h up to 7 h, 7 days for longer ranges) — so the bands move smoothly: a bad evening shows as a bulge that fades a day later.\n\nBottom to top: low < 3.9 · in range 3.9–7.8 · mid-high 7.9–10.0 · high 10.1–13.9 · very high > 13.9 (on the displayed value). Goal: green + yellow (3.9–10.0) > 70 %. Empty where the window holds no reading."
     }
   ]
 }
