@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- M20a (minimal): no activity, no launcher icon — only the complication data source and the Data Layer listener. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-feature android:name="android.hardware.type.watch" />
+
+    <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@drawable/ic_glucose"
+        android:label="@string/app_name">
+
+        <!-- Needs the phone app: it is the only device that reads the sensor. -->
+        <meta-data
+            android:name="com.google.android.wearable.standalone"
+            android:value="false" />
+
+        <!-- Woken by the system when the phone puts a new /glucose data item. -->
+        <service
+            android:name="com.example.linxlogger.wear.GlucoseListener"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
+                <data android:scheme="wear" android:host="*" android:path="/glucose" />
+            </intent-filter>
+        </service>
+
+        <!-- Each shows up in the watch face's complication list under LinxLogger. Push only: update period 0. -->
+        <!-- "6.8↗" -->
+        <service
+            android:name="com.example.linxlogger.wear.GlucoseComplication"
+            android:exported="true"
+            android:icon="@drawable/ic_glucose"
+            android:label="@string/complication_label"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="SHORT_TEXT" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
+
+        <!-- glucose on a 2–15 arc -->
+        <service
+            android:name="com.example.linxlogger.wear.GlucoseGaugeComplication"
+            android:exported="true"
+            android:icon="@drawable/ic_glucose"
+            android:label="@string/complication_gauge"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="RANGED_VALUE" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
+
+        <!-- 15-min change on a −3…+3 arc -->
+        <service
+            android:name="com.example.linxlogger.wear.ChangeComplication"
+            android:exported="true"
+            android:icon="@drawable/ic_glucose"
+            android:label="@string/complication_change"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="RANGED_VALUE" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
+
+        <!-- time in 3.9–10.0, last 24 h -->
+        <service
+            android:name="com.example.linxlogger.wear.TirComplication"
+            android:exported="true"
+            android:icon="@drawable/ic_glucose"
+            android:label="@string/complication_tir"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="RANGED_VALUE" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
+
+        <!-- 24 h average on a 3–10 arc -->
+        <service
+            android:name="com.example.linxlogger.wear.AverageComplication"
+            android:exported="true"
+            android:icon="@drawable/ic_glucose"
+            android:label="@string/complication_average"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="RANGED_VALUE" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
+
+        <!-- time since the last reading, counted by the watch -->
+        <service
+            android:name="com.example.linxlogger.wear.AgeComplication"
+            android:exported="true"
+            android:icon="@drawable/ic_glucose"
+            android:label="@string/complication_age"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="SHORT_TEXT" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
+
+        <!-- experiment: the last 3 h as a small picture (slots that accept SMALL_IMAGE) -->
+        <service
+            android:name="com.example.linxlogger.wear.SparklineComplication"
+            android:exported="true"
+            android:icon="@drawable/ic_glucose"
+            android:label="@string/complication_sparkline"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="SMALL_IMAGE" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
+    </application>
+</manifest>

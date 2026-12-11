@@ -74,6 +74,7 @@ class GlucoseService : Service() {
 
         controller.ensureStarted()
         application.container.alarms.start()
+        application.container.watch.start()  // M20a: glucose text to the watch complication
         WatchdogAlarm.schedule(this)
 
         if (!collecting) {

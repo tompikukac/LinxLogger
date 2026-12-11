@@ -10,6 +10,7 @@ import com.example.linxlogger.device.DeviceStore
 import com.example.linxlogger.flavor.Flavor
 import com.example.linxlogger.upload.UploadRepository
 import com.example.linxlogger.upload.UploadStore
+import com.example.linxlogger.watch.WatchSync
 import kotlinx.coroutines.flow.map
 
 /**
@@ -44,6 +45,9 @@ class AppContainer(context: Context) {
     val alarms: GlucoseAlarms by lazy {
         GlucoseAlarms(alarmSettingsStore, AlarmNotifier(appContext)) { controller }
     }
+
+    /** M20a: pushes the glucose text to the watch complication; started with the foreground service. */
+    val watch: WatchSync by lazy { WatchSync(appContext) { controller } }
 }
 
 /** The app's [AppContainer], from any context. */

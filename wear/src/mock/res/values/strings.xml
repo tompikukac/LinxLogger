@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">LinxLogger Mock</string>
+    <string name="complication_label">Glucose (mock)</string>
+    <string name="complication_gauge">Glucose gauge (mock)</string>
+    <string name="complication_change">15-min change (mock)</string>
+    <string name="complication_tir">Time in range 24 h (mock)</string>
+    <string name="complication_average">Average 24 h (mock)</string>
+    <string name="complication_age">Reading age (mock)</string>
+    <string name="complication_sparkline">Glucose 3 h graph (mock)</string>
+</resources>

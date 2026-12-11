@@ -10,5 +10,13 @@
                 <action android:name="com.example.linxlogger.DIAGNOSE" />
             </intent-filter>
         </receiver>
+        <receiver
+            android:name=".WatchTestReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="com.example.linxlogger.WATCH_TEST" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

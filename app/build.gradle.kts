@@ -97,6 +97,10 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     // Upload HTTP client (the InfluxDB uploader, M12a). Nightscout + Retrofit removed 2026-12-07.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // M20a: Wearable Data Layer — pushes the glucose text to the watch app (wear/)
+    implementation("com.google.android.gms:play-services-wearable:19.0.0")
+    // play-services-base pulls androidx.fragment 1.0 (lint InvalidFragmentVersionForActivityResult) — pin a current one
+    implementation("androidx.fragment:fragment:1.8.5")
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

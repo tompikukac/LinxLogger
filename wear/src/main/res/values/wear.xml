@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@array/android_wear_capabilities">
+    <!-- The phone (WatchSync.CAPABILITY) only sends while a node with this capability is reachable. -->
+    <string-array name="android_wear_capabilities">
+        <item>linxlogger_glucose</item>
+    </string-array>
+</resources>
