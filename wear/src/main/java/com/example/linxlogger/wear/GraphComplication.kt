@@ -74,7 +74,7 @@ class GraphComplication : GlucoseDataSource() {
     companion object {
         /** Same size as the watch face's graph slot (450-px face coordinates). */
         private const val WIDTH = 450
-        private const val HEIGHT = 200
+        private const val HEIGHT = 190
         private const val TOP_PAD = 14f
         private const val BOTTOM_PAD = 24f
         private const val DOT_R = 6f

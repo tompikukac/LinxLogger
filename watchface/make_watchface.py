@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 M20d: generates the LinxLogger watch face (Watch Face Format v1) — src/main/res/raw/watchface.xml.
-Edit this file, not the XML. Layout = design D from the sketches (docs/milestones.md, M20d):
+Edit this file, not the XML. Layout = design F from the sketches (= D with bigger numbers and a lower clock; docs/milestones.md, M20d):
 clock and "date · steps" on top, glucose value + trend arrow + reading age in the middle, the 3-hour graph
 across the lower half, four thin arcs on the upper rim (15-min change, 24 h time in range, 24 h average, battery).
 
@@ -28,8 +28,8 @@ MAUVE = "#FFD7B4C4"
 
 C = 225          # face centre
 R = 211          # rim arc radius
-ARC_W = 9        # rim arc thickness
-LABEL_R = 178    # where the arc's number sits
+ARC_W = 10       # rim arc thickness
+LABEL_R = 170    # where the arc's number sits (at its own label angle, see below)
 VAL = "[COMPLICATION.RANGED_VALUE_VALUE]"
 MIN = "[COMPLICATION.RANGED_VALUE_MIN]"
 MAX = "[COMPLICATION.RANGED_VALUE_MAX]"
@@ -76,8 +76,8 @@ def label_pos(angle):
 
 def arc_label(angle, color, template, params, caption):
     x, y = label_pos(angle)
-    return (text(x - 34, y - 19, 68, 22, 16, color, template, params, weight="BOLD")
-            + text(x - 34, y + 2, 68, 16, 11, CAPTION, caption, []))
+    return (text(x - 42, y - 22, 84, 27, 23, color, template, params, weight="BOLD")
+            + text(x - 42, y + 3, 84, 18, 13, CAPTION, caption, []))
 
 
 def slot(slot_id, name, provider, types, body_by_type, box, ambient_hide=True):
@@ -100,7 +100,7 @@ def gauge_box(lo, hi, label_angle):
     the arc incl. its stroke and round caps, plus the number and caption under it."""
     pts = [pt(r, a) for a in range(lo, hi + 1) for r in (R - ARC_W, R + ARC_W)]
     lx, ly = label_pos(label_angle)
-    pts += [(lx - 34, ly - 19), (lx + 34, ly + 18)]
+    pts += [(lx - 42, ly - 22), (lx + 42, ly + 21)]
     x0 = max(0, min(p[0] for p in pts)); y0 = max(0, min(p[1] for p in pts))
     x1 = min(450, max(p[0] for p in pts)); y1 = min(450, max(p[1] for p in pts))
     return x0, y0, x1 - x0, y1 - y0
@@ -139,7 +139,7 @@ def empty_gauge(angle, lo, hi, caption):
 
 
 # 24 h time in range, left lower, 0–100 %
-TIR_LO, TIR_HI, TIR_MID = -100, -64, -82
+TIR_LO, TIR_HI, TIR_MID = -100, -64, -82   # MID = label angle
 TIR_COLOURS = [(f"{VAL} < 50", RED), (f"{VAL} < 70", YELLOW), ("1 == 1", GREEN)]
 tir = slot(1, "Time in range", "TirComplication", "RANGED_VALUE", {
     "RANGED_VALUE": arc(TIR_LO, TIR_HI, TRACK) + gauge_fill_up_left(TIR_LO, TIR_HI, TIR_COLOURS)
@@ -149,6 +149,7 @@ tir = slot(1, "Time in range", "TirComplication", "RANGED_VALUE", {
 
 # 15-min change, left upper, −3…+3 with 0 in the middle (6° per mmol/L); bands = the phone's DeltaBand
 CH_LO, CH_HI, CH_MID = -58, -22, -40
+CH_LABEL = -52   # the number sits below the arc middle, clear of the clock
 DEG = (CH_HI - CH_LO) / 6
 CH_COLOURS = [
     (f"{VAL} > 2.5", VERY_FAST), (f"{VAL} > 1.5", ORANGE), (f"{VAL} > 0.5", YELLOW),
@@ -159,25 +160,26 @@ ch_fill = condition(
     + [(f"({e}) && {VAL} > 0", arc(CH_MID, CH_HI, c, end_expr=f"{CH_MID} + {DEG} * {VAL}")) for e, c in CH_COLOURS]
     + [(f"({e}) && {VAL} < 0", arc(CH_LO, CH_MID, c, start_expr=f"{CH_MID} + {DEG} * {VAL}")) for e, c in CH_COLOURS]
 )
-zx1, zy1 = pt(R - 9, CH_MID)
+zx1, zy1 = pt(R - 10, CH_MID)
 zx2, zy2 = pt(R + 6, CH_MID)
 zero_mark = (f'<PartDraw x="0" y="0" width="450" height="450"><Line startX="{zx1:.1f}" startY="{zy1:.1f}" '
              f'endX="{zx2:.1f}" endY="{zy2:.1f}"><Stroke color="{CAPTION}" thickness="2"/></Line></PartDraw>')
 change = slot(2, "15-min change", "ChangeComplication", "RANGED_VALUE", {
     "RANGED_VALUE": arc(CH_LO, CH_HI, TRACK) + ch_fill + zero_mark
-                    + coloured_text(CH_MID, CH_COLOURS, "15 min", f"{VAL} == 0"),
-    "EMPTY": empty_gauge(CH_MID, CH_LO, CH_HI, "15 min") + zero_mark,
-}, gauge_box(CH_LO, CH_HI, CH_MID))
+                    + coloured_text(CH_LABEL, CH_COLOURS, "15 min", f"{VAL} == 0"),
+    "EMPTY": empty_gauge(CH_LABEL, CH_LO, CH_HI, "15 min") + zero_mark,
+}, gauge_box(CH_LO, CH_HI, CH_LABEL))
 
 # 24 h average, right upper, 3–10 mmol/L (the phone's averages bar colours)
 AV_LO, AV_HI, AV_MID = 22, 58, 40
+AV_LABEL = 52
 AV_COLOURS = [(f"{VAL} < 5", GREY), (f"{VAL} < 6", GREEN), (f"{VAL} < 9", YELLOW), ("1 == 1", GREY)]
 AV_TEXT = [(f"{VAL} < 5", MUTED), (f"{VAL} < 6", GREEN), (f"{VAL} < 9", YELLOW), ("1 == 1", MUTED)]
 average = slot(3, "Average 24 h", "AverageComplication", "RANGED_VALUE", {
     "RANGED_VALUE": arc(AV_LO, AV_HI, TRACK) + gauge_fill_up_right(AV_LO, AV_HI, AV_COLOURS)
-                    + coloured_text(AV_MID, AV_TEXT, "Ø 24 h", f"{VAL} <= {MIN}"),
-    "EMPTY": empty_gauge(AV_MID, AV_LO, AV_HI, "Ø 24 h"),
-}, gauge_box(AV_LO, AV_HI, AV_MID))
+                    + coloured_text(AV_LABEL, AV_TEXT, "Ø 24 h", f"{VAL} <= {MIN}"),
+    "EMPTY": empty_gauge(AV_LABEL, AV_LO, AV_HI, "Ø 24 h"),
+}, gauge_box(AV_LO, AV_HI, AV_LABEL))
 
 # watch battery, right lower — the watch's own data, not a slot
 BA_LO, BA_HI, BA_MID = 64, 100, 82
@@ -190,7 +192,7 @@ battery = (
 )
 
 # ---- glucose value, age, graph --------------------------------------------------------------------------------
-VALUE_BOX = (60, 136, 252, 72)     # text ends at x = 312; the age starts right of it
+VALUE_BOX = (40, 164, 270, 76)     # text ends at x = 310; the age starts right of it
 GLUCOSE_COLOURS = [  # the chart line colours on the displayed value (ChartMath thresholds)
     (f"{VAL} <= {MIN}", NO_DATA), (f"{VAL} < 2.95", BLUE), (f"{VAL} < 3.85", TURQ), (f"{VAL} < 7.85", GREEN),
     (f"{VAL} < 10.05", YELLOW), (f"{VAL} < 13.05", RED), ("1 == 1", ALARM),
@@ -199,20 +201,20 @@ GLUCOSE_COLOURS = [  # the chart line colours on the displayed value (ChartMath 
 
 def value_text(color):
     x, y, w, h = VALUE_BOX
-    return text(x, y, w, h, 58, color, "%s", ["[COMPLICATION.TEXT]"], align="END", weight="BOLD")
+    return text(x, y, w, h, 66, color, "%s", ["[COMPLICATION.TEXT]"], align="END", weight="BOLD")
 
 
 value = slot(4, "Glucose", "GlucoseGaugeComplication", "RANGED_VALUE SHORT_TEXT", {
     "RANGED_VALUE": condition([(e, value_text(c)) for e, c in GLUCOSE_COLOURS]),
     "SHORT_TEXT": value_text(TEXT),
-    "EMPTY": text(*VALUE_BOX, 58, NO_DATA, "--", [], align="END", weight="BOLD"),
+    "EMPTY": text(*VALUE_BOX, 66, NO_DATA, "--", [], align="END", weight="BOLD"),
 }, VALUE_BOX, ambient_hide=False)
 
 age = slot(5, "Reading age", "AgeComplication", "SHORT_TEXT", {
-    "SHORT_TEXT": text(320, 168, 96, 26, 16, MUTED, "%s", ["[COMPLICATION.TEXT]"], align="START"),
-}, (318, 160, 100, 40))
+    "SHORT_TEXT": text(318, 196, 110, 30, 20, MUTED, "%s", ["[COMPLICATION.TEXT]"], align="START"),
+}, (316, 190, 114, 40))
 
-GRAPH = (0, 236, 450, 200)
+GRAPH = (0, 252, 450, 190)   # = GraphComplication's bitmap size (wear app)
 # SMALL_IMAGE (photo kind), not PHOTO_IMAGE: the Galaxy Watch refuses PHOTO_IMAGE as a default data type.
 graph = slot(6, "3-hour graph", "GraphComplication", "SMALL_IMAGE", {
     "SMALL_IMAGE": f'<PartImage x="{GRAPH[0]}" y="{GRAPH[1]}" width="{GRAPH[2]}" height="{GRAPH[3]}">'
@@ -220,11 +222,14 @@ graph = slot(6, "3-hour graph", "GraphComplication", "SMALL_IMAGE", {
 }, GRAPH)   # the whole graph area: the watch clips a slot to its box
 
 # ---- clock and date --------------------------------------------------------------------------------------------
-clock = (f'<DigitalClock x="0" y="36" width="450" height="80">'
-         f'<TimeText format="hh:mm" hourFormat="SYNC_TO_DEVICE" align="CENTER" x="0" y="0" width="450" height="80">'
-         f'{font(64, TEXT, "MEDIUM")}</Font></TimeText></DigitalClock>')
-date_line = text(0, 114, 450, 22, 15, MUTED, "%s %s  ·  %s steps",
-                 ["[DAY_OF_WEEK_S]", "[DAY]", "[STEP_COUNT]"], ambient_hide=True)
+# lowered from the top edge (clear of the rim arcs and the watch's status icons)
+clock = (f'<DigitalClock x="0" y="56" width="450" height="84">'
+         f'<TimeText format="hh:mm" hourFormat="SYNC_TO_DEVICE" align="CENTER" x="0" y="0" width="450" height="84">'
+         f'{font(72, TEXT, "MEDIUM")}</Font></TimeText></DigitalClock>')
+# "Sat 12 ·" | "1,183 steps" — two texts meeting near the centre, so the steps can be bold and bright
+date_line = (text(0, 138, 219, 28, 20, MUTED, "%s %s  ·", ["[DAY_OF_WEEK_S]", "[DAY]"], align="END", ambient_hide=True)
+             + text(227, 138, 223, 28, 20, TEXT, "%s steps", ["[STEP_COUNT]"], align="START", weight="SEMI_BOLD",
+                    ambient_hide=True))
 
 face = f'''<?xml version="1.0" encoding="utf-8"?>
 <!-- Generated by watchface/make_watchface.py — edit that, not this file. -->

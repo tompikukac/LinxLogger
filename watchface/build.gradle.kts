@@ -14,7 +14,7 @@ android {
         applicationId = "com.example.linxlogger.watchface"
         minSdk = 33   // Wear OS 4 = Watch Face Format v1
         targetSdk = 34
-        versionCode = 3
+        versionCode = 4
         versionName = "1.0"
     }
 
