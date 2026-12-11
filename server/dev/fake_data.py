@@ -8,7 +8,8 @@ duplicating. Patterns so every dashboard feature shows up:
   - normal days: night dip, dawn rise, three meal peaks of varying size, slow wobble
   - every 9th day a night low (down to ~2.6), every 6th a high dinner (~15), every 4th a 30-min gap at 15:00,
     every 11th an 8-hour gap from 01:00 (that day stays under 70 % recorded ⇒ faded bar, "–" values)
-Never touches real users (refuses a name from USERS) and only talks to localhost.
+Never touches real users (refuses a name from USERS). Only the local test stack: fake-data.sh checks the
+compose container + file mode (on the NAS InfluxDB is localhost too), this script also requires localhost.
 Env (from .env via the wrapper): INFLUX_URL, INFLUX_ORG, INFLUX_BUCKET, TIMEZONE, USERS, FAKE_WRITE_TOKEN,
 FAKE_ADMIN_TOKEN (only for --delete). Tokens never printed.
 """
@@ -116,6 +117,8 @@ def main():
     p.add_argument("--delete", action="store_true", help="delete all readings of --user and stop")
     a = p.parse_args()
 
+    if os.environ.get("FAKE_DATA_LOCAL_STACK") != "1":
+        sys.exit("  ✗ run it through ./fake-data.sh (it checks that this is the local test stack)")
     url = env("INFLUX_URL").rstrip("/")
     host = urllib.parse.urlparse(url).hostname
     if host not in ("localhost", "127.0.0.1", "::1"):

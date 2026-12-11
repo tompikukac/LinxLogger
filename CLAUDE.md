@@ -312,13 +312,14 @@ server/influx/                       # M12a — the only server (InfluxDB + Graf
 ├── smoke-test.sh                    # write like the app → read back (read token) → no duplicate → wrong/read token refused → delete
 ├── update.sh                        # git pull + setup.sh --grafana-only (dashboard/datasource only, asks only the Grafana password)
 ├── count.sh                         # readings per user: count, first/last, minutes since the last (read token)
-├── fake-data.sh + fake_data.py     # LOCAL stack only: dummy readings for user `dummy` (history --days, then live each minute; lows, highs, gaps; --delete)
 ├── backup.sh                        # influx backup (CLI in the container) → backups/<time>/
 ├── grafana/templates/               # datasource.yaml.tmpl (Flux, read token), dashboards.yaml.tmpl (provider)
 ├── grafana/dashboards/linxlogger.json   # generated — edit grafana/make_dashboard.py, not the JSON
 ├── grafana/make_dashboard.py        # dashboard generator (colours/bands/formulas as in the app)
 ├── grafana/screenshot.mjs           # headless Chrome screenshot with basic auth (visual check)
 └── README.md                        # local test, phone settings, data layout, tokens, backup/restore
+server/dev/                          # NOT on the NAS (its sparse checkout is server/influx only)
+└── fake-data.sh + fake_data.py     # LOCAL stack only (checks the running compose container linxlogger-influxdb + file mode — localhost alone isn't enough, the NAS is localhost too): dummy readings for user `dummy` (history --days, then live each minute; lows, highs, gaps; --delete); reads server/influx/.env
 ```
 
 
