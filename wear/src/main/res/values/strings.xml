@@ -7,4 +7,5 @@
     <string name="complication_average">Average 24 h</string>
     <string name="complication_age">Reading age</string>
     <string name="complication_sparkline">Glucose 3 h graph</string>
+    <string name="complication_graph">Glucose 3 h graph (wide)</string>
 </resources>

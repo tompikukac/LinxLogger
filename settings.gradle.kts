@@ -25,3 +25,4 @@ dependencyResolutionManagement {
 rootProject.name = "LinxLogger"
 include(":app")
 include(":wear")  // M20a: watch complication
+include(":watchface")  // M20d: watch face (Watch Face Format, no code)

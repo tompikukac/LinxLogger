@@ -33,6 +33,16 @@ class HistoryTest {
         assertTrue(l.yOf(12.0) < l.yOf(5.0))                               // higher value = higher up
     }
 
+    @Test fun wideLayoutFillsItsBox() {
+        val pts = (0..35).map { p(-175 + it * 5, if (it == 35) 12.0 else 5.0) }   // 3 h, one point per 5 min
+        val l = Sparkline.layout(pts, t, 0f, 10f, 440f, 190f)
+        assertEquals(35, l.segments.size)
+        assertEquals(440f, l.segments.last().x2, 0.01f)                    // newest at the right edge
+        assertTrue(l.segments.first().x1 < 15f)                            // ~3 h earlier at the left edge
+        assertEquals(10f, l.yOf(12.5), 0.01f)                              // highest point + 0.5 at the top
+        assertEquals(190f, l.yOf(3.0), 0.01f)                              // 3.0 at the bottom
+    }
+
     @Test fun lonelyPointIsADot() {
         val l = Sparkline.layout(listOf(p(0, 5.0), p(60, 6.0)), t + 60 * 60_000L, 120, 20f)
         assertEquals(0, l.segments.size)

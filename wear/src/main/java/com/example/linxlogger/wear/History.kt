@@ -35,13 +35,20 @@ object Sparkline {
     data class Segment(val x1: Float, val y1: Float, val x2: Float, val y2: Float, val colour: Int)
     data class Layout(val segments: List<Segment>, val dots: List<Pair<Float, Float>>, val yOf: (Double) -> Float, val lastColour: Int?)
 
-    fun layout(points: List<History.Point>, endMillis: Long, size: Int, pad: Float): Layout {
+    /** Square picture of [size] px with [pad] on every side (the small round slots). */
+    fun layout(points: List<History.Point>, endMillis: Long, size: Int, pad: Float): Layout =
+        layout(points, endMillis, pad, pad, size - pad, size - pad)
+
+    /**
+     * The last 3 h ending at [endMillis] drawn into the box [left]…[right] × [top]…[bottom] (newest at [right]).
+     * y range at least 3–12 mmol/L, widened by 0.5 beyond the lowest/highest point shown.
+     */
+    fun layout(points: List<History.Point>, endMillis: Long, left: Float, top: Float, right: Float, bottom: Float): Layout {
         val shown = points.filter { it.timeMillis > endMillis - History.SPAN_MS && it.timeMillis <= endMillis }
         val lo = minOf(3.0, (shown.minOfOrNull { it.mmol } ?: 3.0) - 0.5)
         val hi = maxOf(12.0, (shown.maxOfOrNull { it.mmol } ?: 12.0) + 0.5)
-        val w = size - 2 * pad
-        val x = { t: Long -> pad + w * (1f - (endMillis - t).toFloat() / History.SPAN_MS) }
-        val y = { v: Double -> (pad + w * (1 - (v - lo) / (hi - lo))).toFloat() }
+        val x = { t: Long -> left + (right - left) * (1f - (endMillis - t).toFloat() / History.SPAN_MS) }
+        val y = { v: Double -> (top + (bottom - top) * (1 - (v - lo) / (hi - lo))).toFloat() }
         val segments = shown.zipWithNext().filter { (a, b) -> b.timeMillis - a.timeMillis <= GAP }
             .map { (a, b) -> Segment(x(a.timeMillis), y(a.mmol), x(b.timeMillis), y(b.mmol), colourOf(b.mmol)) }
         // a point with no neighbour within 15 min would be invisible as a line: draw it as a dot

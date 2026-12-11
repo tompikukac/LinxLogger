@@ -7,6 +7,7 @@ import androidx.wear.watchface.complications.data.ComplicationData
 import androidx.wear.watchface.complications.data.ComplicationText
 import androidx.wear.watchface.complications.data.ComplicationType
 import androidx.wear.watchface.complications.data.CountUpTimeReference
+import androidx.wear.watchface.complications.data.PhotoImageComplicationData
 import androidx.wear.watchface.complications.data.PlainComplicationText
 import androidx.wear.watchface.complications.data.RangedValueComplicationData
 import androidx.wear.watchface.complications.data.ShortTextComplicationData
@@ -61,6 +62,8 @@ abstract class GlucoseDataSource : SuspendingTimelineComplicationDataSourceServi
             .setValidTimeRange(range).build()
         is SmallImageComplicationData -> SmallImageComplicationData.Builder(data.smallImage, data.contentDescription ?: text(""))
             .setValidTimeRange(range).build()
+        is PhotoImageComplicationData -> PhotoImageComplicationData.Builder(data.photoImage, data.contentDescription ?: text(""))
+            .setValidTimeRange(range).build()
         else -> data
     }
 
@@ -74,16 +77,19 @@ abstract class GlucoseDataSource : SuspendingTimelineComplicationDataSourceServi
             .setColorRamp(ColorRamp(g.colours, false))
             .build()
 
-    /** Empty arc + "--". */
-    protected fun gaugeNoData(g: Gauge, description: String) =
-        RangedValueComplicationData.Builder(g.min, g.min, g.max, text(description)).setText(text(WatchData.NO_DATA)).build()
+    /**
+     * Empty arc + "--". The value sits at [at] (default: the minimum) — the LinxLogger watch face draws no fill
+     * there, so it must be a value whose fill is empty (the change gauge uses 0, its middle).
+     */
+    protected fun gaugeNoData(g: Gauge, description: String, at: Float = g.min) =
+        RangedValueComplicationData.Builder(at, g.min, g.max, text(description)).setText(text(WatchData.NO_DATA)).build()
 
     companion object {
         /** Every LinxLogger complication — GlucoseListener refreshes all of them on a new message. */
         val ALL = listOf(
             GlucoseComplication::class.java, GlucoseGaugeComplication::class.java, ChangeComplication::class.java,
             TirComplication::class.java, AverageComplication::class.java, AgeComplication::class.java,
-            SparklineComplication::class.java,
+            SparklineComplication::class.java, GraphComplication::class.java,
         )
 
         fun requestUpdateAll(context: Context) = ALL.forEach {
@@ -114,7 +120,7 @@ class ChangeComplication : GlucoseDataSource() {
     override fun current(d: WatchData) = d.delta?.let {
         gauge(Gauge.CHANGE, it, WatchData.deltaText(it), "Glucose change in 15 minutes ${WatchData.deltaText(it)} mmol/L")
     }
-    override fun noData() = gaugeNoData(Gauge.CHANGE, "No 15-minute change available")
+    override fun noData() = gaugeNoData(Gauge.CHANGE, "No 15-minute change available", at = 0f)
     override fun preview() = gauge(Gauge.CHANGE, 0.4, "+0.4", "15-min change")
 }
 
