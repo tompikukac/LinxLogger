@@ -97,7 +97,7 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 ### Planned
 - 🔜 **Daily Google Sheets export** — every night the server copies yesterday's readings and a daily summary (average, time in range, estimated HbA1c, CV) into a Google Sheet, one tab per month.
 - 🔜 **Always-on server** on a Synology NAS at home, using its existing InfluxDB and Grafana (nothing new to run).
-- 🔜 **Upload from anywhere** via Tailscale (private network, HTTPS).
+- 🧪 **Upload from anywhere** via Tailscale (a private network between the phone and the NAS, no router changes): the phone uploads to the NAS's Tailscale address, and Grafana opens on mobile data too. Set up 2026-12-11; a full day away from home is not tested yet.
 - 🔜 **Galaxy Watch 4** — glucose on the watch, sent from the phone (no network needed on the watch): a complication for any watch face, gentle vibration alerts (falling fast, low, no reading), a tile with a 3-hour mini chart, and optionally an own watch face. Greys out when the reading is older than 15 minutes (adjustable in Settings), never shows an old value as current.
 - 🔜 **Extras** — CSV export, optional mg/dL display.
 
