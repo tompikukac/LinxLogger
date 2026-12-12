@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 M20d: generates the LinxLogger watch face (Watch Face Format v1) — src/main/res/raw/watchface.xml.
-Edit this file, not the XML. Layout = design F from the sketches (= D with bigger numbers and a lower clock; docs/milestones.md, M20d):
+Edit this file, not the XML. Layout = design G from the sketches (= D with bigger numbers and a big, low clock; docs/milestones.md, M20d):
 clock and "date · steps" on top, glucose value + trend arrow + reading age in the middle, the 3-hour graph
 across the lower half, four thin arcs on the upper rim (15-min change, 24 h time in range, 24 h average, battery).
 
@@ -29,7 +29,7 @@ MAUVE = "#FFD7B4C4"
 C = 225          # face centre
 R = 211          # rim arc radius
 ARC_W = 10       # rim arc thickness
-LABEL_R = 170    # where the arc's number sits (at its own label angle, see below)
+LABEL_R = {-61: 168, 61: 168, -84: 172, 84: 172}   # label angle → radius of the arc's number
 VAL = "[COMPLICATION.RANGED_VALUE_VALUE]"
 MIN = "[COMPLICATION.RANGED_VALUE_MIN]"
 MAX = "[COMPLICATION.RANGED_VALUE_MAX]"
@@ -70,8 +70,7 @@ def condition(cases, default=""):
 
 
 def label_pos(angle):
-    a = math.radians(angle)
-    return C + LABEL_R * math.sin(a), C - LABEL_R * math.cos(a)
+    return pt(LABEL_R[angle], angle)
 
 
 def arc_label(angle, color, template, params, caption):
@@ -139,7 +138,7 @@ def empty_gauge(angle, lo, hi, caption):
 
 
 # 24 h time in range, left lower, 0–100 %
-TIR_LO, TIR_HI, TIR_MID = -100, -64, -82   # MID = label angle
+TIR_LO, TIR_HI, TIR_MID = -100, -64, -84   # MID = label angle
 TIR_COLOURS = [(f"{VAL} < 50", RED), (f"{VAL} < 70", YELLOW), ("1 == 1", GREEN)]
 tir = slot(1, "Time in range", "TirComplication", "RANGED_VALUE", {
     "RANGED_VALUE": arc(TIR_LO, TIR_HI, TRACK) + gauge_fill_up_left(TIR_LO, TIR_HI, TIR_COLOURS)
@@ -149,7 +148,7 @@ tir = slot(1, "Time in range", "TirComplication", "RANGED_VALUE", {
 
 # 15-min change, left upper, −3…+3 with 0 in the middle (6° per mmol/L); bands = the phone's DeltaBand
 CH_LO, CH_HI, CH_MID = -58, -22, -40
-CH_LABEL = -52   # the number sits below the arc middle, clear of the clock
+CH_LABEL = -61   # the number sits below the arc middle, clear of the big clock
 DEG = (CH_HI - CH_LO) / 6
 CH_COLOURS = [
     (f"{VAL} > 2.5", VERY_FAST), (f"{VAL} > 1.5", ORANGE), (f"{VAL} > 0.5", YELLOW),
@@ -172,7 +171,7 @@ change = slot(2, "15-min change", "ChangeComplication", "RANGED_VALUE", {
 
 # 24 h average, right upper, 3–10 mmol/L (the phone's averages bar colours)
 AV_LO, AV_HI, AV_MID = 22, 58, 40
-AV_LABEL = 52
+AV_LABEL = 61
 AV_COLOURS = [(f"{VAL} < 5", GREY), (f"{VAL} < 6", GREEN), (f"{VAL} < 9", YELLOW), ("1 == 1", GREY)]
 AV_TEXT = [(f"{VAL} < 5", MUTED), (f"{VAL} < 6", GREEN), (f"{VAL} < 9", YELLOW), ("1 == 1", MUTED)]
 average = slot(3, "Average 24 h", "AverageComplication", "RANGED_VALUE", {
@@ -182,7 +181,7 @@ average = slot(3, "Average 24 h", "AverageComplication", "RANGED_VALUE", {
 }, gauge_box(AV_LO, AV_HI, AV_LABEL))
 
 # watch battery, right lower — the watch's own data, not a slot
-BA_LO, BA_HI, BA_MID = 64, 100, 82
+BA_LO, BA_HI, BA_MID = 64, 100, 84
 battery = (
     f'<Group name="battery" x="0" y="0" width="450" height="450">{AMBIENT_HIDE}'
     + arc(BA_LO, BA_HI, TRACK)
@@ -192,7 +191,7 @@ battery = (
 )
 
 # ---- glucose value, age, graph --------------------------------------------------------------------------------
-VALUE_BOX = (40, 164, 270, 76)     # text ends at x = 310; the age starts right of it
+VALUE_BOX = (40, 194, 270, 76)     # text ends at x = 310; the age starts right of it
 GLUCOSE_COLOURS = [  # the chart line colours on the displayed value (ChartMath thresholds)
     (f"{VAL} <= {MIN}", NO_DATA), (f"{VAL} < 2.95", BLUE), (f"{VAL} < 3.85", TURQ), (f"{VAL} < 7.85", GREEN),
     (f"{VAL} < 10.05", YELLOW), (f"{VAL} < 13.05", RED), ("1 == 1", ALARM),
@@ -211,10 +210,10 @@ value = slot(4, "Glucose", "GlucoseGaugeComplication", "RANGED_VALUE SHORT_TEXT"
 }, VALUE_BOX, ambient_hide=False)
 
 age = slot(5, "Reading age", "AgeComplication", "SHORT_TEXT", {
-    "SHORT_TEXT": text(318, 196, 110, 30, 20, MUTED, "%s", ["[COMPLICATION.TEXT]"], align="START"),
-}, (316, 190, 114, 40))
+    "SHORT_TEXT": text(318, 226, 110, 30, 20, MUTED, "%s", ["[COMPLICATION.TEXT]"], align="START"),
+}, (316, 220, 114, 40))
 
-GRAPH = (0, 252, 450, 190)   # = GraphComplication's bitmap size (wear app)
+GRAPH = (0, 278, 450, 164)   # = GraphComplication's bitmap size (wear app)
 # SMALL_IMAGE (photo kind), not PHOTO_IMAGE: the Galaxy Watch refuses PHOTO_IMAGE as a default data type.
 graph = slot(6, "3-hour graph", "GraphComplication", "SMALL_IMAGE", {
     "SMALL_IMAGE": f'<PartImage x="{GRAPH[0]}" y="{GRAPH[1]}" width="{GRAPH[2]}" height="{GRAPH[3]}">'
@@ -223,12 +222,12 @@ graph = slot(6, "3-hour graph", "GraphComplication", "SMALL_IMAGE", {
 
 # ---- clock and date --------------------------------------------------------------------------------------------
 # lowered from the top edge (clear of the rim arcs and the watch's status icons)
-clock = (f'<DigitalClock x="0" y="56" width="450" height="84">'
-         f'<TimeText format="hh:mm" hourFormat="SYNC_TO_DEVICE" align="CENTER" x="0" y="0" width="450" height="84">'
-         f'{font(72, TEXT, "MEDIUM")}</Font></TimeText></DigitalClock>')
+clock = (f'<DigitalClock x="0" y="66" width="450" height="100">'
+         f'<TimeText format="hh:mm" hourFormat="SYNC_TO_DEVICE" align="CENTER" x="0" y="0" width="450" height="100">'
+         f'{font(86, TEXT, "MEDIUM")}</Font></TimeText></DigitalClock>')
 # "Sat 12 ·" | "1,183 steps" — two texts meeting near the centre, so the steps can be bold and bright
-date_line = (text(0, 138, 219, 28, 20, MUTED, "%s %s  ·", ["[DAY_OF_WEEK_S]", "[DAY]"], align="END", ambient_hide=True)
-             + text(227, 138, 223, 28, 20, TEXT, "%s steps", ["[STEP_COUNT]"], align="START", weight="SEMI_BOLD",
+date_line = (text(0, 166, 219, 28, 20, MUTED, "%s %s  ·", ["[DAY_OF_WEEK_S]", "[DAY]"], align="END", ambient_hide=True)
+             + text(227, 166, 223, 28, 20, TEXT, "%s steps", ["[STEP_COUNT]"], align="START", weight="SEMI_BOLD",
                     ambient_hide=True))
 
 face = f'''<?xml version="1.0" encoding="utf-8"?>
