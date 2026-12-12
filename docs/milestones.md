@@ -94,6 +94,7 @@ Order and dependencies — **the table is in execution order: M11 → M14 → M1
 | M16 | Extras: CSV export, mg/dL toggle | M15 | Lowest priority |
 | M17 | Long pause / stopped using the sensor (added 2026-12-07; implemented 2026-12-07) | M5, M6, M11 | Independent of the server; started before M12a (user, 2026-12-07) so the sensor end on 10 Dec can test it |
 | M18 | Daily export InfluxDB → Google Sheets (added 2026-12-07, user's spec) | M12a (M12b for the NAS) | Needs readings in InfluxDB first. Order not decided yet |
+| M21 | Intensive testing — every open test in one checklist (added 2026-12-12) | — | Collects what is implemented but unverified (alarms, watch, link, server, pause); full list in docs/testing.md |
 | T | Testing track (independent) | — | Run any time; items unlock as milestones land (M19 makes many of them repeatable on an emulator) |
 
 ### M9 — Data Retention & Downsampling (implemented 2026-12-04, **revised 2026-12-06**, verified with on-device tests)
