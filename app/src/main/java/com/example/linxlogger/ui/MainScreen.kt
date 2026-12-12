@@ -38,6 +38,7 @@ fun MainScreen(
     val candidates by viewModel.candidates.collectAsState()
     val scanning by viewModel.scanning.collectAsState()
     val powerStatus = rememberPowerStatus()
+    val watchConnected by viewModel.watchConnected.collectAsState()
     val alarmPermissions = rememberAlarmPermissions { ctx ->
         val app = ctx.container
         AlarmPermissions(app.alarms.canNotify(), app.alarms.canUseFullScreen())
@@ -106,6 +107,7 @@ fun MainScreen(
         SettingsSubPage(page.label, measurement, onBack = { settingsPage = null }) {
             when (page) {
                 SettingsPage.ALARMS -> AlarmCard(settings.alarmSettings, alarmPermissions, viewModel::setAlarmRule) { viewModel.testAlarm() }
+                SettingsPage.WATCH -> WatchAlertsCard(settings.alarmSettings, watchConnected, viewModel::setAlarmRule) { viewModel.testWatchAlert() }
                 SettingsPage.SERVER -> UploadCard(settings.sync, viewModel::saveUpload, viewModel::disableUpload, viewModel::testUpload, viewModel::uploadNow)
                 SettingsPage.POWER -> PowerCard(powerStatus)
                 SettingsPage.PAUSE -> PauseCard(settings.pauseAfterDays, settings.pausedSince, viewModel::setPauseAfterDays)

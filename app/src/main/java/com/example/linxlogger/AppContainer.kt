@@ -43,7 +43,7 @@ class AppContainer(context: Context) {
 
     /** M11: low/high alarms; started and stopped with the foreground service. */
     val alarms: GlucoseAlarms by lazy {
-        GlucoseAlarms(alarmSettingsStore, AlarmNotifier(appContext)) { controller }
+        GlucoseAlarms(alarmSettingsStore, AlarmNotifier(appContext), { controller }) { watch }
     }
 
     /** M20a: pushes the glucose text to the watch complication; started with the foreground service. */

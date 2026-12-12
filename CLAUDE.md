@@ -178,7 +178,7 @@ Execution order: M11 → M14 → M15 → M12a → M19 → M12b → M13 → M20a 
 | M12b | Deploy to the NAS | steps 0–8 done; next step 9 (Wi-Fi-off catch-up), then reboot, scheduled backup, DR drill |
 | M13 | Tailscale remote access | set up, app uploads via tailnet; remaining: verify on mobile data, Tailscale off/on |
 | M20a | Watch complications (Galaxy Watch 4) | minimal + 5 more complications + sparkline implemented 2026-12-11, value shows on the watch; open checks in milestones.md |
-| M20b | Watch alerts (forwarded phone alarms, then watch-only thresholds) | planned |
+| M20b | Watch alerts (forwarded phone alarms, then watch-only thresholds) | M20b-1 built 2026-12-12 (alerts via the watch app, test alert ✅ on the watch; real alarm/snooze not checked); M20b-2 planned |
 | M20c | Watch tile | planned |
 | M20d | Own watch face (design G: graph + rim gauges, big numbers, big low clock) | built 2026-12-12 (`watchface/`, Watch Face Format), live data on the watch; ambient look and `--` states not checked yet |
 | M17 | Long pause without a sensor | implemented; pause/resume not verified on device |

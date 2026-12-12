@@ -16,6 +16,18 @@ class SettingsSummaryTest {
         }
     )
 
+    @Test fun watchOffByDefault() = assertEquals("Off", SettingsSummary.watch(AlarmSettings()))
+
+    @Test fun watchListsOnlyAlarmsThatAreOn() {
+        val s = AlarmSettings()
+            .with(AlarmType.URGENT_LOW, AlarmRule.default(AlarmType.URGENT_LOW).copy(toWatch = true))
+            .with(AlarmType.LOW, AlarmRule(enabled = true, threshold = 4.0, snoozeMin = 30, toWatch = true))
+            .with(AlarmType.HIGH, AlarmRule(enabled = false, threshold = 13.0, snoozeMin = 60, toWatch = true))  // off on the phone
+        assertEquals("Urgent low · Low on the watch", SettingsSummary.watch(s))
+        assertEquals(false, s[AlarmType.HIGH].sendsToWatch)
+        assertEquals(true, s[AlarmType.HIGH].clamped(AlarmType.HIGH).toWatch)   // the choice is kept for when it's switched on
+    }
+
     @Test fun allOff() = assertEquals("All off", SettingsSummary.alarms(settings()))
 
     @Test fun defaultsShowUrgentLowOnly() =

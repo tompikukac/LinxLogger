@@ -9,7 +9,7 @@ LinxLogger/
 ├── local.properties.example       # committed template
 ├── local.properties               # git-ignored, contains real MAC
 ├── build.gradle.kts               # root, plugin declarations only
-├── wear/                          # M20a: watch app — complication data sources (GlucoseComplication.kt: glucose text/gauge, change, TIR, average, age; SparklineComplication small 3-h picture; GraphComplication M20d wide 3-h graph) + Data Layer listener (GlucoseListener), History/Sparkline (pure); no screen
+├── wear/                          # M20a: watch app — complication data sources (GlucoseComplication.kt: glucose text/gauge, change, TIR, average, age; SparklineComplication small 3-h picture; GraphComplication M20d wide 3-h graph) + Data Layer listener (GlucoseListener; M20b-1 also /alert messages ⇒ AlertNotifier own notifications + vibration, AlertActionReceiver Snooze ⇒ phone, MainActivity = the one screen to allow notifications), History/Sparkline (pure); no screen
 ├── watchface/                     # M20d: watch face, Watch Face Format v1 (no code): make_watchface.py generates src/main/res/raw/watchface.xml (design D); res/xml/watch_face_info.xml, preview
 ├── app/
 │   ├── build.gradle.kts           # app config + BuildConfig injection
@@ -59,6 +59,8 @@ LinxLogger/
 │       │       │                      #        UploadHttp (pure), UploadBatch (pure), SyncWorker, SyncStatus(Text), UploadRepository
 │       │       ├── alarm/             # M11: AlarmEvaluator (pure) + AlarmText, AlarmSettingsStore, AlarmNotifier (channels),
 │       │       │                      #      GlucoseAlarms (runner), AlarmActionReceiver (snooze), AlarmActivity (full screen)
+│       │       │                      #      M20b-1: WatchAlert + WatchAlertOut (alarms to the watch; implemented by watch/WatchSync, which sends /alert, /alert/clear;
+│       │       │                      #      watch/WatchActionListener receives the watch's /alert/snooze)
 │       │       ├── stats/
 │       │       │   ├── DailyTir.kt        # pure: TIR per period (7/14/30/90 calendar days incl. today) + per local day, five `TirRange`s on the displayed value (the dashboard's bands incl. mid-high, 2026-12-07; `RangeCounts`), coverage, severe excluded (`TirPeriod`, `DayTir`, `target` = 3.9–10.0, `above` = > 10.0)
 │       │       │   ├── TimeInRange.kt     # pure: 24 h low / mid / mid-high / high shares + bar layout
@@ -105,9 +107,10 @@ LinxLogger/
 │       │           ├── GlucoseRange.kt  # pure: 6 bands for the measurement colour (on the displayed value)
 │       │           ├── SensorScreen.kt  # SensorSection (top of Settings: status card with traffic-light dot CvGood/CvBorderline/CvHigh — Ready / on the way / stopped, sensor day, Connect/Disconnect, Event log row "Last reading HH:mm") + EventLogScreen (full screen, back arrow / BackHandler, "Refresh now" in the top bar while Ready, measurement colour)
 │       │           ├── EventLogScreen.kt # full-screen event log (back arrow, measurement colour, "Refresh now") — split from SensorScreen (item 17)
-│       │           ├── SettingsScreen.kt # last tab (option B, 2026-12-06): sensor section (slot) + menu Alarms · Server upload · Background running · Pause without sensor (M17) · Storage, each its own tappable card (one-line summaries, problems in red) → `SettingsSubPage` (full screen, back arrow + BackHandler, measurement colour; page state `settingsPage` in MainScreen) with AlarmCard / UploadCard / PowerCard / StorageCard; version
+│       │           ├── SettingsScreen.kt # last tab (option B, 2026-12-06): sensor section (slot) + menu Alarms · Watch alerts (M20b-1) · Server upload · Background running · Pause without sensor (M17) · Storage, each its own tappable card (one-line summaries, problems in red) → `SettingsSubPage` (full screen, back arrow + BackHandler, measurement colour; page state `settingsPage` in MainScreen) with AlarmCard / UploadCard / PowerCard / StorageCard; version
 │       │           ├── SettingsSummary.kt # pure: menu summaries (alarms "Urgent low < 3.0 · High > 13.0" / "All off", storage "3 745 readings")
 │       │           ├── AlarmCard.kt     # alarm switches, threshold/snooze steppers, test, sound settings, permission warnings
+│       │           ├── WatchAlertsCard.kt # M20b-1 Settings › Watch alerts: per alarm "also on the watch" (AlarmRule.toWatch), phone rule read-only, watch connected line, test alert
 │       │           ├── DevicePicker.kt  # sensor picker screen (full-screen overlay)
 │       │           └── PowerCard.kt     # rememberPowerStatus() + background-running card (red badge on Settings tab when not OK)
 │       └── test/java/com/example/linxlogger/

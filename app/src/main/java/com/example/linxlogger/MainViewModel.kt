@@ -87,6 +87,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val alarmSettings: StateFlow<AlarmSettings?> = alarms.settings
     fun setAlarmRule(type: AlarmType, rule: AlarmRule) = alarms.setRule(type, rule)
     fun testAlarm() = alarms.test()
+    fun testWatchAlert() = alarms.testWatch()
+    /** M20b-1: a watch with the LinxLogger watch app is reachable. */
+    val watchConnected: StateFlow<Boolean> = application.container.watch.connected
 
     private val _showPicker = MutableStateFlow(false)
     val showPicker: StateFlow<Boolean> = _showPicker

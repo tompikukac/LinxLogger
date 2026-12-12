@@ -25,7 +25,7 @@ import com.example.linxlogger.upload.SyncStatusText
 
 /** Settings sub-pages (option B, 2026-12-06): each opens full screen from the menu. */
 enum class SettingsPage(val label: String) {
-    ALARMS("Alarms"), SERVER("Server upload"), POWER("Background running"), PAUSE("Pause without sensor"), STORAGE("Storage")
+    ALARMS("Alarms"), WATCH("Watch alerts"), SERVER("Server upload"), POWER("Background running"), PAUSE("Pause without sensor"), STORAGE("Storage")
 }
 
 /**
@@ -66,6 +66,10 @@ fun SettingsScreen(
                 },
                 problem = alarmProblem,
             ) { onOpen(SettingsPage.ALARMS) }
+            MenuRow(
+                SettingsPage.WATCH.label,
+                if (alarmSettings == null) "…" else SettingsSummary.watch(alarmSettings),
+            ) { onOpen(SettingsPage.WATCH) }
             val config = sync.config
             MenuRow(
                 SettingsPage.SERVER.label,

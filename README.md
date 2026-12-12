@@ -74,6 +74,7 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - 🧪 **Snooze** from the notification (swiping it away also snoozes); the alarm comes back if glucose is still out of range. Without a reaction it repeats every 5 minutes.
 - 🧪 **Urgent low is loud** — alarm sound that keeps ringing until touched, full screen over the lock screen; can sound through Do Not Disturb if you allow it for that alarm in Sound settings.
 - 🧪 **Works with the screen off** — checked with every new reading; "Test alarm" button in Settings.
+- 🧪 **Alarms on the watch** — in Settings › Watch alerts choose which alarms also show on the watch, where they vibrate (urgent low longer) and repeat with the phone. They use the same thresholds and snooze as on the phone and are all off by default; Snooze on the watch snoozes the phone too. The "Send test alert to watch" button works on the watch; a real alarm on the watch hasn't been tried yet. The watch app has one screen to allow notifications.
 - Clearly labelled "LinxLogger" — a backup to the Linx app's own alarms, which stay the primary ones.
 
 ### Battery

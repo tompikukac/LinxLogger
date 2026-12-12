@@ -3,7 +3,9 @@ package com.example.linxlogger.wear
 import android.util.Log
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
+import com.google.android.gms.wearable.DataMap
 import com.google.android.gms.wearable.DataMapItem
+import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService
 
 /**
@@ -37,11 +39,30 @@ class GlucoseListener : WearableListenerService() {
         }
     }
 
+    /** M20b-1: an alarm from the phone ("/alert") or its end ("/alert/clear", payload = type). */
+    override fun onMessageReceived(event: MessageEvent) {
+        when (event.path) {
+            PATH_ALERT -> {
+                val m = try { DataMap.fromByteArray(event.data) } catch (e: Exception) { Log.w(TAG, "Bad alert", e); return }
+                val type = m.getString("type") ?: return
+                AlertNotifier.show(this, AlertNotifier.Alert(
+                    type, m.getString("title") ?: "LinxLogger", m.getString("text") ?: "",
+                    m.getBoolean("urgent"), m.getLong("time"), m.getInt("snooze"),
+                ))
+                Log.d(TAG, "Alert $type")
+            }
+            PATH_ALERT_CLEAR -> AlertNotifier.cancel(this, String(event.data))
+        }
+    }
+
     companion object {
         private const val TAG = "GlucoseListener"
         // Contract with the phone (WatchSync): path + keys (text, time, and optional mmol, delta, tir, avg).
         const val PATH = "/glucose"
         const val KEY_TEXT = "text"
         const val KEY_TIME = "time"
+        // M20b-1 (WatchSync.PATH_ALERT…): keys type, title, text, urgent, time, snooze.
+        const val PATH_ALERT = "/alert"
+        const val PATH_ALERT_CLEAR = "/alert/clear"
     }
 }

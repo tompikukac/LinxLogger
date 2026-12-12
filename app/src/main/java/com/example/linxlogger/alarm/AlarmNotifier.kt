@@ -65,6 +65,7 @@ class AlarmNotifier(private val context: Context) {
 
     /**
      * Show (or refresh) the alarm for [type]. [alert] = sound/vibrate now; false = silent update.
+     * Local only: the watch gets alarms from our watch app instead (M20b-1) — never twice.
      * Returns false if notifications are blocked.
      */
     fun show(type: AlarmType, text: String, color: Int, snoozeMin: Int, alert: Boolean): Boolean {
@@ -80,6 +81,7 @@ class AlarmNotifier(private val context: Context) {
             .setOnlyAlertOnce(!alert)
             .setSilent(!alert)
             .setAutoCancel(false)
+            .setLocalOnly(true)
             .setContentIntent(openApp())
             // Swiping it away counts as a snooze — it comes back if still out of range.
             .setDeleteIntent(actionIntent(type, AlarmActionReceiver.ACTION_DISMISSED))
@@ -103,6 +105,7 @@ class AlarmNotifier(private val context: Context) {
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setAutoCancel(true)
             .setTimeoutAfter(30_000)
+            .setLocalOnly(true)
             .setContentIntent(openApp())
             .build()
         return post(TEST_ID, notification)

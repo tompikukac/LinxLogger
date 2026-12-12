@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- M20a (minimal): no activity, no launcher icon — only the complication data source and the Data Layer listener. -->
+<!-- M20a: complication data sources and the Data Layer listener; M20b-1: phone alarms as watch notifications + a one-screen app to allow them. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-feature android:name="android.hardware.type.watch" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
         android:allowBackup="false"
@@ -24,7 +26,29 @@
                 <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
                 <data android:scheme="wear" android:host="*" android:path="/glucose" />
             </intent-filter>
+            <!-- M20b-1: "/alert" and "/alert/clear" messages from the phone. -->
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/alert" />
+            </intent-filter>
         </service>
+
+        <!-- M20b-1: Snooze on a watch alert. -->
+        <receiver
+            android:name="com.example.linxlogger.wear.AlertActionReceiver"
+            android:exported="false" />
+
+        <!-- M20b-1: one screen to allow notifications (Wear OS 4+). -->
+        <activity
+            android:name="com.example.linxlogger.wear.MainActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@android:style/Theme.DeviceDefault">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
 
         <!-- Each shows up in the watch face's complication list under LinxLogger. Push only: update period 0. -->
         <!-- "6.8↗" -->

@@ -30,10 +30,15 @@ class GlucoseAlarms(
     private val notifier: AlarmNotifier,
     /** Lazy: building the controller is not needed for e.g. a snooze in a fresh process until it logs. */
     controllerProvider: () -> com.example.linxlogger.SensorController,
+    /** M20b-1: alarms switched to "also on the watch" go there. */
+    watchProvider: () -> WatchAlertOut,
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val controller by lazy(controllerProvider)
+    private val watch by lazy(watchProvider)
+    /** Alarms currently shown on the watch (cleared there when they end or are snoozed). */
+    private val onWatch = mutableSetOf<AlarmType>()
 
     /** null until DataStore has answered — never evaluate with default settings by mistake. */
     val settings: StateFlow<AlarmSettings?> = store.settings.stateIn(scope, SharingStarted.Eagerly, null)
@@ -65,6 +70,8 @@ class GlucoseAlarms(
         _state.value = AlarmState()
         AlarmType.entries.forEach(notifier::cancel)
         shown.clear()
+        onWatch.forEach { watch.clearAlert(it.name) }
+        onWatch.clear()
     }
 
     fun evaluateNow() {
@@ -96,12 +103,18 @@ class GlucoseAlarms(
                     else rangeColor(result.latest.mmol).toArgb()
                     if (notifier.show(type, text, color, settings[type].snoozeMin, alert)) shown[type] = text
                     if (action is AlarmAction.Raise) {
-                        controller.note(if (action.repeat) "⚠ Alarm again: ${type.label} — $text" else "⚠ Alarm: ${type.label} — $text")
+                        val toWatch = when {
+                            !settings[type].sendsToWatch -> ""
+                            sendToWatch(type, text, settings[type].snoozeMin, now) -> " (also on watch)"
+                            else -> " (no watch connected)"
+                        }
+                        controller.note(if (action.repeat) "⚠ Alarm again: ${type.label} — $text$toWatch" else "⚠ Alarm: ${type.label} — $text$toWatch")
                     }
                 }
                 is AlarmAction.Clear -> {
                     notifier.cancel(type)
                     shown.remove(type)
+                    clearOnWatch(type)
                     controller.note("Alarm cleared: ${type.label}")
                 }
             }
@@ -115,10 +128,30 @@ class GlucoseAlarms(
         _state.value = AlarmEvaluator.snooze(_state.value, type, settings, System.currentTimeMillis())
         notifier.cancel(type)
         shown.remove(type)
+        clearOnWatch(type)
         controller.note("Alarm snoozed: ${type.label} for ${settings[type].snoozeMin} min")
     }
 
     fun test(): Boolean = notifier.test().also { if (it) controller.note("Test alarm") }
+
+    /** M20b-1: a test alert on the watch (no snooze button). False = no watch connected. */
+    fun testWatch(): Boolean {
+        val sent = watch.sendAlert(WatchAlert(WatchAlert.TEST, "LinxLogger · Test alert",
+            "This is how an alarm shows on your watch.", urgent = false, timeMillis = System.currentTimeMillis(), snoozeMin = 0))
+        controller.note(if (sent) "Test alert sent to the watch" else "Test alert: no watch connected")
+        return sent
+    }
+
+    private fun sendToWatch(type: AlarmType, text: String, snoozeMin: Int, now: Long): Boolean {
+        val sent = watch.sendAlert(WatchAlert(type.name, AlarmText.title(type), text,
+            urgent = type == AlarmType.URGENT_LOW, timeMillis = now, snoozeMin = snoozeMin))
+        if (sent) onWatch += type
+        return sent
+    }
+
+    private fun clearOnWatch(type: AlarmType) {
+        if (onWatch.remove(type)) watch.clearAlert(type.name)
+    }
 
     fun setRule(type: AlarmType, rule: AlarmRule) {
         scope.launch { store.save(type, rule) }

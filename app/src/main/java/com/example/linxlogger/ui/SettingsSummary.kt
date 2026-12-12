@@ -21,6 +21,12 @@ object SettingsSummary {
         return if (on.isEmpty()) "All off" else on.joinToString(" · ")
     }
 
+    /** M20b-1: "Urgent low · Low on the watch" or "Off" — only alarms that are on and set to go to the watch. */
+    fun watch(settings: AlarmSettings): String {
+        val on = AlarmType.entries.filter { settings[it].sendsToWatch }.map { it.label }
+        return if (on.isEmpty()) "Off" else on.joinToString(" · ") + " on the watch"
+    }
+
     /** "3 745 readings" (+ the hourly summaries once there are any). */
     fun storage(raw: Int, hourly: Int): String =
         if (hourly > 0) "${grouped(raw)} readings · ${grouped(hourly)} hourly" else "${grouped(raw)} readings"

@@ -41,7 +41,16 @@ enum class AlarmType(
     }
 }
 
-data class AlarmRule(val enabled: Boolean, val threshold: Double, val snoozeMin: Int) {
+data class AlarmRule(
+    val enabled: Boolean,
+    val threshold: Double,
+    val snoozeMin: Int,
+    /** M20b-1: also show this alarm on the watch (forwarded by Galaxy Wearable); off by default. */
+    val toWatch: Boolean = false,
+) {
+    /** Actually sent to the watch: only while the alarm itself is on. */
+    val sendsToWatch: Boolean get() = enabled && toWatch
+
     /** Keep values inside the type's limits (threshold on its step grid). */
     fun clamped(type: AlarmType): AlarmRule {
         val t = if (!type.hasThreshold) 0.0

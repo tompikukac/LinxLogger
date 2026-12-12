@@ -42,5 +42,7 @@ Goal: prove the app copes with failures. Record every run in the **test log** be
 | 2026-12-07 | Wrong write token (Test connection) | ✅ red "Token not accepted — check the write token" |
 | 2026-12-10 | Sensor end (15 days) + sensor change | ✅ `SessionEnded` at 18:07; new sensor detected and joined automatically 19:16. ❌ crash loop on the new sensor's all-zero session start (twice, until the Linx app started the session) ⇒ fixed: `SensorNotStarted` state + warm-up text, verified on the phone during warm-up |
 | 2026-12-10 | New sensor: no readings 45 min after the warm-up | ❌ the sensor answers RACP "≥ 0" with "no records" although it held 104 records (diagnostic `04 01` / `01 01`) ⇒ fixed: never ask below offset 1; all readings from minute 60 on stored, live polling normal; values match the Linx app (user, 2026-12-10) |
+| 2026-12-12 | M20b-1 test alert via Galaxy Wearable forwarding | ❌ never reached the watch: Galaxy Wearable classifies LinxLogger `option:IGNORE` (watch app with the same package installed) ⇒ rebuilt: alerts go to the watch app over the Data Layer |
+| 2026-12-12 | M20b-1 "Send test alert to watch" (Data Layer, watch app v2) | ✅ arrived on the Galaxy Watch 4 |
 | — | Join-only: next real signal drop | ⏳ expect: Linx app reconnects first, we join ~2 s later |
 
