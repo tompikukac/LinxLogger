@@ -13,7 +13,8 @@ import androidx.wear.watchface.complications.data.SmallImageType
 /**
  * M20d: the last 3 h as a wide picture for the LinxLogger watch face's lower half — edge to edge,
  * transparent background, the phone's chart look: 3.9–7.8 band at 14 %, 7.8–10.0 at 7 %, line in the range
- * colours, dashed marks at −2 h / −1 h, the newest point as a dot. 15 min after the reading the same picture
+ * colours, dashed marks at −2 h / −1 h, the newest point as a dot. The time axis is fitted between the round screen's
+ * edges at the oldest and newest point's height, so the newest point never falls off the screen. 15 min after the reading the same picture
  * is shown in grey (the timeline's "no data" entry), so an old curve never looks current.
  *
  * Sent as a SMALL_IMAGE of the PHOTO kind (full colour, any size): the Galaxy Watch's complication service refuses
@@ -43,8 +44,15 @@ class GraphComplication : GlucoseDataSource() {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         if (points.isEmpty()) return bitmap
         val canvas = Canvas(bitmap)
-        val right = WIDTH - DOT_R - 4f
-        val l = Sparkline.layout(points, endMillis, 0f, TOP_PAD, right, HEIGHT - BOTTOM_PAD)
+        // The time axis runs from screen edge to screen edge at the height of the oldest and the newest point,
+        // so the whole 3 h — and the newest point with its dot — stay inside the round screen.
+        val bottom = HEIGHT - BOTTOM_PAD
+        val yOf = Sparkline.layout(points, endMillis, 0f, TOP_PAD, WIDTH.toFloat(), bottom).yOf   // y doesn't depend on x
+        val shown = points.filter { it.timeMillis > endMillis - History.SPAN_MS && it.timeMillis <= endMillis }
+        val left = shown.firstOrNull()?.let { RoundFace.edges(SLOT_TOP + yOf(it.mmol), EDGE_MARGIN).first } ?: 0f
+        val right = shown.lastOrNull()?.let { RoundFace.edges(SLOT_TOP + yOf(it.mmol), DOT_R + EDGE_MARGIN).second }
+            ?: (WIDTH - DOT_R - EDGE_MARGIN)
+        val l = Sparkline.layout(points, endMillis, left, TOP_PAD, right, bottom)
 
         canvas.drawRect(0f, l.yOf(7.8), WIDTH.toFloat(), l.yOf(3.9), Paint().apply { color = 0x24A9C4B0 })   // 14 %
         canvas.drawRect(0f, l.yOf(10.0), WIDTH.toFloat(), l.yOf(7.8), Paint().apply { color = 0x12A9C4B0 })  // 7 %
@@ -53,7 +61,7 @@ class GraphComplication : GlucoseDataSource() {
             pathEffect = DashPathEffect(floatArrayOf(3f, 6f), 0f)
         }
         for (k in 1..2) {
-            val x = right * k / 3f
+            val x = left + (right - left) * k / 3f   // −2 h, −1 h
             canvas.drawLine(x, 0f, x, HEIGHT.toFloat(), mark)
         }
 
@@ -78,6 +86,9 @@ class GraphComplication : GlucoseDataSource() {
         private const val TOP_PAD = 14f
         private const val BOTTOM_PAD = 24f
         private const val DOT_R = 6f
+        private const val EDGE_MARGIN = 4f
+        /** Where the watch face puts this picture (its graph slot's y, make_watchface.py GRAPH). */
+        private const val SLOT_TOP = 278f
         private const val GREY = 0xFF5A5560.toInt()
         private val PREVIEW = (0..36).map { i ->
             History.Point(1_000_000_000L + i * 5 * 60_000L, 7.5 + 3.5 * kotlin.math.sin((i - 8) / 7.0))

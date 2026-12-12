@@ -213,7 +213,7 @@ age = slot(5, "Reading age", "AgeComplication", "SHORT_TEXT", {
     "SHORT_TEXT": text(318, 226, 110, 30, 20, MUTED, "%s", ["[COMPLICATION.TEXT]"], align="START"),
 }, (316, 220, 114, 40))
 
-GRAPH = (0, 278, 450, 164)   # = GraphComplication's bitmap size (wear app)
+GRAPH = (0, 278, 450, 164)   # = GraphComplication's WIDTH/HEIGHT and SLOT_TOP (wear app) — change both together
 # SMALL_IMAGE (photo kind), not PHOTO_IMAGE: the Galaxy Watch refuses PHOTO_IMAGE as a default data type.
 graph = slot(6, "3-hour graph", "GraphComplication", "SMALL_IMAGE", {
     "SMALL_IMAGE": f'<PartImage x="{GRAPH[0]}" y="{GRAPH[1]}" width="{GRAPH[2]}" height="{GRAPH[3]}">'

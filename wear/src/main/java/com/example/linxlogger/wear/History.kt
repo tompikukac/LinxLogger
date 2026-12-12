@@ -71,3 +71,16 @@ object Sparkline {
         else -> 0xFFFF4D55.toInt()
     }
 }
+
+/** The round watch face (450-px face coordinates): where the visible screen ends at a given height. */
+object RoundFace {
+    const val SIZE = 450f
+
+    /** Left and right screen edge at face height [y], each moved [margin] px inwards (never past the centre). */
+    fun edges(y: Float, margin: Float): Pair<Float, Float> {
+        val r = SIZE / 2
+        val dy = (y - r).coerceIn(-r, r)
+        val half = kotlin.math.sqrt(r * r - dy * dy)
+        return (r - half + margin).coerceAtMost(r) to (r + half - margin).coerceAtLeast(r)
+    }
+}

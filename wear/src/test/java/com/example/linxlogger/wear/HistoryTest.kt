@@ -43,6 +43,15 @@ class HistoryTest {
         assertEquals(190f, l.yOf(3.0), 0.01f)                              // 3.0 at the bottom
     }
 
+    @Test fun roundFaceEdges() {
+        val (l0, r0) = RoundFace.edges(225f, 10f)                          // widest at the centre line
+        assertEquals(10f, l0, 0.01f); assertEquals(440f, r0, 0.01f)
+        val (l1, r1) = RoundFace.edges(380f, 0f)                           // 155 px below the centre: half width 163.1
+        assertEquals(225f - 163.1f, l1, 0.1f); assertEquals(225f + 163.1f, r1, 0.1f)
+        val (l2, r2) = RoundFace.edges(449f, 30f)                          // near the bottom: never past the centre
+        assertEquals(225f, l2, 0.01f); assertEquals(225f, r2, 0.01f)
+    }
+
     @Test fun lonelyPointIsADot() {
         val l = Sparkline.layout(listOf(p(0, 5.0), p(60, 6.0)), t + 60 * 60_000L, 120, 20f)
         assertEquals(0, l.segments.size)
