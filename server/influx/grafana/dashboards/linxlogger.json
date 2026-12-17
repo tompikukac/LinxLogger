@@ -167,6 +167,26 @@
             "timezone": "browser"
           }
         }
+      },
+      {
+        "name": "Notes",
+        "enable": true,
+        "hide": false,
+        "iconColor": "#D7B4C4",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "linxlogger-influxdb"
+        },
+        "filter": {
+          "exclude": false,
+          "ids": [
+            7
+          ]
+        },
+        "target": {
+          "query": "import \"strings\"\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"note\" and r.user == \"${user}\")\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.text and (not exists r.deleted or r.deleted == false))\n  |> map(fn: (r) => ({r with text: strings.replaceAll(v: r.text, t: \"\\\\n\", u: \" / \")}))\n  |> group()\n  |> keep(columns: [\"_time\", \"text\"])",
+          "refId": "Notes"
+        }
       }
     ]
   },
@@ -661,6 +681,7 @@
             "mode": "thresholds"
           },
           "custom": {
+            "axisWidth": 54,
             "axisSoftMin": 3,
             "axisSoftMax": 12,
             "drawStyle": "line",
@@ -860,7 +881,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 16,
+        "y": 25,
         "w": 7,
         "h": 9
       },
@@ -1008,7 +1029,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 33,
+        "y": 42,
         "w": 24,
         "h": 9
       },
@@ -1329,7 +1350,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 42,
+        "y": 51,
         "w": 24,
         "h": 10
       },
@@ -1489,7 +1510,7 @@
       },
       "gridPos": {
         "x": 7,
-        "y": 16,
+        "y": 25,
         "w": 17,
         "h": 9
       },
@@ -1728,7 +1749,7 @@
       "panels": [],
       "gridPos": {
         "x": 0,
-        "y": 52,
+        "y": 61,
         "w": 24,
         "h": 1
       }
@@ -1743,7 +1764,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 53,
+        "y": 62,
         "w": 8,
         "h": 4
       },
@@ -1857,7 +1878,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 53,
+        "y": 62,
         "w": 4,
         "h": 4
       },
@@ -1925,7 +1946,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 25,
+        "y": 34,
         "w": 24,
         "h": 8
       },
@@ -2066,6 +2087,232 @@
         }
       },
       "description": "**Time in ranges, rolling** over the dashboard's time range. Each point shows the shares of the **window that ends there** — 24 h for ranges from 2 to 45 days (3 h for a 24 h range, 1 h up to 7 h, 7 days for longer ranges) — so the bands move smoothly: a bad evening shows as a bulge that fades a day later.\n\nBottom to top: low < 3.9 · in range 3.9–7.8 · mid-high 7.9–10.0 · high 10.1–13.9 · very high > 13.9 (on the displayed value). Goal: green + yellow (3.9–10.0) > 70 %. Empty where the window holds no reading."
+    },
+    {
+      "id": 16,
+      "type": "state-timeline",
+      "title": "",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "linxlogger-influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 2
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "linxlogger-influxdb"
+          },
+          "query": "import \"date\"\nimport \"strings\"\nnotes = from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"note\" and r.user == \"${user}\")\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.text and (not exists r.deleted or r.deleted == false))\n  |> map(fn: (r) => ({r with text: strings.replaceAll(v: r.text, t: \"\\\\n\", u: \" / \")}))\n  |> group()\n  |> keep(columns: [\"_time\", \"text\"])\n  |> sort(columns: [\"_time\"])\nends = notes\n  |> elapsed(unit: 1m)\n  |> filter(fn: (r) => r.elapsed > 180)\n  |> map(fn: (r) => ({_time: time(v: int(v: r._time) - r.elapsed * 60000000000 + int(v: 3h)), text: \"\"}))\nlast = notes\n  |> last(column: \"_time\")\n  |> map(fn: (r) => ({_time: date.add(d: 3h, to: r._time), text: \"\"}))\nunion(tables: [notes, ends, last])\n  |> sort(columns: [\"_time\"])\n  |> rename(columns: {text: \"Notes\"})",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#D7B4C4"
+          },
+          "custom": {
+            "fillOpacity": 30,
+            "lineWidth": 0,
+            "spanNulls": false
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "empty",
+                "result": {
+                  "color": "transparent",
+                  "text": " ",
+                  "index": 0
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "always",
+        "alignValue": "left",
+        "rowHeight": 0.9,
+        "mergeValues": false,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "description": "Notes in the time range, each from its time until the next note (at most 3 h). Hover for the whole text."
+    },
+    {
+      "id": 17,
+      "type": "table",
+      "title": "Notes",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "linxlogger-influxdb"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "linxlogger-influxdb"
+          },
+          "query": "import \"join\"\nimport \"date\"\nimport \"strings\"\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"note\" and r.user == \"${user}\")\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.text and (not exists r.deleted or r.deleted == false))\n  |> map(fn: (r) => ({r with text: strings.replaceAll(v: r.text, t: \"\\\\n\", u: \" / \")}))\n  |> group()\n  |> map(fn: (r) => ({r with m: date.truncate(t: r._time, unit: 1m),\n       category: if exists r.category then r.category else \"\"}))\n  |> keep(columns: [\"_time\", \"m\", \"text\", \"category\"])\n  |> join.left(\n       right: from(bucket: \"${bucket}\")\n         |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n         |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"mmol\")\n         |> group()\n         |> map(fn: (r) => ({m: date.truncate(t: r._time, unit: 1m), mmol: r._value})),\n       on: (l, r) => l.m == r.m,\n       as: (l, r) => ({_time: l._time, mmol: r.mmol, text: l.text, category: l.category}))\n  |> sort(columns: [\"_time\"], desc: true)",
+          "refId": "A"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "_time": 0,
+              "mmol": 1,
+              "text": 2,
+              "category": 3
+            },
+            "renameByName": {
+              "_time": "Time",
+              "mmol": "mmol/L",
+              "text": "Note",
+              "category": "Category"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "left",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": true,
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Time"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "time:ddd D MMM  HH:mm"
+              },
+              {
+                "id": "custom.width",
+                "value": 150
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "mmol/L"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "custom.width",
+                "value": 80
+              },
+              {
+                "id": "noValue",
+                "value": "–"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#9EB8E8",
+                      "value": null
+                    },
+                    {
+                      "color": "#94D3CC",
+                      "value": 2.95
+                    },
+                    {
+                      "color": "#7DBF7A",
+                      "value": 3.85
+                    },
+                    {
+                      "color": "#E8D58C",
+                      "value": 7.85
+                    },
+                    {
+                      "color": "#E89A9A",
+                      "value": 10.05
+                    },
+                    {
+                      "color": "#FF4D55",
+                      "value": 13.05
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Category"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 120
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "description": "Notes from the phone (Notes tab, or + on the chart) in the dashboard's time range, newest first, with the glucose reading of the same minute. They are also the mauve marks on the glucose graph (hover for the text). Line breaks are shown as \" / \"; deleted notes are left out."
     }
   ]
 }

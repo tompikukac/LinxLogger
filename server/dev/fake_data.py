@@ -104,6 +104,32 @@ def request(url, token, path, body, content_type):
         sys.exit(f"  ✗ InfluxDB not reachable at {url} ({e.reason}) — is the local stack up?")
 
 
+NOTES = ["Breakfast: porridge, coffee", "Lunch, pasta", "Walk 30 min", "Pizza, 2 slices\nand a beer", "Bolus 4 U"]
+
+
+def note_text(t):
+    return t.replace("\\", "\\\\").replace('"', '\\"').replace("\r", "").replace("\n", "\\n")
+
+
+def note_lines(tag, now, days, tz):
+    """Notes like the phone writes them (measurement `note`): one per day at a fixed local time, the text cycling
+    through NOTES (one with a line break). The newest one was 'moved' by 30 min and the second newest 'deleted':
+    both leave a deleted=true tombstone at their old time, exactly as NoteSync does."""
+    out, today = [], now.astimezone(tz).replace(hour=0, minute=0, second=0, microsecond=0)
+    for d in range(days, -1, -1):
+        local = today - timedelta(days=d) + timedelta(hours=8 + (d % 5) * 3, minutes=12)
+        if local.astimezone(timezone.utc) > now:
+            continue
+        ms, nid, text = int(local.timestamp() * 1000), 9000 + d, NOTES[d % len(NOTES)]
+        out.append('note,user=%s,id=%d text="%s",deleted=false %d' % (tag, nid, note_text(text), ms))
+        if d == 1:      # deleted: the note, then its tombstone
+            out.append('note,user=%s,id=%d deleted=true %d' % (tag, nid, ms))
+        if d == 2:      # moved 30 min later: tombstone at the old time + the note at the new one
+            out.append('note,user=%s,id=%d deleted=true %d' % (tag, nid, ms))
+            out.append('note,user=%s,id=%d text="%s (moved)",deleted=false %d' % (tag, nid, note_text(text), ms + 1800000))
+    return out
+
+
 def minute_moment(dt):
     return dt.replace(second=SECOND, microsecond=0)
 
@@ -133,12 +159,15 @@ def main():
 
     if a.delete:
         token = env("FAKE_ADMIN_TOKEN")
-        pred = '_measurement="glucose" AND "user"="%s"' % a.user.replace('"', '\\"')
         stop = (datetime.now(timezone.utc) + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        body = json.dumps({"start": "1970-01-01T00:00:00Z", "stop": stop, "predicate": pred})
-        code = request(url, token, "/api/v2/delete" + q, body, "application/json")
-        print(f"  {'✓' if code == 204 else '✗'} delete readings of '{a.user}' → HTTP {code}")
-        sys.exit(0 if code == 204 else 1)
+        ok = True
+        for m in ("glucose", "note"):
+            pred = '_measurement="%s" AND "user"="%s"' % (m, a.user.replace('"', '\\"'))
+            body = json.dumps({"start": "1970-01-01T00:00:00Z", "stop": stop, "predicate": pred})
+            code = request(url, token, "/api/v2/delete" + q, body, "application/json")
+            print(f"  {'✓' if code == 204 else '✗'} delete {m} points of '{a.user}' → HTTP {code}")
+            ok = ok and code == 204
+        sys.exit(0 if ok else 1)
 
     token = env("FAKE_WRITE_TOKEN")
     model = Model(a.seed, ZoneInfo(env("TIMEZONE")))
@@ -164,6 +193,9 @@ def main():
             write(batch); batch = []
         t += timedelta(minutes=1)
     write(batch)
+    notes = note_lines(tag, now, a.days, model.tz)
+    write(notes)
+    print(f"  ✓ notes: {len(notes)} note points (incl. one moved and one deleted note, tombstones like the phone)")
     print(f"  ✓ history: {n} readings for '{a.user}' over {a.days} days (seed {a.seed}), up to "
           f"{last.astimezone(model.tz):%Y-%m-%d %H:%M:%S}")
     if a.no_live:

@@ -156,6 +156,7 @@ def helper(name, props):
         {"id": "custom.lineWidth", "value": 0}, {"id": "custom.hideFrom", "value": {"tooltip": True, "legend": True, "viz": False}},
         {"id": "color", "value": {"mode": "fixed", "fixedColor": "#A9C4B0"}}, {"id": "custom.gradientMode", "value": "none"},
         {"id": "custom.thresholdsStyle", "value": {"mode": "off"}}] + props}
+GRAPH_AXIS_W = 54
 GLUCOSE_ID = next(pid)
 panels.append({"id": GLUCOSE_ID, "type": "timeseries", "title": "Glucose (mmol/L)", "datasource": DS,
   "gridPos": {"x": 0, "y": 6, "w": 24, "h": 10},
@@ -163,7 +164,8 @@ panels.append({"id": GLUCOSE_ID, "type": "timeseries", "title": "Glucose (mmol/L
               target(BAND_Q, "B")],
   "fieldConfig": {"defaults": {"unit": "none", "decimals": 1, "color": {"mode": "thresholds"},
       # Axis follows the data but always shows at least 3–12 (like the phone's chart), so the target band is visible.
-      "custom": {"axisSoftMin": 3, "axisSoftMax": 12, "drawStyle": "line", "lineWidth": 2, "fillOpacity": 0, "spanNulls": 180000,
+      # axisWidth: the y axis as wide as the notes strip's label column below, so both time axes line up.
+      "custom": {"axisWidth": GRAPH_AXIS_W, "axisSoftMin": 3, "axisSoftMax": 12, "drawStyle": "line", "lineWidth": 2, "fillOpacity": 0, "spanNulls": 180000,
                  "showPoints": "never", "gradientMode": "scheme", "thresholdsStyle": {"mode": "off"}},
       "thresholds": thr([{"color": "#9EB8E8", "value": None}, {"color": "#94D3CC", "value": 2.95}, {"color": "#7DBF7A", "value": 3.85},
                          {"color": "#E8D58C", "value": 7.85}, {"color": "#E89A9A", "value": 10.05}, {"color": "#FF4D55", "value": 13.05}])},
@@ -468,6 +470,92 @@ def time_region(name, colour, region):
             "target": {"queryType": "timeRegions", "refId": "Anno", "limit": 100, "matchAny": False, "tags": [],
                        "timeRegion": dict(region, timezone="browser")}}
 
+# Notes (2026-12-17): the phone writes `note,user=U,id=N text="…",deleted=false[,category="…"] <ms>`. An edit rewrites
+# the same point; a moved or deleted note gets `deleted=true` at its old time — same series and time, so InfluxDB
+# merges the fields and the point reads deleted. Newlines arrive as the two characters \n ⇒ shown as " / ".
+# Shown as annotations on the glucose graph (mauve, hover = time + text) and in a Notes table right under it with the
+# glucose value of the same minute.
+NOTES_BASE = """import "strings"
+from(bucket: "${bucket}")
+  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)
+  |> filter(fn: (r) => r._measurement == "note" and r.user == "${user}")
+  |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")
+  |> filter(fn: (r) => exists r.text and (not exists r.deleted or r.deleted == false))
+  |> map(fn: (r) => ({r with text: strings.replaceAll(v: r.text, t: "\\\\n", u: " / ")}))
+  |> group()"""
+NOTES_ANNO_Q = NOTES_BASE + """
+  |> keep(columns: ["_time", "text"])"""
+NOTES_TABLE_Q = """import "join"
+import "date"
+""" + NOTES_BASE + """
+  |> map(fn: (r) => ({r with m: date.truncate(t: r._time, unit: 1m),
+       category: if exists r.category then r.category else ""}))
+  |> keep(columns: ["_time", "m", "text", "category"])
+  |> join.left(
+       right: from(bucket: "${bucket}")
+         |> range(start: v.timeRangeStart, stop: v.timeRangeStop)
+         |> filter(fn: (r) => r._measurement == "glucose" and r.user == "${user}" and r._field == "mmol")
+         |> group()
+         |> map(fn: (r) => ({m: date.truncate(t: r._time, unit: 1m), mmol: r._value})),
+       on: (l, r) => l.m == r.m,
+       as: (l, r) => ({_time: l._time, mmol: r.mmol, text: l.text, category: l.category}))
+  |> sort(columns: ["_time"], desc: true)"""
+NOTE_COLOUR = "#D7B4C4"   # mauve, the phone's note markers
+GLUCOSE_STEPS = [{"color": "#9EB8E8", "value": None}, {"color": "#94D3CC", "value": 2.95}, {"color": "#7DBF7A", "value": 3.85},
+                 {"color": "#E8D58C", "value": 7.85}, {"color": "#E89A9A", "value": 10.05}, {"color": "#FF4D55", "value": 13.05}]
+# Notes strip (user 2026-12-17, sketch "Notes strip"): a state timeline right under the graph, same time axis, each
+# note a mauve box with its text from its time until the next note, at most 3 h. Only notes inside the time range
+# (same range as the graph). Box ends: an empty-text row (drawn transparent; null rows crash InfluxDB 2.8's union) at note + 3 h, emitted only when the next note is later than that
+# (elapsed() on the next note gives the gap) and after the last note.
+NOTES_STRIP_Q = """import "date"
+""" + NOTES_BASE.replace("from(bucket", "notes = from(bucket", 1) + """
+  |> keep(columns: ["_time", "text"])
+  |> sort(columns: ["_time"])
+ends = notes
+  |> elapsed(unit: 1m)
+  |> filter(fn: (r) => r.elapsed > 180)
+  |> map(fn: (r) => ({_time: time(v: int(v: r._time) - r.elapsed * 60000000000 + int(v: 3h)), text: ""}))
+last = notes
+  |> last(column: "_time")
+  |> map(fn: (r) => ({_time: date.add(d: 3h, to: r._time), text: ""}))
+union(tables: [notes, ends, last])
+  |> sort(columns: ["_time"])
+  |> rename(columns: {text: "Notes"})"""
+STRIP_H, NOTES_H = 2, 7
+for pnl in panels:   # strip + table go right under the glucose graph (y 16): move everything below them down
+    if pnl["gridPos"]["y"] >= 16:
+        pnl["gridPos"]["y"] += STRIP_H + NOTES_H
+panels.append({"id": next(pid), "type": "state-timeline", "title": "", "datasource": DS,
+  "gridPos": {"x": 0, "y": 16, "w": 24, "h": STRIP_H},
+  "targets": [target(NOTES_STRIP_Q)],
+  "fieldConfig": {"defaults": {"color": {"mode": "fixed", "fixedColor": NOTE_COLOUR},
+      "custom": {"fillOpacity": 30, "lineWidth": 0, "spanNulls": False},
+      "mappings": [{"type": "special", "options": {"match": "empty", "result": {"color": "transparent", "text": " ", "index": 0}}}]},
+    "overrides": []},
+  "options": {"showValue": "always", "alignValue": "left", "rowHeight": 0.9, "mergeValues": False,
+      "legend": {"showLegend": False, "displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "single", "sort": "none"}},
+  "description": "Notes in the time range, each from its time until the next note (at most 3 h). Hover for the whole text."})
+panels.append({"id": next(pid), "type": "table", "title": "Notes", "datasource": DS,
+  "gridPos": {"x": 0, "y": 16 + STRIP_H, "w": 24, "h": NOTES_H},
+  "targets": [target(NOTES_TABLE_Q)],
+  "transformations": [{"id": "organize", "options": {
+      "indexByName": {"_time": 0, "mmol": 1, "text": 2, "category": 3},
+      "renameByName": {"_time": "Time", "mmol": "mmol/L", "text": "Note", "category": "Category"}}}],
+  "fieldConfig": {"defaults": {"custom": {"align": "left", "cellOptions": {"type": "auto"}, "inspect": True, "filterable": False}},
+    "overrides": [
+      {"matcher": {"id": "byName", "options": "Time"}, "properties": [
+          {"id": "unit", "value": "time:ddd D MMM  HH:mm"}, {"id": "custom.width", "value": 150}]},
+      {"matcher": {"id": "byName", "options": "mmol/L"}, "properties": [
+          {"id": "decimals", "value": 1}, {"id": "custom.width", "value": 80}, {"id": "noValue", "value": "–"},
+          {"id": "color", "value": {"mode": "thresholds"}}, {"id": "thresholds", "value": thr(GLUCOSE_STEPS)},
+          {"id": "custom.cellOptions", "value": {"type": "color-text"}}]},
+      {"matcher": {"id": "byName", "options": "Category"}, "properties": [{"id": "custom.width", "value": 120}]},
+    ]},
+  "options": {"showHeader": True, "cellHeight": "sm", "footer": {"show": False}},
+  "description": "Notes from the phone (Notes tab, or + on the chart) in the dashboard's time range, newest first, "
+    "with the glucose reading of the same minute. They are also the mauve marks on the glucose graph (hover for the text). "
+    "Line breaks are shown as \" / \"; deleted notes are left out."})
+
 dash = {
   "uid": "linxlogger", "title": "Glucose", "tags": ["linxlogger", "glucose"], "timezone": "browser",
   "schemaVersion": 38, "version": 1, "editable": False, "refresh": "1m", "graphTooltip": 1,
@@ -486,7 +574,10 @@ dash = {
      "definition": "user tag values", "current": {}, "options": []},
   ]},
   "annotations": {"list": [time_region("Weekend", WEEKEND_FILL, {"from": "00:00", "fromDayOfWeek": 6, "to": "00:00", "toDayOfWeek": 1}),
-                           time_region("Midnight", MIDNIGHT_LINE, {"from": "00:00"})]},
+                           time_region("Midnight", MIDNIGHT_LINE, {"from": "00:00"}),
+                           {"name": "Notes", "enable": True, "hide": False, "iconColor": NOTE_COLOUR, "datasource": DS,
+                            "filter": {"exclude": False, "ids": [GLUCOSE_ID]},
+                            "target": {"query": NOTES_ANNO_Q, "refId": "Notes"}}]},
   "panels": panels,
 }
 json.dump(dash, open(sys.argv[1], "w"), indent=2, ensure_ascii=False)
