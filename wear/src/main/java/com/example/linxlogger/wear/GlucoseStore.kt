@@ -15,6 +15,8 @@ object GlucoseStore {
         d.delta?.let { e.putFloat("delta", it.toFloat()) }
         d.tirPercent?.let { e.putInt("tir", it) }
         d.avgMmol?.let { e.putFloat("avg", it.toFloat()) }
+        e.putInt("status", d.status)
+        d.statusAtMillis?.let { e.putLong("status_at", it) }
         e.commit()  // not apply(): the listener's process may end right after
     }
 
@@ -26,6 +28,8 @@ object GlucoseStore {
             mmol = dbl("mmol"), delta = dbl("delta"),
             tirPercent = if (p.contains("tir")) p.getInt("tir", 0) else null,
             avgMmol = dbl("avg"),
+            status = p.getInt("status", WatchStatus.OK),
+            statusAtMillis = if (p.contains("status_at")) p.getLong("status_at", 0L) else null,
         )
     }
 

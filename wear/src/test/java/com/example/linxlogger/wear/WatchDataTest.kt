@@ -45,4 +45,13 @@ class WatchDataTest {
         // the change scale is symmetric around 0: same colour either side of the middle
         assertEquals(Gauge.CHANGE.colours[5], Gauge.CHANGE.colours[6])
     }
+
+    @Test fun messageWithoutReadingKeepsTheLastValueAndTakesTheStatus() {
+        val stored = WatchData("6.8→", 1_000L, mmol = 6.8, delta = 0.1, avgMmol = 7.0)
+        val warm = WatchData(WatchData.NO_DATA, 0, status = WatchStatus.WARMING_UP, statusAtMillis = 9_000L)
+        assertEquals(stored.copy(status = WatchStatus.WARMING_UP, statusAtMillis = 9_000L), warm.over(stored))
+        val next = WatchData("6.9→", 2_000L, mmol = 6.9)
+        assertEquals(next, next.over(stored))                       // a reading replaces everything
+        assertEquals(warm, warm.over(WatchData(null, 0)))           // nothing stored yet
+    }
 }

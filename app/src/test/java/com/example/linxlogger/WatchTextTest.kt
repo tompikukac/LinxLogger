@@ -3,9 +3,12 @@ package com.example.linxlogger
 import com.example.linxlogger.ble.BleState
 import com.example.linxlogger.ble.CgmRecord
 import com.example.linxlogger.ble.GlucoseReading
+import com.example.linxlogger.ble.SessionInfo
+import com.example.linxlogger.ble.SessionStart
 import com.example.linxlogger.stats.AverageStat
 import com.example.linxlogger.stats.GlucoseAverages
 import com.example.linxlogger.stats.TimeInRange
+import com.example.linxlogger.watch.WatchStatus
 import com.example.linxlogger.watch.WatchText
 import com.example.linxlogger.watch.WatchValue
 import org.junit.Assert.assertEquals
@@ -66,21 +69,45 @@ class WatchTextTest {
         assertNull(WatchText.of(BleState.Ready, emptyList(), false, now))
     }
 
-    @Test fun disconnectAndSessionEndSendNoData() {
-        assertEquals(WatchValue("--", now), WatchText.of(BleState.Disconnected, readings(), false, now))
-        assertEquals("--", WatchText.of(BleState.SessionEnded(false, now), readings(), false, now)!!.text)
+    @Test fun disconnectAndSessionEndKeepTheLastValueWithAReason() {
+        val stopped = WatchText.of(BleState.Disconnected, readings(), false, now)!!
+        assertEquals("5.6→", stopped.text)
+        assertEquals(WatchStatus.STOPPED, stopped.status)
+        val ended = WatchText.of(BleState.SessionEnded(false, now - 5_000L), readings(), false, now)!!
+        assertEquals("5.6→", ended.text)
+        assertEquals(WatchStatus.ENDED, ended.status)
+        assertEquals(now - 5_000L, ended.statusAtMillis)
     }
 
-    @Test fun waitingForSensorKeepsLastValue() {
-        // the watch lets it expire after 15 min by itself
-        assertEquals("5.6→", WatchText.of(BleState.WaitingForSensor(1, null), readings(), false, now)!!.text)
+    @Test fun waitingForSensorKeepsLastValueAndSaysSensorLost() {
+        val v = WatchText.of(BleState.WaitingForSensor(1, null), readings(), false, now)!!
+        assertEquals("5.6→", v.text)
+        assertEquals(WatchStatus.SENSOR_LOST, v.status)
+        assertEquals(WatchStatus.OK, WatchText.of(BleState.Ready, readings(), false, now)!!.status)
+        assertEquals(WatchStatus.BT_OFF, WatchText.of(BleState.BluetoothOff, readings(), false, now)!!.status)
     }
 
-    @Test fun sendOnChangeOrTenMinuteHeartbeat() {
+    @Test fun newSensorWarmingUpIsSentWithoutAReading() {
+        val start = now - 20 * 60_000L
+        val session = SessionInfo(SessionStart(start))
+        val v = WatchText.of(BleState.Ready, emptyList(), false, now, session = session)!!
+        assertEquals(WatchText.NO_DATA, v.text)
+        assertEquals(0L, v.timeMillis)
+        assertEquals(WatchStatus.WARMING_UP, v.status)
+        assertEquals(start + 60 * 60_000L, v.statusAtMillis)
+        assertEquals(WatchStatus.NOT_STARTED, WatchText.of(BleState.SensorNotStarted, emptyList(), false, now)!!.status)
+    }
+
+    @Test fun statusChangeIsSent() {
+        val ok = WatchValue("5.6→", now)
+        assertTrue(WatchText.shouldSend(ok, ok.copy(status = WatchStatus.SENSOR_LOST)))
+    }
+
+    @Test fun sendEveryNewReading() {
         val first = WatchValue("5.6→", now)
         assertTrue(WatchText.shouldSend(null, first))
-        assertFalse(WatchText.shouldSend(first, WatchValue("5.6→", now + 9 * 60_000L)))
-        assertTrue(WatchText.shouldSend(first, WatchValue("5.6→", now + 10 * 60_000L)))
+        assertFalse(WatchText.shouldSend(first, WatchValue("5.6→", now)))           // same reading again
+        assertTrue(WatchText.shouldSend(first, WatchValue("5.6→", now + 60_000L)))  // next minute, same value
         assertTrue(WatchText.shouldSend(first, WatchValue("5.7→", now + 60_000L)))
         assertTrue(WatchText.shouldSend(first, WatchValue("5.6↗", now + 60_000L)))
         // same text, but the change or TIR shown on the watch moved
@@ -101,7 +128,7 @@ class WatchTextTest {
         val r = readings(n = 3, status = 0x08)       // the newest (now) is severe
         assertEquals(listOf(now - 60_000L to 5.6), WatchText.history(r, now))
         val a = WatchValue("5.6→", now, history = listOf(now to 5.6))
-        assertFalse(WatchText.shouldSend(a, a.copy(timeMillis = now + 60_000L, history = emptyList())))
+        assertFalse(WatchText.shouldSend(a, a.copy(history = emptyList())))   // the history alone never triggers a send
     }
 
     @Test fun noDataIsSentOnceNotRepeated() {

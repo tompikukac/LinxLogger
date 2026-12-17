@@ -141,6 +141,24 @@
                 android:value="0" />
         </service>
 
+        <!-- LinxLogger face: picture over the value — how old it is and why (veil, tag, reason), redrawn every 5 min -->
+        <service
+            android:name="com.example.linxlogger.wear.StatusComplication"
+            android:exported="true"
+            android:icon="@drawable/ic_glucose"
+            android:label="@string/complication_status"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="SMALL_IMAGE" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="300" />
+        </service>
+
         <!-- time since the last reading, counted by the watch -->
         <service
             android:name="com.example.linxlogger.wear.AgeComplication"

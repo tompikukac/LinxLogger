@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
 /**
  * M20a (minimal): pushes the current glucose text to the LinxLogger watch app over the Wearable Data Layer.
  * - Only while a watch **with our app** (capability [CAPABILITY]) is reachable — otherwise nothing is sent.
- * - Sends when anything shown changes, plus a 10-min heartbeat ([WatchText.shouldSend]); urgent data item, ~50 bytes.
+ * - Sends every new reading and every change of what is shown ([WatchText.shouldSend]); urgent data item, ~50 bytes.
  * - A watch that (re)connects gets the current value at once.
  * Started with the foreground service, never stopped (the process ends with it). Main thread only.
  */
@@ -55,12 +55,12 @@ class WatchSync(context: Context, private val controller: () -> SensorController
             val c = controller()
             combine(c.state, c.readings, c.session, c.averages) { state, readings, session, averages ->
                 WatchText.of(state, readings, session?.status?.isSevere == true, System.currentTimeMillis(),
-                    averages.takeIf { it.computed })
+                    averages.takeIf { it.computed }, session)
             }.collect { value ->
-                // At process start the state begins as Disconnected: don't flash "--" on the watch before monitoring
-                // has even started — "--" only after this process has seen a reading.
-                if (value?.text != WatchText.NO_DATA) seenReading = seenReading || value != null
-                else if (!seenReading) return@collect
+                // At process start the state begins as Disconnected: don't tell the watch "monitoring stopped" before
+                // monitoring has even started — only after this process has seen it running.
+                if (value != null && value.status != WatchStatus.STOPPED) seenReading = true
+                else if (value != null && !seenReading) return@collect
                 current = value
                 maybeSend()
             }
@@ -103,6 +103,8 @@ class WatchSync(context: Context, private val controller: () -> SensorController
             value.delta?.let { dataMap.putDouble(KEY_DELTA, it) }
             value.tirPercent?.let { dataMap.putInt(KEY_TIR, it) }
             value.avgMmol?.let { dataMap.putDouble(KEY_AVG, it) }
+            dataMap.putInt(KEY_STATUS, value.status)
+            value.statusAtMillis?.let { dataMap.putLong(KEY_STATUS_AT, it) }
             if (withHistory && value.history.isNotEmpty()) {   // ~36 points ≈ 450 bytes, once per (re)connect
                 dataMap.putLongArray(KEY_HIST_TIME, value.history.map { it.first }.toLongArray())
                 dataMap.putFloatArray(KEY_HIST_MMOL, value.history.map { it.second.toFloat() }.toFloatArray())
@@ -170,6 +172,8 @@ class WatchSync(context: Context, private val controller: () -> SensorController
         const val KEY_DELTA = "delta"
         const val KEY_TIR = "tir"
         const val KEY_AVG = "avg"
+        const val KEY_STATUS = "status"
+        const val KEY_STATUS_AT = "status_at"
         const val KEY_HIST_TIME = "hist_t"
         const val KEY_HIST_MMOL = "hist_v"
         /** M20b-1 alerts (contract with the watch app's GlucoseListener / AlertActions). */

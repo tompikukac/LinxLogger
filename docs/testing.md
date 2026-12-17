@@ -72,8 +72,8 @@ Collects **every test that is still open** across the milestones and T1–T6, as
 | # | Test | How | Pass |
 |---|---|---|---|
 | C1 | Ambient (always-on) look | lower the wrist until it dims; screenshot | readable, no large bright areas |
-| C2 | `--` after Disconnect | Disconnect in the phone app | value/gauges `--`, graph grey; Connect ⇒ back within a minute |
-| C3 | 15-min expiry | watch out of reach of the phone ≥ 15 min | age keeps counting, then `--` at 15 min; back ⇒ value and 3-h history refilled |
+| C2 | Disconnect on the phone | Disconnect in the phone app | last value dimmed, "Monitoring stopped on the phone", from 15 min the age tag; Connect ⇒ back within a minute, value drawn again |
+| C3 | Real outage | watch out of reach of the phone ≥ 15 min | dimmed at 5 min, "32m old" + "Phone out of reach" within 5 min of 15; back ⇒ value, gauges and 3-h history back |
 | C4 | Watch reboot | reboot the watch | face and complications come back with the last value, then update |
 | C5 | Phone app killed | `am kill` / force-stop LinxLogger on the phone | watch goes stale, recovers after the watchdog restart |
 | C6 | Low values on the graph | when glucose < 4.5 | newest dot inside the round edge (fitted axis, 2026-12-12) |
@@ -127,6 +127,7 @@ Collects **every test that is still open** across the milestones and T1–T6, as
 | 2026-12-04 | Join-only: app start while the Linx app is connected | ✅ joined the existing link in 30 ms, 4 readings backfilled |
 | 2026-12-05 | Phone reboot | ✅ app started by itself after boot (`BootReceiver`) |
 | 2026-12-07 | InfluxDB down 10 min (T2) | ✅ "not reachable · N waiting", caught up 3 min after restart, 13/13 readings, no gap, no duplicates |
+| 2026-12-17 | Watch face old/missing value (S1–S6), simulated with FaceStateTestReceiver | ✅ late, sensor lost 32 min, session ended, warm-up each drawn as sketched and fully back with the next real reading. Found: the Galaxy runtime stops drawing a slot that leaves its "no data" Condition branch (value blank until the face is reinstalled) ⇒ gauges keep their last value, status is a picture |
 | 2026-12-07 | Wrong write token (Test connection) | ✅ red "Token not accepted — check the write token" |
 | 2026-12-10 | Sensor end (15 days) + sensor change | ✅ `SessionEnded` at 18:07; new sensor detected and joined automatically 19:16. ❌ crash loop on the new sensor's all-zero session start (twice, until the Linx app started the session) ⇒ fixed: `SensorNotStarted` state + warm-up text, verified on the phone during warm-up |
 | 2026-12-10 | New sensor: no readings 45 min after the warm-up | ❌ the sensor answers RACP "≥ 0" with "no records" although it held 104 records (diagnostic `04 01` / `01 01`) ⇒ fixed: never ask below offset 1; all readings from minute 60 on stored, live polling normal; values match the Linx app (user, 2026-12-10) |

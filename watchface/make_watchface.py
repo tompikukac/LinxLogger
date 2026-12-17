@@ -286,6 +286,16 @@ age = slot(5, "Reading age", "AgeComplication", "SHORT_TEXT", {
     "SHORT_TEXT": text(304, 282, 60, 30, 20, MUTED, "%s", ["[COMPLICATION.TEXT]"], align="START"),
 }, (302, 276, 64, 40))
 
+# Old or missing value (sketches S1–S6, 2026-12-17): the watch app's StatusComplication draws a transparent picture
+# over the value area — a veil over the value (and the change number once old), the "32m old" / "SENSOR ENDED" tag,
+# the reason line, "Warming up" in place of the value. A picture with no Conditions: the Galaxy runtime stopped drawing
+# slots that left their "no data" branch (2026-12-17). Box = StatusComplication.TOP / HEIGHT (wear app).
+STATUS = (0, 190, 450, 190)
+status = slot(7, "Glucose status", "StatusComplication", "SMALL_IMAGE", {
+    "SMALL_IMAGE": f'<PartImage x="{STATUS[0]}" y="{STATUS[1]}" width="{STATUS[2]}" height="{STATUS[3]}">'
+                   f'<Image resource="[COMPLICATION.SMALL_IMAGE]"/></PartImage>',
+}, STATUS)
+
 GRAPH = (0, 278, 450, 164)   # = GraphComplication's WIDTH/HEIGHT and SLOT_TOP (wear app) — change both together
 # SMALL_IMAGE (photo kind), not PHOTO_IMAGE: the Galaxy Watch refuses PHOTO_IMAGE as a default data type.
 graph = slot(6, "3-hour graph", "GraphComplication", "SMALL_IMAGE", {
@@ -321,6 +331,7 @@ face = f'''<?xml version="1.0" encoding="utf-8"?>
 {date_line}
 {value}
 {age}
+{status}
 </Scene>
 </WatchFace>
 '''

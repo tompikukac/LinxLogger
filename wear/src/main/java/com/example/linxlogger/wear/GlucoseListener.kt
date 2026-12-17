@@ -25,7 +25,9 @@ class GlucoseListener : WearableListenerService() {
                 mmol = dbl("mmol"), delta = dbl("delta"),
                 tirPercent = if (map.containsKey("tir")) map.getInt("tir") else null,
                 avgMmol = dbl("avg"),
-            )
+                status = if (map.containsKey("status")) map.getInt("status") else WatchStatus.OK,
+                statusAtMillis = if (map.containsKey("status_at")) map.getLong("status_at") else null,
+            ).over(GlucoseStore.load(this))
             // 3-h history: the phone's points (sent once per reconnect) + this value, unless it's "--" or severe ("!").
             val sent = map.getLongArray("hist_t")?.zip(map.getFloatArray("hist_v")?.toList().orEmpty())
                 ?.map { (t, v) -> History.Point(t, Math.round(v * 10) / 10.0) }.orEmpty()

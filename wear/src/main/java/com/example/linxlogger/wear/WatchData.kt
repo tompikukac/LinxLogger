@@ -15,6 +15,9 @@ data class WatchData(
     val delta: Double? = null,
     val tirPercent: Int? = null,
     val avgMmol: Double? = null,
+    /** The phone's monitoring state ([WatchStatus]) and its time (warm-up: first reading due; ended: end). */
+    val status: Int = WatchStatus.OK,
+    val statusAtMillis: Long? = null,
 ) {
     /** A real reading (not "--" / nothing received). */
     val hasReading: Boolean get() = !text.isNullOrEmpty() && text != NO_DATA && timeMillis > 0
@@ -23,6 +26,14 @@ data class WatchData(
     val validUntilMillis: Long get() = timeMillis + VALID_MS
 
     fun isFresh(nowMillis: Long) = hasReading && nowMillis < validUntilMillis
+
+    /**
+     * This message on top of the stored one: a message without a reading (new sensor warming up / not started) keeps
+     * the last reading and its numbers and only takes the status — the face never goes back to "no data" once it has
+     * shown a value (the Galaxy runtime stopped drawing slots that did, 2026-12-17); the status picture covers it.
+     */
+    fun over(stored: WatchData): WatchData =
+        if (hasReading || !stored.hasReading) this else stored.copy(status = status, statusAtMillis = statusAtMillis)
 
     companion object {
         const val NO_DATA = "--"
