@@ -50,7 +50,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private fun lineColor(range: GlucoseRange) = when (range) {
+/** The chart line's colour per range (also Min · Avg · Max under the chart). */
+internal fun lineColor(range: GlucoseRange) = when (range) {
     GlucoseRange.VERY_LOW -> LineVeryLow
     GlucoseRange.LOW -> LineLow
     GlucoseRange.IN_RANGE -> LineInRange
@@ -98,11 +99,7 @@ fun GlucoseChart(
     val endMs = viewport.end(nowMs)
     val startMs = viewport.start(nowMs)
     val spanMs = viewport.spanMs
-    val all = remember(readings, older) {
-        val recent = readings.map { it.epochMillis to it.mmol }
-        val first = recent.firstOrNull()?.first ?: Long.MAX_VALUE
-        older.filter { it.first < first } + recent
-    }
+    val all = remember(readings, older) { ChartMath.merge(readings.map { it.epochMillis to it.mmol }, older) }
     // Y axis over the last day (or the whole multi-day window), so it doesn't jump while zooming /
     // moving within a day, and an old high from last week doesn't squeeze today's 24 h view.
     val yFrom = nowMs - maxOf(spanMs, 24 * ChartViewport.HOUR_MS)

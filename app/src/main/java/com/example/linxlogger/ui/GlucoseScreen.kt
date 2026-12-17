@@ -15,7 +15,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.linxlogger.R
 import com.example.linxlogger.ble.BleState
 import com.example.linxlogger.ble.GlucoseReading
@@ -25,8 +27,11 @@ import com.example.linxlogger.upload.SyncStatus
 import com.example.linxlogger.upload.SyncStatusText
 import java.util.*
 
-/** Fixed chart height on the scrolling Glucose tab (plan C, 2026-12-06). */
-private val CHART_HEIGHT = 170.dp
+/** Fixed chart height on the scrolling Glucose tab (plan C, 2026-12-06; 170 → 255 dp, user 2026-12-17). */
+private val CHART_HEIGHT = 255.dp
+
+/** Min · Avg · Max follow the chart window this long after the last zoom / pan (user 2026-12-17). */
+private const val STATS_SETTLE_MS = 1_000L
 
 /**
  * Tab 1 (default), one scrolling page: current value, then the readings card (range buttons, list
@@ -112,12 +117,72 @@ fun GlucoseScreen(
                     onReset = { viewport = ChartViewport.preset(chartHours) },
                     modifier = Modifier.fillMaxWidth().height(CHART_HEIGHT),
                 )
+                // Recomputed 1 s after the window stops changing; meanwhile the last numbers stay.
+                var settled by remember { mutableStateOf(viewport) }
+                LaunchedEffect(viewport) {
+                    kotlinx.coroutines.delay(STATS_SETTLE_MS)
+                    settled = viewport
+                }
+                WindowStatsRow(readings, chartHistory, settled)
             }
         }
         AveragesCard(averages)
         TimeInRangeCard(averages)
         // Server status at the end of the page, under the chart / list.
         SyncLine(sync)
+    }
+}
+
+/**
+ * Under the chart: lowest, average and highest reading in the chart's window (raw readings, all the chart can
+ * show — 14 days, all sensors), each coloured like the chart line, and what the window covers.
+ */
+@Composable
+private fun WindowStatsRow(readings: List<GlucoseReading>, older: List<Pair<Long, Double>>, viewport: ChartViewport) {
+    val all = remember(readings, older) { ChartMath.merge(readings.map { it.epochMillis to it.mmol }, older) }
+    // Same "now" as the chart: moves on with each new reading (a live window then follows it).
+    val nowMs = remember(readings) { maxOf(System.currentTimeMillis(), readings.lastOrNull()?.epochMillis ?: 0L) }
+    val start = viewport.start(nowMs)
+    val end = viewport.end(nowMs)
+    val stats = remember(all, start, end) { ChartMath.windowStats(all, start, end) }
+    val label = remember(start, end, viewport) {
+        ChartMath.windowLabel(start, end, viewport.isLive, ChartViewport.activePreset(viewport), TimeZone.getDefault(), Locale.getDefault())
+    }
+    Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            StatCell("Min", stats?.min, Alignment.Start, Modifier.weight(1f))
+            StatCell("Avg", stats?.avg, Alignment.CenterHorizontally, Modifier.weight(1f))
+            StatCell("Max", stats?.max, Alignment.End, Modifier.weight(1f))
+        }
+        Text(
+            if (stats == null) "$label · no readings in view"
+            else "$label · ${stats.count} ${if (stats.count == 1) "reading" else "readings"} in view",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun StatCell(label: String, value: Double?, align: Alignment.Horizontal, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = align) {
+        Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                value?.mmolText() ?: "—",
+                fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                // Coloured by the displayed (rounded) value, like the card and the chart line.
+                color = value?.let { lineColor(GlucoseRange.of(it.mmolText().toDouble())) } ?: MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                " mmol/L", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+        }
     }
 }
 

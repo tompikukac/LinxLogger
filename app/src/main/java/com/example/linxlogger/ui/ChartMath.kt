@@ -18,6 +18,51 @@ object ChartMath {
     const val MAX_JOIN_GAP_MS = 150_000L
 
     /**
+     * The chart's data: [older] readings (14 days, all sensors) before the first of [recent] (this session's last 24 h),
+     * then [recent]. Both (epoch ms, mmol/L), oldest first.
+     */
+    fun merge(recent: List<Pair<Long, Double>>, older: List<Pair<Long, Double>>): List<Pair<Long, Double>> {
+        val first = recent.firstOrNull()?.first ?: Long.MAX_VALUE
+        return older.filter { it.first < first } + recent
+    }
+
+    /** Lowest, average and highest reading in a chart window, and how many readings it holds. */
+    data class WindowStats(val min: Double, val avg: Double, val max: Double, val count: Int)
+
+    /** Stats of the readings inside [startMs]..[endMs] (raw readings, not the chart's averaged buckets); null if none. */
+    fun windowStats(points: List<Pair<Long, Double>>, startMs: Long, endMs: Long): WindowStats? {
+        var min = Double.MAX_VALUE; var max = -Double.MAX_VALUE; var sum = 0.0; var n = 0
+        for ((t, v) in points) {
+            if (t < startMs || t > endMs) continue
+            if (v < min) min = v
+            if (v > max) max = v
+            sum += v; n++
+        }
+        return if (n == 0) null else WindowStats(min, sum / n, max, n)
+    }
+
+    /**
+     * What a chart window covers, for the line under Min · Avg · Max: "Last 24 h" (a range button),
+     * "09:50 – now", "09:50 – 14:50", "16 Dec 22:10 – 17 Dec 04:10", "3 Dec – 10 Dec" (over a day).
+     */
+    fun windowLabel(startMs: Long, endMs: Long, live: Boolean, presetHours: Int?, tz: TimeZone, locale: java.util.Locale): String {
+        if (live && presetHours != null) return "Last ${ChartViewport.presetLabel(presetHours)}"
+        fun fmt(p: String) = java.text.SimpleDateFormat(p, locale).apply { timeZone = tz }
+        val time = fmt("HH:mm"); val day = fmt("d MMM"); val dayKey = fmt("yyyyMMdd")
+        val multiDay = endMs - startMs > 24 * ChartViewport.HOUR_MS
+        val from = if (multiDay) day.format(startMs)
+            else if (dayKey.format(startMs) != dayKey.format(endMs)) "${day.format(startMs)} ${time.format(startMs)}"
+            else time.format(startMs)
+        val to = when {
+            live -> "now"
+            multiDay -> day.format(endMs)
+            dayKey.format(startMs) != dayKey.format(endMs) -> "${day.format(endMs)} ${time.format(endMs)}"
+            else -> time.format(endMs)
+        }
+        return "$from – $to"
+    }
+
+    /**
      * Y axis range: always shows at least 3–12 mmol/L (so the target band is visible and
      * the scale doesn't jump around), widened to whole numbers to fit lower/higher values.
      */

@@ -124,4 +124,32 @@ class ChartMathTest {
         assertEquals(null, ChartMath.nearest(pts, 6 * m, m))                // inside a gap
         assertEquals(null, ChartMath.nearest(emptyList(), 0, m))
     }
+
+    @Test fun mergeKeepsOnlyOlderReadingsBeforeTheRecentOnes() {
+        val recent = listOf(100L to 5.0, 200L to 5.5)
+        val older = listOf(10L to 4.0, 100L to 9.9, 150L to 9.9)
+        assertEquals(listOf(10L to 4.0, 100L to 5.0, 200L to 5.5), ChartMath.merge(recent, older))
+        assertEquals(older, ChartMath.merge(emptyList(), older))
+    }
+
+    @Test fun windowStatsCountOnlyReadingsInTheWindow() {
+        val pts = listOf(0L to 3.0, 60L to 5.0, 120L to 7.0, 180L to 12.0)
+        val s = ChartMath.windowStats(pts, 60, 120)!!                       // ends included
+        assertEquals(5.0, s.min, 0.0); assertEquals(6.0, s.avg, 1e-9); assertEquals(7.0, s.max, 0.0); assertEquals(2, s.count)
+        assertEquals(4, ChartMath.windowStats(pts, 0, 180)!!.count)
+        assertEquals(null, ChartMath.windowStats(pts, 300, 400))
+    }
+
+    @Test fun windowLabels() {
+        val utc = TimeZone.getTimeZone("UTC")
+        val us = java.util.Locale.US
+        val h = 3_600_000L
+        val t = 1_797_465_600_000L                                           // 2026-12-17 00:00 UTC
+        assertEquals("Last 24 h", ChartMath.windowLabel(t - 24 * h, t, true, 24, utc, us))
+        assertEquals("Last 7 d", ChartMath.windowLabel(t - 168 * h, t, true, 168, utc, us))
+        assertEquals("09:50 – now", ChartMath.windowLabel(t + 9 * h + 50 * 60_000, t + 14 * h, true, null, utc, us))
+        assertEquals("09:50 – 14:50", ChartMath.windowLabel(t + 9 * h + 50 * 60_000, t + 14 * h + 50 * 60_000, false, null, utc, us))
+        assertEquals("16 Dec 22:00 – 17 Dec 04:00", ChartMath.windowLabel(t - 2 * h, t + 4 * h, false, null, utc, us))
+        assertEquals("10 Dec – 13 Dec", ChartMath.windowLabel(t - 7 * 24 * h, t - 4 * 24 * h, false, null, utc, us))
+    }
 }
