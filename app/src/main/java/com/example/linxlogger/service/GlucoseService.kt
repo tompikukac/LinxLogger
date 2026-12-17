@@ -187,7 +187,7 @@ class GlucoseService : Service() {
                     val text = GlucoseDelta.text(delta)
                     setTextViewText(R.id.delta, text)
                     setTextColor(R.id.delta, fg)
-                    setImageViewBitmap(R.id.delta_bar, ChangeBarBitmap.draw(context, delta))
+                    setImageViewBitmap(R.id.delta_bar, ChangeBarBitmap.draw(context, delta, bg))
                     setContentDescription(R.id.delta_group, "Change in 15 minutes: $text mmol/L")
                     setViewVisibility(R.id.delta_group, View.VISIBLE)
                 } else {

@@ -17,10 +17,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.linxlogger.stats.ChangeBarScale
 import com.example.linxlogger.stats.DeltaBand
 import com.example.linxlogger.stats.GlucoseDelta
 import com.example.linxlogger.ui.theme.ChangeFast
 import com.example.linxlogger.ui.theme.ChangeLevel
+import com.example.linxlogger.ui.theme.ChangeTick
 import com.example.linxlogger.ui.theme.ChangeZeroLine
 import com.example.linxlogger.ui.theme.ChangeStable
 import com.example.linxlogger.ui.theme.ChangeVeryFast
@@ -33,22 +35,14 @@ fun deltaColor(band: DeltaBand): Color = when (band) {
     DeltaBand.VERY_FAST -> ChangeVeryFast
 }
 
-/** Bar scale: +3.0 at the top, −2.0 at the bottom; values beyond stop at the ends. */
-private const val BAR_TOP = 3.0
-private const val BAR_BOTTOM = -2.0
-/**
- * Design D (user, 2026-12-17): only green → red, no yellow — green around 0 (±0.35), full red from +2.4 / −1.7
- * (falling turns red sooner, as the bands do), a smooth blend in between.
- */
-private val BAR_GRADIENT = listOf(
-    3.0 to ChangeVeryFast, 2.4 to ChangeVeryFast, 0.35 to ChangeStable,
-    -0.35 to ChangeStable, -1.7 to ChangeVeryFast, -2.0 to ChangeVeryFast,
-)
-private fun barFrac(v: Double) = ((BAR_TOP - v.coerceIn(BAR_BOTTOM, BAR_TOP)) / (BAR_TOP - BAR_BOTTOM)).toFloat()
+/** Bar colours at the scale's gradient stops (design D colours on the design E scale, [ChangeBarScale]). */
+internal fun changeBarStops(): Array<Pair<Float, Color>> =
+    ChangeBarScale.GRADIENT.map { (v, red) -> ChangeBarScale.frac(v) to (if (red) ChangeVeryFast else ChangeStable) }.toTypedArray()
 
 /**
- * 15-minute change on the glucose card (plan B4, 2026-12-06; bar design D 2026-12-17): the signed number in the
- * card's text colour with "mmol/L" under it, and an upright green→red gradient bar with a thin white zero line,
+ * 15-minute change on the glucose card (plan B4, 2026-12-06; bar design D + E scale 2026-12-17): the signed number
+ * in the card's text colour with "mmol/L" under it, and an upright green→red gradient bar on the stretched-middle
+ * scale ([ChangeBarScale], 0 in the centre, band ticks) with a thin white zero line,
  * a black level line (edged in [cardColor]) and a black pointer coming from the right.
  */
 @Composable
@@ -73,13 +67,14 @@ private fun ChangeBar(delta: Double, cardColor: Color) {
         Canvas(Modifier.size(width = 24.dp, height = 60.dp)) {
             val barW = 10.dp.toPx()
             val barX = 2.dp.toPx()
-            fun y(v: Double) = barFrac(v) * size.height
+            fun y(v: Double) = ChangeBarScale.frac(v) * size.height
 
-            val brush = Brush.verticalGradient(
-                colorStops = BAR_GRADIENT.map { (v, c) -> barFrac(v) to c }.toTypedArray(),
-                startY = 0f, endY = size.height,
-            )
+            val brush = Brush.verticalGradient(colorStops = changeBarStops(), startY = 0f, endY = size.height)
             drawRoundRect(brush, Offset(barX, 0f), Size(barW, size.height), CornerRadius(barW / 2))
+            // Band limits: small dark ticks on the bar's right edge.
+            for (t in ChangeBarScale.TICKS) {
+                drawRect(ChangeTick, Offset(barX + barW - 2.5.dp.toPx(), y(t) - 0.3.dp.toPx()), Size(2.5.dp.toPx(), 0.6.dp.toPx()))
+            }
             // Thin white line at 0.
             drawRect(ChangeZeroLine, Offset(barX, y(0.0) - 0.5.dp.toPx()), Size(barW, 1.dp.toPx()))
 
