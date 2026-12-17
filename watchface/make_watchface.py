@@ -68,12 +68,31 @@ def arc(start, end, color, start_expr=None, end_expr=None):
             f'<Stroke color="{color}" thickness="{ARC_W}" cap="ROUND"/>{t}</Arc></PartDraw>')
 
 
+def indicator(expr):
+    """1 when expr is true, else 0, as a number — for "X < n" and "1 == 1" (the only tests the face uses)."""
+    if expr.replace(" ", "") == "1==1":
+        return "1"
+    lhs, rhs = expr.split(" < ")
+    return f"clamp(({rhs} - ({lhs})) * 100000, 0, 1)"
+
+
 def condition(cases, default=""):
-    """cases = [(expression, xml)] — the first true one is drawn; default otherwise."""
-    exprs = "".join(f'<Expression name="c{i}"><![CDATA[{e}]]></Expression>' for i, (e, _) in enumerate(cases))
-    compares = "".join(f'<Compare expression="c{i}">{x}</Compare>' for i, (_, x) in enumerate(cases))
-    d = f"<Default>{default}</Default>" if default else ""
-    return f"<Condition><Expressions>{exprs}</Expressions>{compares}{d}</Condition>"
+    """cases = [(expression, xml)] — the first true one shows; default otherwise.
+    No <Condition>: every case is drawn all the time and the wrong ones are made fully transparent by an alpha
+    expression. The Galaxy runtime (2026-12-17) stopped drawing a slot's <Condition> for good once the data moved
+    it to another branch (no data → value, green → yellow) — blank until the face was reinstalled."""
+    if default:
+        cases = cases + [("1 == 1", default)]
+    out, none_before = [], "1"
+    for e, x in cases:
+        if not x:
+            none_before = f"{none_before} * (1 - {indicator(e)})"
+            continue
+        shown = f"255 * {indicator(e)} * {none_before}" if none_before != "1" else f"255 * {indicator(e)}"
+        out.append(f'<Group name="case" x="0" y="0" width="450" height="450" alpha="0">'
+                   f'<Transform target="alpha" value="{shown}"/>{x}</Group>')
+        none_before = f"{none_before} * (1 - {indicator(e)})"
+    return "".join(out)
 
 
 def arc_label(pos, color, template, params, caption, size=23):

@@ -9,10 +9,19 @@ import android.util.Log
  * Debug only: shows an old / missing-value state on the face at once (the next message from the phone replaces it).
  * `adb shell am broadcast -a com.example.linxlogger.wear.FACE_STATE -n com.example.linxlogger/com.example.linxlogger.wear.FaceStateTestReceiver
  *  --ei age <minutes since the reading> --ei status <WatchStatus code> [--ei at <minutes from now for status time>]`
- * — status 6/7 (new sensor) come without a reading, like the phone's. No extras = just refresh the complications.
+ * — status 6/7 (new sensor) come without a reading, like the phone's. `--ef mmol <value> --ef delta <change>` fake the
+ * glucose value / 15-min change (colour bands, pointer). No extras = just refresh the complications.
  */
 class FaceStateTestReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.hasExtra("mmol") || intent.hasExtra("delta")) {
+            val d = GlucoseStore.load(context)
+            val mmol = if (intent.hasExtra("mmol")) intent.getFloatExtra("mmol", 0f).toDouble() else d.mmol
+            val fake = d.copy(text = mmol?.let { WatchData.oneDecimal(it) + "→" } ?: d.text, mmol = mmol,
+                delta = if (intent.hasExtra("delta")) intent.getFloatExtra("delta", 0f).toDouble() else d.delta)
+            GlucoseStore.save(context, fake, GlucoseStore.history(context))
+            Log.i("FaceStateTest", "Fake value: $fake")
+        }
         if (intent.hasExtra("age") || intent.hasExtra("status")) {
             val now = System.currentTimeMillis()
             val d = GlucoseStore.load(context)
