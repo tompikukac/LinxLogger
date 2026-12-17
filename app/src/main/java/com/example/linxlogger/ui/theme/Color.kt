@@ -83,5 +83,9 @@ val ChangeFast = Color(0xFFFF8A5C)       // orange
 val ChangeVeryFast = Color(0xFFF0646C)   // red
 val ChangeBarBackground = Color(0xFF1E1A1C)   // zero line across the bar
 val ChangeMarker = Color(0xFFF1E2E6)
+// App value card (design D, 2026-12-17): green→red gradient bar, black level + pointer, white zero line.
+// The notification's bar keeps the steps and the white marker above.
+val ChangeLevel = Color(0xFF000000)
+val ChangeZeroLine = Color(0xFFFFFFFF)
 val NightZone = Color(0xFF8F9BEA)
 val MealZone = Color(0xFFE3C9A0)

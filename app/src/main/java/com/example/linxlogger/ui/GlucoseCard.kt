@@ -78,7 +78,7 @@ fun GlucoseCard(readings: List<GlucoseReading>, session: SessionInfo?, style: Me
                 // Right edge: change over 15 min. Hidden on old data, like the trend arrow.
                 if (!style.stale && delta != null) {
                     Spacer(Modifier.weight(1f))
-                    ChangeIndicator(delta, textColor, secondaryText)
+                    ChangeIndicator(delta, textColor, secondaryText, cardColor)
                 }
             }
         }
