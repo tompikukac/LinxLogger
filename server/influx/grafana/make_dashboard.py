@@ -477,7 +477,8 @@ def time_region(name, colour, region):
 # glucose value of the same minute.
 # Categories (phone 2026-12-17, sketch Cat1): `category` = key (empty/missing = none), `bg_mgdl` = meter value of a
 # BG check (0/missing = none). Every row gets: note (plain text), label (category name), meter (mmol/L, 0 = none)
-# and summary = "BG check 9.4 mmol/L · text" like the phone's chart bubble (the category name if there's no text).
+# and summary = "BG check 9.4 mmol/L · text" like the phone's chart bubble (the category name if there's no text);
+# strip = the summary with the category in front ("Meal · Pizza") for the notes strip.
 NOTE_LABELS = [("bg_check", "BG check"), ("meal", "Meal"), ("exercise", "Exercise"), ("alcohol", "Alcohol"),
                ("sensor", "Sensor"), ("other", "Other")]
 NOTES_BASE = """import "strings"
@@ -495,7 +496,9 @@ from(bucket: "${bucket}")
        ms = string(v: meter)
        bg = if meter > 0.0 then "BG check " + (if strings.containsStr(v: ms, substr: ".") then ms else ms + ".0") + " mmol/L" else ""
        summary = if bg != "" and note != "" then bg + " · " + note else if bg != "" then bg else if note != "" then note else label
-       return {_time: r._time, note: note, label: label, meter: meter, text: summary}
+       // the strip starts with the category (user 2026-12-17): "Meal · Pizza"; a BG check's summary already says it
+       strip = if label == "" or strings.hasPrefix(v: summary, prefix: label) then summary else label + " · " + summary
+       return {_time: r._time, note: note, label: label, meter: meter, text: summary, strip: strip}
      })
   |> group()"""
 NOTES_ANNO_Q = NOTES_BASE + """
@@ -523,7 +526,7 @@ GLUCOSE_STEPS = [{"color": "#9EB8E8", "value": None}, {"color": "#94D3CC", "valu
 # (elapsed() on the next note gives the gap) and after the last note.
 NOTES_STRIP_Q = """import "date"
 """ + NOTES_BASE.replace("from(bucket", "notes = from(bucket", 1) + """
-  |> keep(columns: ["_time", "text"])
+  |> map(fn: (r) => ({_time: r._time, text: r.strip}))
   |> sort(columns: ["_time"])
 ends = notes
   |> elapsed(unit: 1m)
