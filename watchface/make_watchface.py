@@ -309,7 +309,7 @@ age = slot(5, "Reading age", "AgeComplication", "SHORT_TEXT", {
 # over the value area — a veil over the value (and the change number once old), the "32m old" / "SENSOR ENDED" tag,
 # the reason line, "Warming up" in place of the value. A picture with no Conditions: the Galaxy runtime stopped drawing
 # slots that left their "no data" branch (2026-12-17). Box = StatusComplication.TOP / HEIGHT (wear app).
-STATUS = (0, 190, 450, 190)
+STATUS = (0, 0, 450, 380)       # from the top: ≥ 15 min old it also veils the change arc (y ≈ 15…275)
 status = slot(7, "Glucose status", "StatusComplication", "SMALL_IMAGE", {
     "SMALL_IMAGE": f'<PartImage x="{STATUS[0]}" y="{STATUS[1]}" width="{STATUS[2]}" height="{STATUS[3]}">'
                    f'<Image resource="[COMPLICATION.SMALL_IMAGE]"/></PartImage>',

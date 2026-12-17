@@ -25,12 +25,14 @@ import java.util.concurrent.TimeUnit
 
 /**
  * For the LinxLogger face: a transparent picture over the value area that shows how old the value is and why
- * ([FaceStatus]; sketches S1–S6, 2026-12-17) — a dark veil over the value (and the change number once it is old),
+ * ([FaceStatus]; sketches S1–S6, 2026-12-17) — a dark veil over the value (and, once it is ≥ 15 min old, over the
+ * change number and the whole change arc with its pointer — user 2026-12-17: until then the arc shows the latest change),
  * the amber "32m old" / red "SENSOR ENDED" tag, the reason line, "Warming up" in place of the value. A picture, not
  * numbers the face switches on: the Galaxy face runtime stopped drawing slots that switched Condition branches this
  * way (see [GlucoseDataSource]). A timeline switches it at 5 / 15 min; the watch also asks every 5 min (manifest), which
  * advances the age and notices "Phone out of reach" without a message from the phone.
- * Covers face y [TOP]…[TOP] + [HEIGHT], full width — make_watchface.py's STATUS box must match.
+ * Covers face y [TOP]…[TOP] + [HEIGHT], full width (from the top: the change arc reaches y ≈ 15) — make_watchface.py's
+ * STATUS box must match.
  */
 class StatusComplication : GlucoseDataSource() {
     override val type = ComplicationType.SMALL_IMAGE
@@ -87,7 +89,13 @@ class StatusComplication : GlucoseDataSource() {
         val strong = s.code != FaceStatus.REASON
         veil.alpha = when (s.code) { FaceStatus.NEW_SENSOR -> 255; FaceStatus.REASON -> 150; else -> 185 }
         c.drawRoundRect(rect(92f, 248f, 266f, 76f), 22f, 22f, veil)
-        if (strong) c.drawRoundRect(rect(28f, 196f, 96f, 52f), 14f, 14f, veil)
+        if (strong) {
+            c.drawRoundRect(rect(28f, 196f, 96f, 52f), 14f, 14f, veil)
+            // the change arc (face angles −100°…−22° from 12 o'clock, bar r 204–220, pointer from r 189) + its round caps
+            val band = Paint(veil).apply { style = Paint.Style.STROKE; strokeWidth = ARC_R_OUT - ARC_R_IN; strokeCap = Paint.Cap.ROUND }
+            val r = (ARC_R_IN + ARC_R_OUT) / 2
+            c.drawArc(RectF(225f - r, 225f - TOP - r, 225f + r, 225f - TOP + r), -100f - 90f, 78f, false, band)
+        }
 
         val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
         if (s.code == FaceStatus.NEW_SENSOR) {
@@ -113,8 +121,10 @@ class StatusComplication : GlucoseDataSource() {
     }
 
     companion object {
-        const val TOP = 190
-        const val HEIGHT = 190
+        const val TOP = 0
+        const val HEIGHT = 380
+        private const val ARC_R_IN = 186f   // inside the pointer's tip (r 189)
+        private const val ARC_R_OUT = 222f  // outside the bar's notch (r 220)
         private val AMBER = Color.parseColor("#E8D58C")
         private val RED = Color.parseColor("#F0646C")
         private val DARK = Color.parseColor("#1E1A1C")
