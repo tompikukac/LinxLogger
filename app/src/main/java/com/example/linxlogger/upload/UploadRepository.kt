@@ -21,6 +21,8 @@ class UploadRepository(
     private val dao: ReadingDao,
     /** M17: monitoring paused (no sensor for days). */
     private val paused: Flow<Boolean> = flowOf(false),
+    /** Notes (2026-12-17): sent again with everything else when the target changes. */
+    private val noteDao: com.example.linxlogger.data.NoteDao? = null,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -62,7 +64,7 @@ class UploadRepository(
         // Mock build (M19): always the user "mock", so test data never lands in a real user's series.
         val config = com.example.linxlogger.flavor.Flavor.uploadConfig(entered)
         val previous = store.save(config)
-        if (!config.sameTarget(previous)) dao.resetUploads()
+        if (!config.sameTarget(previous)) { dao.resetUploads(); noteDao?.resetUploads() }
         SyncWorker.schedulePeriodic(appContext)
         SyncWorker.runNow(appContext)
     }
@@ -86,6 +88,9 @@ class UploadRepository(
 
     /** New readings were stored. */
     fun onNewReadings() { if (enabled) SyncWorker.nudge(appContext) }
+
+    /** A note was added, changed or deleted. */
+    fun onNotesChanged() { if (enabled) SyncWorker.nudge(appContext) }
 
     suspend fun currentConfig(): UploadConfig? = store.config()
 }

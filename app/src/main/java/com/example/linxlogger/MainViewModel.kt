@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -83,6 +84,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         SettingsUiState(),
     )
 
+
+    // ── notes (2026-12-17) ───────────────────────────────────────────────
+    private val notesRepo = application.container.notes
+
+    /** All notes, newest first, with the glucose value at their time and whether they still wait for upload. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val notes: StateFlow<List<com.example.linxlogger.notes.NoteRow>> = shared(
+        combine(notesRepo.notes, upload.status) { list, sync -> list to sync.enabled }
+            .mapLatest { (list, uploading) ->
+                list.map { com.example.linxlogger.notes.NoteRow(it, notesRepo.glucoseAt(it.epochMillis), uploading && it.uploadedAt == null) }
+            },
+        emptyList(),
+    )
+
+    fun saveNote(id: Long?, epochMillis: Long, text: String) {
+        viewModelScope.launch { if (id == null) notesRepo.add(epochMillis, text) else notesRepo.edit(id, epochMillis, text) }
+    }
+
+    /** Deleted at once; the copy goes to [undoDelete] if the user taps Undo. */
+    suspend fun deleteNote(id: Long): com.example.linxlogger.data.NoteEntity? = notesRepo.delete(id)
+    fun undoDelete(note: com.example.linxlogger.data.NoteEntity) { viewModelScope.launch { notesRepo.undo(note) } }
+    suspend fun glucoseAt(epochMillis: Long): Double? = notesRepo.glucoseAt(epochMillis)
 
     val alarmSettings: StateFlow<AlarmSettings?> = alarms.settings
     fun setAlarmRule(type: AlarmType, rule: AlarmRule) = alarms.setRule(type, rule)

@@ -40,7 +40,9 @@ LinxLogger/
 │       │       │   ├── Backfill.kt        # pure: RACP start offset (resume / initial 3 h / 24 h cap)
 │       │       │   └── Trend.kt           # trend arrow from recent readings
 │       │       ├── data/
-│       │       │   ├── AppDatabase.kt     # Room DB v5 (singleton, MIGRATION_1_2 … _4_5), schemas exported to app/schemas/
+│       │       │   ├── AppDatabase.kt     # Room DB v6 (singleton, MIGRATION_1_2 … _5_6; v6 = notes table), schemas exported to app/schemas/
+│       │       │   ├── NoteEntity.kt      # notes table (id, time, text, category (unused yet), created/updated, deleted, uploadedAt, serverEpochMillis)
+│       │       │   ├── NoteDao.kt         # observe, pending upload, markUploaded/removeDeleted guarded by the version (updatedAtMillis)
 │       │       │   ├── ReadingEntity.kt   # readings table, PK (session start, time offset)
 │       │       │   ├── ReadingDao.kt      # insert-ignore, observe session, max offset
 │       │       │   ├── Retention.kt       # pure: 90 d raw → hourly forever (no daily since v5), aggregation + `TirCounts` (M9, revised 2026-12-06)
@@ -56,7 +58,9 @@ LinxLogger/
 │       │       │   └── DeviceStore.kt     # DataStore: chosen sensor, session end, monitoring flag, M17 pausedSince + pauseAfterDays
 │       │       ├── upload/            # M10b engine + M12a InfluxDB: GlucoseUploader + Uploaders, InfluxUploader (OkHttp, 413 split, empty-write test),
 │       │       │                      #        InfluxLine (pure: line protocol, URL, results), UploadConfig/Settings, UploadStore (token in DataStore),
-│       │       │                      #        UploadHttp (pure), UploadBatch (pure), SyncWorker, SyncStatus(Text), UploadRepository
+│       │       │                      #        UploadHttp (pure), UploadBatch (pure), SyncWorker, SyncStatus(Text), UploadRepository,
+│       │       │                      #        NoteSync (pure-ish: note points + tombstones, batches, after the readings)
+│       │       ├── notes/             # NotesRepository (add/edit/delete/undo, glucose at a time ±5 min), NoteRow (list row)
 │       │       ├── alarm/             # M11: AlarmEvaluator (pure) + AlarmText, AlarmSettingsStore, AlarmNotifier (channels),
 │       │       │                      #      GlucoseAlarms (runner), AlarmActionReceiver (snooze), AlarmActivity (full screen)
 │       │       │                      #      M20b-1: WatchAlert + WatchAlertOut (alarms to the watch; implemented by watch/WatchSync, which sends /alert, /alert/clear;
@@ -83,7 +87,7 @@ LinxLogger/
 │       │           ├── theme/           # Color.kt ("Muted Wine" palette), Theme.kt (fixed dark scheme), Type.kt
 │       │           ├── LinxTopBar.kt    # top bar with the drop icon (all screens); colour passed in, status-bar icon contrast
 │       │           ├── MeasurementStyle.kt # current reading → range colour / stale grey, shared by value card + top bar
-│       │           ├── MainScreen.kt    # shell: bottom navigation Glucose (default) · Stats; Settings = gear at the top right ⇒ own page with back arrow (2026-12-17, user; before: 3 tabs since 2026-12-06: AGP/Variability/GMI as Stats sub-tabs, Sensor merged into Settings; tab state declared before the overlays so it survives them), picker + event-log overlays, Back → Glucose
+│       │           ├── MainScreen.kt    # shell: bottom navigation Glucose (default) · Notes (2026-12-17; note window + Undo snackbar + New note button) · Stats; Settings = gear at the top right ⇒ own page with back arrow (2026-12-17, user; before: 3 tabs since 2026-12-06: AGP/Variability/GMI as Stats sub-tabs, Sensor merged into Settings; tab state declared before the overlays so it survives them), picker + event-log overlays, Back → Glucose
 │       │           ├── ScreenState.kt   # one immutable state per tab (item 17): GlucoseUiState, StatsUiState, SettingsUiState — built in MainViewModel (`glucoseUi`/`statsUi`/`settingsUi`, `combine` + `WhileSubscribed`)
 │       │           ├── Previews.kt      # Android Studio @Previews with synthetic data (never real readings/MAC): glucose card, averages + TIR, Glucose tab, Stats › TIR, Settings, explanation card; large-font (1.5×) variants
 │       │           ├── VariabilityScreen.kt # Stats sub-page (2026-12-06, from the Grafana-style sketch): period 7/14/30/90 d, big CV + traffic-light strip, SD, mean + GMI (≥ 14 d), this vs previous 7 days, CV trend 30/60/90 d (daily dots + rolling 7-day line), explanation
@@ -102,7 +106,9 @@ LinxLogger/
 │       │           ├── ChangeIndicator.kt # 15-min change on the glucose card (plan B4, 2026-12-06): signed number in the card's text colour + "mmol/L", square vertical gradient bar (design G1: mint → brick red blended in Oklab, 1 dp white border, black level line, no pointer; stretched-middle scale `ChangeBarScale`); colours `Change*`
 │       │           ├── TrendArrow.kt    # trend arrow drawn as a vector (→ ↗ ↑ ⇈ …), next to the value on the glucose card
 │       │           ├── ChartViewport.kt # pure: visible window (live = ends now), presets 2/8/24 h/7 d/14 d (`presetLabel`), pinch/drag transform clamped to 1 h – 14 d inside the last 14 days, tick step (… 3 h, 6 h up to 3 days, then whole days), `isMultiDay`
-│       │           ├── GlucoseChart.kt  # Canvas line chart, viewport from ChartViewport (range buttons + pinch/drag/double-tap; vertical drags left to the page scroll), line coloured by range, target band 3.9–10.0, breaks at gaps; `older` = 14 days of stored readings (`SensorController.chartHistory`, all sensors, refreshed every 10 min while on screen) before the session's last 24 h; **tap = value popup** (2026-12-10, verified on the phone: `detectTapGestures.onTap` — separate from drag/pinch, which cancel the tap — picks the reading closest in time via `ChartMath.nearest`, tolerance ~24 dp / ≥ 90 s, none in a gap; popup in the range colour with value + time (date if not today), marker + dashed line, follows the point while dragging/zooming; tap it again, into a gap or double-tap hides it); > 1 day: thinner line, averaged per 2/5 min (`ChartMath.downsample`, gap limit widened by 2 buckets), day labels (weekday ≤ 8 days, else date) mid-day; y range over max(24 h, window); **day tags** (≤ 1 day, 2026-12-07, sketch B): "‹ MM.dd EEE" at the plot's left edge (date only when a midnight is in view, hidden if it would run into the first midnight tag), dashed mauve line + "MM.dd EEE ›" at each local midnight (`ChartMath.midnights`, DST-safe; tag dropped near the right edge; verified on the phone 2026-12-07)
+│       │           ├── NotesScreen.kt   # Notes tab: notes by day, value at that time, "waiting to upload", empty state; NewNoteButton
+│       │           ├── NoteSheet.kt     # note window (bottom sheet): time (date → time pickers), value pill, text, Delete/Cancel/Save; noteTimeLabel/noteDayLabel
+│       │           ├── GlucoseChart.kt  # Canvas line chart, **notes** (2026-12-17): "+" next to the tap popup ⇒ new note at that reading, markers at the top + dashed line (grouped < 18 dp, count), tap ⇒ note bubble, tap a note ⇒ edit; viewport from ChartViewport (range buttons + pinch/drag/double-tap; vertical drags left to the page scroll), line coloured by range, target band 3.9–10.0, breaks at gaps; `older` = 14 days of stored readings (`SensorController.chartHistory`, all sensors, refreshed every 10 min while on screen) before the session's last 24 h; **tap = value popup** (2026-12-10, verified on the phone: `detectTapGestures.onTap` — separate from drag/pinch, which cancel the tap — picks the reading closest in time via `ChartMath.nearest`, tolerance ~24 dp / ≥ 90 s, none in a gap; popup in the range colour with value + time (date if not today), marker + dashed line, follows the point while dragging/zooming; tap it again, into a gap or double-tap hides it); > 1 day: thinner line, averaged per 2/5 min (`ChartMath.downsample`, gap limit widened by 2 buckets), day labels (weekday ≤ 8 days, else date) mid-day; y range over max(24 h, window); **day tags** (≤ 1 day, 2026-12-07, sketch B): "‹ MM.dd EEE" at the plot's left edge (date only when a midnight is in view, hidden if it would run into the first midnight tag), dashed mauve line + "MM.dd EEE ›" at each local midnight (`ChartMath.midnights`, DST-safe; tag dropped near the right edge; verified on the phone 2026-12-07)
 │       │           ├── ChartMath.kt     # pure: y range (≥ 3–12), y ticks, gap segments, range runs (split at boundaries), local-hour time ticks + midnights (DST-safe), downsample per bucket (gaps kept)
 │       │           ├── GlucoseRange.kt  # pure: 6 bands for the measurement colour (on the displayed value)
 │       │           ├── SensorScreen.kt  # SensorSection (top of Settings: status card with traffic-light dot CvGood/CvBorderline/CvHigh — Ready / on the way / stopped, sensor day, Connect/Disconnect, Event log row "Last reading HH:mm") + EventLogScreen (full screen, back arrow / BackHandler, "Refresh now" in the top bar while Ready, measurement colour)
@@ -142,6 +148,6 @@ LinxLogger/
 │       │   └── java/…/                    #   flavor/Flavor.kt + MockDataPage.kt (Settings › Mock data); mock/: Scenario (engine), MockEncoding,
 │       │                                  #   MockCgm (simulated sensor), MockBluetooth (BluetoothEnvironment/GattClient), MockDevices, MockRuntime
 │       ├── testMock/java/…/mock/          # M19: ScenarioTest, MockPipelineTest (every scenario through the real BLE pipeline, fake clock)
-│       └── androidTest/…/             # on device: ReadingDaoTest, MigrationTest (v1→…→v5), RetentionJobTest (100 days synthetic → 90 d raw + 240 hourly with TIR counts), UploadSyncTest (fake server)
+│       └── androidTest/…/             # on device: ReadingDaoTest, MigrationTest (v1→…→v6), RetentionJobTest (100 days synthetic → 90 d raw + 240 hourly with TIR counts), UploadSyncTest (fake server)
 ```
 

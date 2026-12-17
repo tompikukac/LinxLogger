@@ -28,7 +28,10 @@ class AppContainer(context: Context) {
     val alarmSettingsStore: AlarmSettingsStore by lazy { AlarmSettingsStore(appContext) }
 
     /** M10b: upload settings, status and actions. */
-    val upload: UploadRepository by lazy { UploadRepository(appContext, uploadStore, database.readingDao(), deviceStore.pausedSince.map { it != null }) }
+    val upload: UploadRepository by lazy { UploadRepository(appContext, uploadStore, database.readingDao(), deviceStore.pausedSince.map { it != null }, database.noteDao()) }
+    val notes: com.example.linxlogger.notes.NotesRepository by lazy {
+        com.example.linxlogger.notes.NotesRepository(database.noteDao(), database.readingDao()) { upload.onNotesChanged() }
+    }
 
     /** Process-wide owner of the sensor connection. */
     val controller: SensorController by lazy {

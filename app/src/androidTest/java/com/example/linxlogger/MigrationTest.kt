@@ -102,4 +102,28 @@ class MigrationTest {
         helper.createDatabase(dbName, 1).close()
         helper.runMigrationsAndValidate(dbName, 5, true, *AppDatabase.MIGRATIONS).close()
     }
+
+    @Test fun v5ToV6AddsAnEmptyNotesTableAndKeepsReadings() {
+        helper.createDatabase(dbName, 5).apply {
+            execSQL(
+                """INSERT INTO readings (sessionStartMillis, timeOffsetMin, epochMillis, mgdl, status, calTemp, warning, sensorMac, receivedAtMillis, uploadedAt)
+                   VALUES (1000, 7, 421000, 88.0, 0, 0, 0, 'DE:AD:BE:EF:00:01', 0, 5)"""
+            )
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(dbName, 6, true, *AppDatabase.MIGRATIONS)
+        db.query("SELECT mgdl, uploadedAt FROM readings").use {
+            it.moveToFirst(); assertEquals(88.0, it.getDouble(0), 0.0); assertEquals(5, it.getInt(1))
+        }
+        db.query("SELECT COUNT(*) FROM notes").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+        db.execSQL("INSERT INTO notes (epochMillis, text, createdAtMillis, updatedAtMillis, deleted) VALUES (421000, 'Pizza', 1, 1, 0)")
+        db.query("SELECT text, category IS NULL, uploadedAt IS NULL FROM notes").use {
+            it.moveToFirst(); assertEquals("Pizza", it.getString(0)); assertEquals(1, it.getInt(1)); assertEquals(1, it.getInt(2))
+        }
+    }
+
+    @Test fun v1ToV6InOneGo() {
+        helper.createDatabase(dbName, 1).close()
+        helper.runMigrationsAndValidate(dbName, 6, true, *AppDatabase.MIGRATIONS).close()
+    }
 }

@@ -46,6 +46,9 @@ fun GlucoseScreen(
     chartHours: Int,
     onChartHours: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    notes: List<com.example.linxlogger.notes.NoteRow> = emptyList(),
+    onAddNote: (Long) -> Unit = {},
+    onEditNote: (com.example.linxlogger.notes.NoteRow) -> Unit = {},
 ) {
     val (state, readings, session, storedCount, sync, averages, chartHistory) = ui
     var showAll by rememberSaveable { mutableStateOf(false) }
@@ -116,6 +119,9 @@ fun GlucoseScreen(
                     onViewportChange = { viewport = it },
                     onReset = { viewport = ChartViewport.preset(chartHours) },
                     modifier = Modifier.fillMaxWidth().height(CHART_HEIGHT),
+                    notes = notes,
+                    onAddNote = onAddNote,
+                    onEditNote = onEditNote,
                 )
                 // Recomputed 1 s after the window stops changing; meanwhile the last numbers stay.
                 var settled by remember { mutableStateOf(viewport) }

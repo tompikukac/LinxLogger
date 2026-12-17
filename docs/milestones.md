@@ -455,6 +455,9 @@ A small Docker service that every night reads **yesterday's** readings from Infl
 
 **Done when:** on the notebook stack the container exports yesterday into the test sheet at 00:05 (and on demand: `docker compose run --rm glucose-exporter --date 2026-12-06`); a second run adds nothing; Sheets down ⇒ a retry file that the next run uploads; InfluxDB down ⇒ nothing written, one retry; a late backlog updates the day (if 3 is accepted); summary numbers equal the app's for the same day; then the same on the NAS (M12b).
 
+### Notes (2026-12-17, user's spec — phone part built and committed)
+Time + text notes, shown on the phone and (next step) in Grafana. Decisions (2026-12-17, user): edit and delete from the start; line breaks allowed (Grafana shows them as " / "); a `category` column now but no UI (later); no watch integration; InfluxDB unchanged (measurement `note`, see CLAUDE.md › Server). **App UX** (sketches Note1–8): tap the glucose chart ⇒ value popup with a round **+** ⇒ new note at that reading's time; note markers along the top of the chart, tap ⇒ bubble with the note(s), tap ⇒ edit; **Notes tab** as the second tab (Glucose · Notes · Stats) — by day, value at that time, "waiting to upload", New note (now), tap ⇒ edit (date → time pickers, Delete with Undo). Room v6 (MIGRATION_5_6, migration tests pass on the emulator). Sync: after the readings succeed; a moved/deleted note writes a `deleted=true` tombstone at its old time; an edit during an upload is kept for the next round (version check). Checked on the emulator (mock): + → note → marker → bubble, Notes tab add/edit/delete/Undo. **Open:** check on the phone, then the Grafana part (annotation query + Notes table in the dashboard generator, latest per id/time, hide tombstones).
+
 ### M16 — Extras
 CSV export (raw + aggregates); optional mg/dL display (default stays mmol/L). (Alarms moved to M11.)
 

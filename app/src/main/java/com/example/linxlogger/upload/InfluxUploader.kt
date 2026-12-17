@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
 class InfluxUploader(
     private val config: UploadConfig,
     private val client: OkHttpClient = sharedClient,
-) : GlucoseUploader {
+) : GlucoseUploader, NoteUploader {
 
     override suspend fun upload(readings: List<UploadItem>): UploadResult {
         if (readings.isEmpty()) return UploadResult.Success
@@ -27,6 +27,14 @@ class InfluxUploader(
             val half = readings.size / 2
             val first = upload(readings.subList(0, half))
             return if (first != UploadResult.Success) first else upload(readings.subList(half, readings.size))
+        }
+        return InfluxLine.resultFor(code)
+    }
+
+    override suspend fun uploadNotes(points: List<NotePoint>): UploadResult {
+        if (points.isEmpty()) return UploadResult.Success
+        val code = try { write(InfluxLine.noteBody(points, config.userName)) } catch (e: Exception) {
+            return UploadHttp.resultFor(e)
         }
         return InfluxLine.resultFor(code)
     }

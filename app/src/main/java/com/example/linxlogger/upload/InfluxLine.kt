@@ -25,6 +25,26 @@ object InfluxLine {
 
     fun body(items: List<UploadItem>, user: String): String = items.joinToString("\n") { point(it, user) }
 
+    /** Notes (2026-12-17): measurement `note`, one series per note (tag `id`), so two notes at one time never clash. */
+    const val NOTE_MEASUREMENT = "note"
+
+    /**
+     * A note as a line: `note,user=Alice,id=12 text="Pizza",deleted=false 1764799358000`; a deletion (or the old
+     * time of a moved note) is `note,user=Alice,id=12 deleted=true <old time>` — it overwrites only `deleted`, and
+     * Grafana leaves such points out. Line breaks are sent as the two characters `\n` (line protocol has no
+     * newline in values); Grafana shows them as " / ".
+     */
+    fun notePoint(note: NotePoint, user: String): String {
+        val key = "$NOTE_MEASUREMENT,user=${escapeTag(user)},id=${note.id}"
+        if (note.deleted) return "$key deleted=true ${note.epochMillis}"
+        val category = note.category?.let { ",category=\"${noteText(it)}\"" } ?: ""
+        return "$key text=\"${noteText(note.text)}\",deleted=false$category ${note.epochMillis}"
+    }
+
+    fun noteBody(notes: List<NotePoint>, user: String): String = notes.joinToString("\n") { notePoint(it, user) }
+
+    private fun noteText(text: String) = escapeString(text.replace("\r", "")).replace("\n", "\\n")
+
     /** Tag values: backslash-escape commas, equals signs and spaces. */
     fun escapeTag(value: String): String = buildString {
         for (c in value) {

@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import com.example.linxlogger.MainViewModel
@@ -19,8 +20,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.example.linxlogger.ui.theme.OnTitleBar
 import com.example.linxlogger.ui.theme.TitleBar
 
-/** Bottom tabs. Settings is no tab since 2026-12-17 (user): a gear at the top right opens it as its own page. */
-private enum class Tab(val label: String) { GLUCOSE("Glucose"), STATS("Stats") }
+/** Bottom tabs. Settings is no tab since 2026-12-17 (user): a gear at the top right opens it as its own page. Notes = second tab (2026-12-17). */
+private enum class Tab(val label: String) { GLUCOSE("Glucose"), NOTES("Notes"), STATS("Stats") }
 
 /** App shell: bottom navigation with Glucose (default) · Stats (sub-tabs AGP · TIR · Variability · GMI) · Settings (sensor + event log inside). */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -41,6 +42,11 @@ fun MainScreen(
     val scanning by viewModel.scanning.collectAsState()
     val powerStatus = rememberPowerStatus()
     val watchConnected by viewModel.watchConnected.collectAsState()
+    val notes by viewModel.notes.collectAsState()
+    // The note window: open with a draft (chart "+", a note, or "New note"); a delete offers Undo.
+    var noteDraft by remember { mutableStateOf<NoteDraft?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val alarmPermissions = rememberAlarmPermissions { ctx ->
         val app = ctx.container
         AlarmPermissions(app.alarms.canNotify(), app.alarms.canUseFullScreen())
@@ -158,6 +164,23 @@ fun MainScreen(
         return
     }
 
+    noteDraft?.let { draft -> key(draft) {
+        NoteSheet(
+            draft = draft,
+            glucoseAt = viewModel::glucoseAt,
+            onSave = { id, t, text -> viewModel.saveNote(id, t, text); noteDraft = null },
+            onDelete = { id ->
+                noteDraft = null
+                scope.launch {
+                    val copy = viewModel.deleteNote(id) ?: return@launch
+                    val r = snackbar.showSnackbar("Note deleted", actionLabel = "Undo", duration = SnackbarDuration.Short)
+                    if (r == SnackbarResult.ActionPerformed) viewModel.undoDelete(copy)
+                }
+            },
+            onDismiss = { noteDraft = null },
+        )
+    } }
+
     // Back from another tab returns to the glucose screen before leaving the app.
     BackHandler(enabled = tab != Tab.GLUCOSE) { tab = Tab.GLUCOSE }
 
@@ -167,6 +190,7 @@ fun MainScreen(
                 title = when (tab) {
                     // "LinxLogger Mock" in the mock build (M19), so the two are never confused.
                     Tab.GLUCOSE -> androidx.compose.ui.res.stringResource(com.example.linxlogger.R.string.app_name)
+                    Tab.NOTES -> "Notes"
                     Tab.STATS -> statsPage.label
                 },
                 actions = {
@@ -181,6 +205,8 @@ fun MainScreen(
                 contentColor = measurement.content ?: OnTitleBar,
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
+        floatingActionButton = { if (tab == Tab.NOTES) NewNoteButton { noteDraft = NoteDraft(null, System.currentTimeMillis()) } },
         bottomBar = {
             NavigationBar {
                 for (t in Tab.entries) {
@@ -191,6 +217,7 @@ fun MainScreen(
                         icon = {
                             when (t) {
                                 Tab.GLUCOSE -> Icon(painterResource(R.drawable.ic_stat_glucose), contentDescription = null)
+                                Tab.NOTES -> Icon(painterResource(R.drawable.ic_nav_notes), contentDescription = null)
                                 Tab.STATS -> Icon(painterResource(R.drawable.ic_nav_stats), contentDescription = null)
                             }
                         }
@@ -201,7 +228,16 @@ fun MainScreen(
     ) { padding ->
         val modifier = Modifier.fillMaxSize().padding(padding)
         when (tab) {
-            Tab.GLUCOSE -> GlucoseScreen(glucose, measurement, chartHours, { chartHours = it }, modifier)
+            Tab.GLUCOSE -> GlucoseScreen(
+                glucose, measurement, chartHours, { chartHours = it }, modifier, notes,
+                onAddNote = { t -> noteDraft = NoteDraft(null, t) },
+                onEditNote = { row -> noteDraft = NoteDraft(row.note.id, row.note.epochMillis, row.note.text) },
+            )
+            Tab.NOTES -> NotesScreen(
+                notes,
+                onOpen = { row -> noteDraft = NoteDraft(row.note.id, row.note.epochMillis, row.note.text) },
+                modifier = modifier,
+            )
             Tab.STATS -> StatsScreen(statsPage, { statsPage = it }, { page ->
                 val m = Modifier.fillMaxSize()
                 when (page) {

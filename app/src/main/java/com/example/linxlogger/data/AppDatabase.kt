@@ -15,18 +15,20 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *  4 — readings_hourly/readings_daily.sumSqMgdl (Σ mg/dL² for SD/CV; existing aggregates = NULL = unknown)
  *  5 — readings_hourly + 5 time-in-range counts (NULL = unknown); readings_daily dropped (raw kept
  *      90 days, then hourly forever — 2026-12-06; no daily row existed anywhere yet)
+ *  6 — notes (2026-12-17: time + text, category column unused yet; kept forever, not touched by retention)
  * Every version bump needs a Migration (+ a MigrationTestHelper test); never use
  * fallbackToDestructiveMigration (it would delete the user's glucose history).
  */
 @Database(
-    entities = [ReadingEntity::class, HourlyEntity::class],
-    version = 5,
+    entities = [ReadingEntity::class, HourlyEntity::class, NoteEntity::class],
+    version = 6,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
 
     abstract fun readingDao(): ReadingDao
     abstract fun retentionDao(): RetentionDao
+    abstract fun noteDao(): NoteDao
 
     companion object {
         const val NAME = "linxlogger.db"
@@ -59,7 +61,14 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("DROP TABLE IF EXISTS `readings_daily`")
             }
         }
-        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(SQL_NOTES)
+                db.execSQL(SQL_NOTES_INDEX_TIME)
+                db.execSQL(SQL_NOTES_INDEX_UPLOAD)
+            }
+        }
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 
         @Volatile private var instance: AppDatabase? = null
 
@@ -75,5 +84,9 @@ abstract class AppDatabase : RoomDatabase() {
         private const val SQL_HOURLY = "CREATE TABLE IF NOT EXISTS `readings_hourly` (`hourStartMillis` INTEGER NOT NULL, `avgMgdl` REAL NOT NULL, `minMgdl` REAL NOT NULL, `maxMgdl` REAL NOT NULL, `count` INTEGER NOT NULL, `sensorMac` TEXT NOT NULL, PRIMARY KEY(`hourStartMillis`))"
         private const val SQL_DAILY = "CREATE TABLE IF NOT EXISTS `readings_daily` (`localDate` TEXT NOT NULL, `dayStartMillis` INTEGER NOT NULL, `avgMgdl` REAL NOT NULL, `minMgdl` REAL NOT NULL, `maxMgdl` REAL NOT NULL, `count` INTEGER NOT NULL, `sensorMac` TEXT NOT NULL, PRIMARY KEY(`localDate`))"
         private const val SQL_DAILY_INDEX = "CREATE INDEX IF NOT EXISTS `index_readings_daily_dayStartMillis` ON `readings_daily` (`dayStartMillis`)"
+        // Copied from app/schemas/…/6.json.
+        private const val SQL_NOTES = "CREATE TABLE IF NOT EXISTS `notes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `epochMillis` INTEGER NOT NULL, `text` TEXT NOT NULL, `category` TEXT, `createdAtMillis` INTEGER NOT NULL, `updatedAtMillis` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, `uploadedAt` INTEGER, `serverEpochMillis` INTEGER)"
+        private const val SQL_NOTES_INDEX_TIME = "CREATE INDEX IF NOT EXISTS `index_notes_epochMillis` ON `notes` (`epochMillis`)"
+        private const val SQL_NOTES_INDEX_UPLOAD = "CREATE INDEX IF NOT EXISTS `index_notes_uploadedAt` ON `notes` (`uploadedAt`)"
     }
 }

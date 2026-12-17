@@ -16,6 +16,7 @@ Glucose data in the user's **existing InfluxDB 2.8 + Grafana 10.0.3** on the Syn
 - **Existing on the NAS:** InfluxDB 2.8, Grafana 10.0.3 with a provisioning folder structure, all in Docker. **Nothing new to run** — only a bucket, tokens, a datasource and a dashboard.
 - **Networking:** Tailscale for remote access — the phone is behind double NAT (mobile network / CGNAT), so no port forwarding is possible; Tailscale's NAT traversal (relay as fallback) handles it.
 - **Data flow:** LinxLogger app → `POST /api/v2/write` (line protocol) → InfluxDB bucket → Grafana (Flux datasource).
+- **Notes (2026-12-17):** the app also writes measurement `note` into the same bucket (no InfluxDB change needed — schemaless, same write token): `note,user=U,id=N text="…",deleted=false[,category="…"] <ms>`; deletions and moves add `deleted=true` tombstones at the old time. Grafana side (annotations + Notes table) not built yet.
 - **InfluxDB is the source of truth** ⇒ it needs a real backup (see Disaster recovery).
 - **Local testing:** `server/influx/docker-compose.local.yml` runs `influxdb:2.8` + `grafana/grafana:10.0.3` on the notebook (the user's exact versions) with the **same provisioning folder layout** as the NAS, so `setup.sh` and the dashboard are tested against identical software.
 

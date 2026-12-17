@@ -33,6 +33,10 @@ interface ReadingDao {
     @Query("SELECT MAX(epochMillis) FROM readings")
     suspend fun latestEpochMillis(): Long?
 
+    /** The reading closest to [t] within [from]…[to] (notes: the glucose value at a note's time). */
+    @Query("SELECT * FROM readings WHERE epochMillis BETWEEN :from AND :to ORDER BY ABS(epochMillis - :t) LIMIT 1")
+    suspend fun nearest(t: Long, from: Long, to: Long): ReadingEntity?
+
     @Query("SELECT COUNT(*) FROM readings")
     fun observeCount(): Flow<Int>
 

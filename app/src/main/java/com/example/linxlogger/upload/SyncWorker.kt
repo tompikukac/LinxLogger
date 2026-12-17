@@ -37,8 +37,11 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             return Result.success()  // permanent error (e.g. wrong token) — wait for a new config or "Upload now"
         }
         val uploader = Uploaders.create(config)
-        val dao = applicationContext.container.database.readingDao()
-        val outcome = sync(dao, uploader)
+        val db = applicationContext.container.database
+        // Readings first, then the notes (2026-12-17) — the notes only when the server took the readings.
+        val outcome = sync(db.readingDao(), uploader).let { r ->
+            if (r == UploadResult.Success) NoteSync.sync(db.noteDao(), uploader) { n -> if (n > 0) Log.i(TAG, "Uploaded $n note change(s)") } else r
+        }
         val now = System.currentTimeMillis()
         when (outcome) {
             UploadResult.Success -> { store.recordSuccess(now); Result.success() }

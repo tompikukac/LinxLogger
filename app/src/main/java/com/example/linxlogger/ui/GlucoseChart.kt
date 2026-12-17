@@ -46,6 +46,11 @@ import com.example.linxlogger.ui.theme.LineLow
 import com.example.linxlogger.ui.theme.LineVeryHigh
 import com.example.linxlogger.ui.theme.LineVeryLow
 import com.example.linxlogger.ui.theme.TargetBand
+import com.example.linxlogger.ui.theme.Card
+import com.example.linxlogger.ui.theme.CardHigh
+import com.example.linxlogger.ui.theme.Mauve
+import com.example.linxlogger.ui.theme.OnMauve
+import com.example.linxlogger.notes.NoteRow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -69,6 +74,9 @@ private const val PLOT_RIGHT_DP = 12
  * coloured by range. Pinch to zoom (1 h – 14 d), drag sideways to move back in time, double-tap to
  * reset — vertical drags are left to the page's scrolling. A tap (no movement) shows the reading
  * closest in time in a small popup; tapping it again, into a gap or double-tapping hides it.
+ * Notes (2026-12-17, sketches 1–4): a round "+" next to that popup adds a note at the reading's time
+ * ([onAddNote]); each note is a marker at the top with a dashed line (close ones share a marker with a count),
+ * a tap on it shows the note(s), a tap on a note opens it ([onEditNote]).
  */
 @Composable
 fun GlucoseChart(
@@ -79,6 +87,9 @@ fun GlucoseChart(
     onViewportChange: (ChartViewport) -> Unit,
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
+    notes: List<NoteRow> = emptyList(),
+    onAddNote: (Long) -> Unit = {},
+    onEditNote: (NoteRow) -> Unit = {},
 ) {
     val textMeasurer = rememberTextMeasurer()
     val labelStyle = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -128,6 +139,15 @@ fun GlucoseChart(
     val popupStyle = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold)
     val popupTimeStyle = TextStyle(fontSize = 11.sp)
     val markerColor = MaterialTheme.colorScheme.onSurface
+    // Notes: the open marker (its notes' ids) and where things were drawn last, for the taps.
+    var openNotes by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    val hits = remember { NoteHits() }
+    val currentNotes by rememberUpdatedState(notes)
+    val addNote by rememberUpdatedState(onAddNote)
+    val editNote by rememberUpdatedState(onEditNote)
+    val noteSmall = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val noteText = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+    val noteEdit = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Mauve)
 
     // No card of its own: it sits in the readings card with its buttons (GlucoseScreen).
     Box(modifier = modifier.fillMaxWidth()) {
@@ -137,7 +157,23 @@ fun GlucoseChart(
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onDoubleTap = { selectedMs = null; reset() },
-                        onTap = { pos ->
+                        onTap = { tap ->
+                            // Note parts first (drawn in the padded area: shift by the padding).
+                            val pad = 12.dp.toPx()
+                            val pos = tap - Offset(pad, pad)
+                            hits.plus?.let { p ->
+                                if ((pos - p).getDistance() <= 24.dp.toPx()) {
+                                    selectedMs?.let { addNote(it) }; selectedMs = null; return@detectTapGestures
+                                }
+                            }
+                            hits.rows.firstOrNull { it.first.contains(pos) }?.let { (_, row) ->
+                                openNotes = emptySet(); editNote(row); return@detectTapGestures
+                            }
+                            hits.markers.firstOrNull { (x, _) -> abs(pos.x - x) <= 16.dp.toPx() && pos.y <= 30.dp.toPx() }?.let { (_, ids) ->
+                                openNotes = if (openNotes == ids) emptySet() else ids
+                                selectedMs = null; return@detectTapGestures
+                            }
+                            openNotes = emptySet()
                             val left = PLOT_LEFT_DP.dp.toPx()
                             val plotW = (size.width - left - PLOT_RIGHT_DP.dp.toPx()).coerceAtLeast(1f)
                             val frac = (pos.x - left) / plotW
@@ -298,6 +334,66 @@ fun GlucoseChart(
 
             // Tapped reading: marker line + ring, popup with value and time above the point
             // (below it when there's no room), kept inside the chart.
+            // Notes: a marker at the top with a dashed line; close ones (< 18 dp apart) share one, with a count.
+            hits.markers = emptyList(); hits.rows = emptyList(); hits.plus = null
+            val visibleNotes = notes.filter { it.note.epochMillis in startMs..endMs }.sortedBy { it.note.epochMillis }
+            val groups = mutableListOf<MutableList<NoteRow>>()
+            for (n in visibleNotes) {
+                val last = groups.lastOrNull()
+                if (last != null && x(n.note.epochMillis) - x(last.first().note.epochMillis) < 18.dp.toPx()) last += n else groups += mutableListOf(n)
+            }
+            val markerY = 11.dp.toPx()
+            for (g in groups) {
+                val mx = g.sumOf { x(it.note.epochMillis).toDouble() }.toFloat() / g.size
+                drawLine(Mauve.copy(alpha = 0.55f), Offset(mx, markerY + 10.dp.toPx()), Offset(mx, plotH), strokeWidth = 1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
+                drawCircle(Mauve, radius = 10.dp.toPx(), center = Offset(mx, markerY))
+                if (g.size == 1) {
+                    // a tiny page: three lines
+                    for (i in -1..1) drawLine(OnMauve, Offset(mx - 4.dp.toPx(), markerY + i * 3.dp.toPx()),
+                        Offset(mx + (if (i == 1) 1 else 4).dp.toPx(), markerY + i * 3.dp.toPx()), strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
+                } else {
+                    val c = textMeasurer.measure(g.size.toString(), TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, color = OnMauve))
+                    drawText(c, topLeft = Offset(mx - c.size.width / 2f, markerY - c.size.height / 2f))
+                }
+                hits.markers += mx to g.map { it.note.id }.toSet()
+            }
+            // The open marker's notes: time · value, the text (2 lines), "Edit" — each row opens its note.
+            groups.firstOrNull { g -> g.map { it.note.id }.toSet() == openNotes }?.let { g ->
+                val pad = 10.dp.toPx(); val w = minOf(240.dp.toPx(), size.width - leftGutter)
+                val textW = (w - 2 * pad - 34.dp.toPx()).toInt()
+                val shown = g.take(4)
+                val measured = shown.map { row ->
+                    val head = noteTimeLabel(row.note.epochMillis, nowMs) + (row.mmol?.let { " · ${it.mmolText()} mmol/L" } ?: "")
+                    Triple(row, textMeasurer.measure(head, noteSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        constraints = androidx.compose.ui.unit.Constraints(maxWidth = textW + 34.dp.toPx().toInt())),
+                        textMeasurer.measure(row.note.text, noteText, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            constraints = androidx.compose.ui.unit.Constraints(maxWidth = textW)))
+                }
+                val more = if (g.size > shown.size) textMeasurer.measure("+${g.size - shown.size} more in Notes", noteSmall) else null
+                val edit = textMeasurer.measure("Edit", noteEdit)
+                val gap = 8.dp.toPx()
+                val h = measured.sumOf { (_, a, b) -> (a.size.height + b.size.height).toDouble() }.toFloat() +
+                    gap * (measured.size - 1) + 2 * pad + (more?.let { it.size.height + gap } ?: 0f)
+                val mx = hits.markers.first { it.second == openNotes }.first
+                val bx = (mx - w / 2).coerceIn(leftGutter, size.width - w)
+                val by = markerY + 16.dp.toPx()
+                drawRoundRect(CardHigh, Offset(bx, by), Size(w, h), CornerRadius(8.dp.toPx()))
+                drawRoundRect(Mauve, Offset(bx, by), Size(w, h), CornerRadius(8.dp.toPx()), style = Stroke(1.dp.toPx()))
+                var yy = by + pad
+                val rows = mutableListOf<Pair<androidx.compose.ui.geometry.Rect, NoteRow>>()
+                for ((row, head, body) in measured) {
+                    drawText(head, topLeft = Offset(bx + pad, yy))
+                    drawText(body, topLeft = Offset(bx + pad, yy + head.size.height))
+                    drawText(edit, topLeft = Offset(bx + w - pad - edit.size.width, yy + head.size.height))
+                    val rowH = head.size.height + body.size.height
+                    rows += androidx.compose.ui.geometry.Rect(bx, yy - gap / 2, bx + w, yy + rowH + gap / 2) to row
+                    yy += rowH + gap
+                }
+                more?.let { drawText(it, topLeft = Offset(bx + pad, yy)) }
+                hits.rows = rows
+            }
+
             selected?.let { (t, v) ->
                 val px = x(t); val py = y(v).coerceIn(0f, plotH)
                 val range = GlucoseRange.of(v)
@@ -319,7 +415,24 @@ fun GlucoseChart(
                 drawRoundRect(rangeColor(range), Offset(bx, by), Size(w, h), CornerRadius(6.dp.toPx()))
                 drawText(value, topLeft = Offset(bx + (w - value.size.width) / 2, by + pad))
                 drawText(time, topLeft = Offset(bx + (w - time.size.width) / 2, by + pad + value.size.height))
+                // "+" = new note at this reading's time: left of the popup, right of it at the left edge.
+                val r = 17.dp.toPx(); val g = 6.dp.toPx()
+                val cx = if (bx - g - 2 * r >= leftGutter) bx - g - r else bx + w + g + r
+                val cy = by + h / 2
+                drawCircle(Mauve, radius = r, center = Offset(cx, cy))
+                drawCircle(Card, radius = r, center = Offset(cx, cy), style = Stroke(2.dp.toPx()))
+                val arm = 7.dp.toPx(); val sw = 2.6.dp.toPx()
+                drawLine(OnMauve, Offset(cx - arm, cy), Offset(cx + arm, cy), strokeWidth = sw, cap = StrokeCap.Round)
+                drawLine(OnMauve, Offset(cx, cy - arm), Offset(cx, cy + arm), strokeWidth = sw, cap = StrokeCap.Round)
+                hits.plus = Offset(cx, cy)
             }
         }
     }
+}
+
+/** Where the chart drew its note parts (plain holder, written while drawing, read by the tap handler). */
+private class NoteHits {
+    var plus: Offset? = null
+    var markers: List<Pair<Float, Set<Long>>> = emptyList()
+    var rows: List<Pair<androidx.compose.ui.geometry.Rect, NoteRow>> = emptyList()
 }
