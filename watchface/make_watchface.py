@@ -31,9 +31,14 @@ R = 211          # rim arc radius
 ARC_W = 10       # rim arc thickness
 LABEL_R = {-61: 168, 61: 168, -84: 172, 84: 172}   # label angle → radius of the arc's number
 VAL = "[COMPLICATION.RANGED_VALUE_VALUE]"
-MIN = "[COMPLICATION.RANGED_VALUE_MIN]"
-MAX = "[COMPLICATION.RANGED_VALUE_MAX]"
-FRACTION = f"(({VAL} - {MIN}) / ({MAX} - {MIN}))"
+def no_data(gmin):
+    """"No data" test (the watch app sends "--" at the gauge minimum). Written as `<` with the gauge's fixed
+    minimum: the Samsung runtime drew nothing at all for the items whose first test was `VAL <= MIN` (2026-12-17)."""
+    return f"{VAL} < {gmin + 0.01}"
+
+
+def fraction(gmin, gmax):
+    return f"(({VAL} - {gmin}) / {gmax - gmin})"
 AMBIENT_HIDE = '<Variant mode="AMBIENT" target="alpha" value="0"/>'
 NOTHING = '<Group name="none" x="0" y="0" width="1" height="1"/>'   # a Condition branch that draws nothing
 
@@ -113,18 +118,18 @@ def pt(r, angle):
 # ---- rim gauges --------------------------------------------------------------------------------------------
 # Angles: 0 = 12 o'clock, clockwise. Left side fills upwards from its lower end, right side upwards from its lower end too.
 
-def gauge_fill_up_left(lo, hi, colours):
-    """Left arc lo < hi (e.g. −100…−64): fill from lo; colours = [(expression, colour)]."""
-    end = f"{lo} + {hi - lo} * {FRACTION}"
+def gauge_fill_up_left(lo, hi, colours, gmin, gmax):
+    """Left arc lo < hi (e.g. −100…−64): fill from lo; colours = [(expression, colour)]; gmin/gmax = gauge range."""
+    end = f"{lo} + {hi - lo} * {fraction(gmin, gmax)}"
     cases = [(e, arc(lo, hi, c, end_expr=end)) for e, c in colours]
-    return condition([(f"{VAL} <= {MIN}", NOTHING)] + cases)
+    return condition([(no_data(gmin), NOTHING)] + cases)
 
 
-def gauge_fill_up_right(lo, hi, colours):
+def gauge_fill_up_right(lo, hi, colours, gmin, gmax):
     """Right arc lo < hi (e.g. 22…58): fill from hi (the lower end) upwards."""
-    start = f"{hi} - {hi - lo} * {FRACTION}"
+    start = f"{hi} - {hi - lo} * {fraction(gmin, gmax)}"
     cases = [(e, arc(lo, hi, c, start_expr=start)) for e, c in colours]
-    return condition([(f"{VAL} <= {MIN}", NOTHING)] + cases)
+    return condition([(no_data(gmin), NOTHING)] + cases)
 
 
 def coloured_text(angle, colours, caption, no_data_when):
@@ -141,8 +146,8 @@ def empty_gauge(angle, lo, hi, caption):
 TIR_LO, TIR_HI, TIR_MID = -100, -64, -84   # MID = label angle
 TIR_COLOURS = [(f"{VAL} < 50", RED), (f"{VAL} < 70", YELLOW), ("1 == 1", GREEN)]
 tir = slot(1, "Time in range", "TirComplication", "RANGED_VALUE", {
-    "RANGED_VALUE": arc(TIR_LO, TIR_HI, TRACK) + gauge_fill_up_left(TIR_LO, TIR_HI, TIR_COLOURS)
-                    + coloured_text(TIR_MID, TIR_COLOURS, "TIR", f"{VAL} <= {MIN}"),
+    "RANGED_VALUE": arc(TIR_LO, TIR_HI, TRACK) + gauge_fill_up_left(TIR_LO, TIR_HI, TIR_COLOURS, 0, 100)
+                    + coloured_text(TIR_MID, TIR_COLOURS, "TIR", no_data(0)),
     "EMPTY": empty_gauge(TIR_MID, TIR_LO, TIR_HI, "TIR"),
 }, gauge_box(TIR_LO, TIR_HI, TIR_MID))
 
@@ -175,8 +180,8 @@ AV_LABEL = 61
 AV_COLOURS = [(f"{VAL} < 5", GREY), (f"{VAL} < 6", GREEN), (f"{VAL} < 9", YELLOW), ("1 == 1", GREY)]
 AV_TEXT = [(f"{VAL} < 5", MUTED), (f"{VAL} < 6", GREEN), (f"{VAL} < 9", YELLOW), ("1 == 1", MUTED)]
 average = slot(3, "Average 24 h", "AverageComplication", "RANGED_VALUE", {
-    "RANGED_VALUE": arc(AV_LO, AV_HI, TRACK) + gauge_fill_up_right(AV_LO, AV_HI, AV_COLOURS)
-                    + coloured_text(AV_LABEL, AV_TEXT, "Ø 24 h", f"{VAL} <= {MIN}"),
+    "RANGED_VALUE": arc(AV_LO, AV_HI, TRACK) + gauge_fill_up_right(AV_LO, AV_HI, AV_COLOURS, 3, 10)
+                    + coloured_text(AV_LABEL, AV_TEXT, "Ø 24 h", no_data(3)),
     "EMPTY": empty_gauge(AV_LABEL, AV_LO, AV_HI, "Ø 24 h"),
 }, gauge_box(AV_LO, AV_HI, AV_LABEL))
 
@@ -193,7 +198,7 @@ battery = (
 # ---- glucose value, age, graph --------------------------------------------------------------------------------
 VALUE_BOX = (40, 194, 270, 76)     # text ends at x = 310; the age starts right of it
 GLUCOSE_COLOURS = [  # the chart line colours on the displayed value (ChartMath thresholds)
-    (f"{VAL} <= {MIN}", NO_DATA), (f"{VAL} < 2.95", BLUE), (f"{VAL} < 3.85", TURQ), (f"{VAL} < 7.85", GREEN),
+    (no_data(2), NO_DATA), (f"{VAL} < 2.95", BLUE), (f"{VAL} < 3.85", TURQ), (f"{VAL} < 7.85", GREEN),
     (f"{VAL} < 10.05", YELLOW), (f"{VAL} < 13.05", RED), ("1 == 1", ALARM),
 ]
 
