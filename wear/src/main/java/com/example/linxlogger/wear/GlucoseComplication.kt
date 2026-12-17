@@ -78,8 +78,8 @@ abstract class GlucoseDataSource : SuspendingTimelineComplicationDataSourceServi
             .build()
 
     /**
-     * Empty arc + "--". The value sits at [at] (default: the minimum) — the LinxLogger watch face draws no fill
-     * there, so it must be a value whose fill is empty (the change gauge uses 0, its middle).
+     * Empty arc + "--". The value sits at [at] (default: the minimum) — the LinxLogger watch face treats a value
+     * below minimum + 0.01 as no data.
      */
     protected fun gaugeNoData(g: Gauge, description: String, at: Float = g.min) =
         RangedValueComplicationData.Builder(at, g.min, g.max, text(description)).setText(text(WatchData.NO_DATA)).build()
@@ -117,10 +117,12 @@ class GlucoseGaugeComplication : GlucoseDataSource() {
 /** 15-min change on a −3…+3 arc (0 in the middle), "+0.4" inside. */
 class ChangeComplication : GlucoseDataSource() {
     override val type = ComplicationType.RANGED_VALUE
+    // Real changes are kept ≥ −2.9 so "--" (at the minimum, −3) stays distinct: the LinxLogger face (design H) hides
+    // its pointer below −2.99 and needs a real 0.0 to show a pointer at zero.
     override fun current(d: WatchData) = d.delta?.let {
-        gauge(Gauge.CHANGE, it, WatchData.deltaText(it), "Glucose change in 15 minutes ${WatchData.deltaText(it)} mmol/L")
+        gauge(Gauge.CHANGE, it.coerceAtLeast(-2.9), WatchData.deltaText(it), "Glucose change in 15 minutes ${WatchData.deltaText(it)} mmol/L")
     }
-    override fun noData() = gaugeNoData(Gauge.CHANGE, "No 15-minute change available", at = 0f)
+    override fun noData() = gaugeNoData(Gauge.CHANGE, "No 15-minute change available")
     override fun preview() = gauge(Gauge.CHANGE, 0.4, "+0.4", "15-min change")
 }
 

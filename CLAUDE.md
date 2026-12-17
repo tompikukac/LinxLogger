@@ -180,7 +180,7 @@ Execution order: M11 → M14 → M15 → M12a → M19 → M12b → M13 → M20a 
 | M20a | Watch complications (Galaxy Watch 4) | minimal + 5 more complications + sparkline implemented 2026-12-11, value shows on the watch; open checks in milestones.md |
 | M20b | Watch alerts (forwarded phone alarms, then watch-only thresholds) | M20b-1 built 2026-12-12 (alerts via the watch app, test alert ✅ on the watch; real alarm/snooze not checked); M20b-2 planned |
 | M20c | Watch tile | planned |
-| M20d | Own watch face (design G: graph + rim gauges, big numbers, big low clock) | built 2026-12-12 (`watchface/`, Watch Face Format), live data on the watch; ambient look and `--` states not checked yet |
+| M20d | Own watch face (design H: graph with the value over it, change-bar arc on the left, big clock, shoe steps) | built 2026-12-12, design H 2026-12-17 (`watchface/`, Watch Face Format), live data on the watch; ambient look and `--` states not checked yet |
 | M17 | Long pause without a sensor | implemented; pause/resume not verified on device |
 | M18 | Daily export InfluxDB → Google Sheets | planned, open points listed |
 | M16 | CSV export, mg/dL toggle | lowest priority |

@@ -10,7 +10,7 @@ LinxLogger/
 ├── local.properties               # git-ignored, contains real MAC
 ├── build.gradle.kts               # root, plugin declarations only
 ├── wear/                          # M20a: watch app — complication data sources (GlucoseComplication.kt: glucose text/gauge, change, TIR, average, age; SparklineComplication small 3-h picture; GraphComplication M20d wide 3-h graph) + Data Layer listener (GlucoseListener; M20b-1 also /alert messages ⇒ AlertNotifier own notifications + vibration, AlertActionReceiver Snooze ⇒ phone, MainActivity = the one screen to allow notifications), History/Sparkline (pure); no screen
-├── watchface/                     # M20d: watch face, Watch Face Format v1 (no code): make_watchface.py generates src/main/res/raw/watchface.xml (design D); res/xml/watch_face_info.xml, preview
+├── watchface/                     # M20d: watch face, Watch Face Format v1 (no code): make_watchface.py generates src/main/res/raw/watchface.xml (design H) and draws res/drawable-nodpi/pointer.png + shoe.png; res/xml/watch_face_info.xml, preview
 ├── app/
 │   ├── build.gradle.kts           # app config + BuildConfig injection
 │   └── src/
