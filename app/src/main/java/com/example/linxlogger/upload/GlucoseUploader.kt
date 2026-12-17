@@ -28,7 +28,7 @@ sealed interface UploadResult {
 }
 
 /** One note point on the server: the note at [epochMillis], or (deleted) its deletion there. */
-data class NotePoint(val id: Long, val epochMillis: Long, val text: String = "", val category: String? = null, val deleted: Boolean = false)
+data class NotePoint(val id: Long, val epochMillis: Long, val text: String = "", val category: String? = null, val deleted: Boolean = false, val bgMgdl: Double? = null)
 
 /** Notes upload (2026-12-17). Idempotent like [GlucoseUploader]: the same point again overwrites itself. */
 interface NoteUploader {

@@ -49,6 +49,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.example.linxlogger.notes.NotesRepository
+import com.example.linxlogger.notes.NoteCategory
+import com.example.linxlogger.data.NoteEntity
+import com.example.linxlogger.ble.MGDL_PER_MMOL
+import com.example.linxlogger.ui.theme.Mauve
+import com.example.linxlogger.ui.theme.MauveContainer
+import com.example.linxlogger.ui.theme.OnMauveContainer
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.ui.text.input.KeyboardType
 import com.example.linxlogger.ui.theme.Coral
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -57,25 +68,42 @@ import java.util.Locale
 import java.util.TimeZone
 
 /** What the note window edits: a new note ([id] null) at [epochMillis], or an existing one. */
-data class NoteDraft(val id: Long?, val epochMillis: Long, val text: String = "")
+data class NoteDraft(val id: Long?, val epochMillis: Long, val text: String = "", val category: NoteCategory? = null, val bgMgdl: Double? = null) {
+    companion object {
+        fun of(n: NoteEntity) = NoteDraft(n.id, n.epochMillis, n.text, NoteCategory.of(n.category), n.bgMgdl)
+    }
+}
+
+/** One line for a note: "BG check 9.4 mmol/L · text" for a meter value, else the text (the category name if empty). */
+fun noteSummary(n: NoteEntity): String {
+    val bg = n.bgMgdl?.let { "BG check ${(it / MGDL_PER_MMOL).mmolText()} mmol/L" }
+    val text = n.text.replace("\n", " / ").ifBlank { null }
+    return listOfNotNull(bg, text).joinToString(" · ").ifEmpty { NoteCategory.of(n.category)?.label ?: "" }
+}
 
 /**
  * The note window (sketches 2, 6, 7 — 2026-12-17): the time (tap ⇒ date, then time), the glucose value at that
  * time, the text with the keyboard open, Cancel / Save, and Delete for an existing note. Opened from the chart's
  * "+" (time of the tapped reading), from a note marker (Edit), and from the Notes tab (new = now, or a row).
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun NoteSheet(
     draft: NoteDraft,
     glucoseAt: suspend (Long) -> Double?,
-    onSave: (Long?, Long, String) -> Unit,
+    onSave: (Long?, Long, String, NoteCategory?, Double?) -> Unit,
     onDelete: ((Long) -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var time by rememberSaveable { mutableLongStateOf(draft.epochMillis) }
     var text by rememberSaveable { mutableStateOf(draft.text) }
+    var category by rememberSaveable { mutableStateOf(draft.category) }
+    var meter by rememberSaveable { mutableStateOf(draft.bgMgdl?.let { (it / MGDL_PER_MMOL).mmolText() } ?: "") }
+    val meterMmol = NoteCategory.parseMmol(meter)
+    val meterBad = category == NoteCategory.BG_CHECK && meter.isNotBlank() && meterMmol == null
+    val hasMeter = category == NoteCategory.BG_CHECK && meterMmol != null
+    val canSave = !meterBad && (text.isNotBlank() || hasMeter)
     var pickDate by rememberSaveable { mutableStateOf(false) }
     var pickTime by rememberSaveable { mutableStateOf(false) }
     val mmol by produceState<Double?>(null, time) { value = glucoseAt(time) }
@@ -101,6 +129,39 @@ fun NoteSheet(
                 } ?: Text("no reading at that time", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            Text("Category (optional)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                NoteCategory.entries.forEach { c ->
+                    val on = category == c
+                    FilterChip(
+                        selected = on,
+                        onClick = { category = if (on) null else c },
+                        label = { Text(c.label) },
+                        leadingIcon = { Icon(NoteIcons.of(c), contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            iconColor = MaterialTheme.colorScheme.onSurfaceVariant, labelColor = MaterialTheme.colorScheme.onSurface,
+                            selectedContainerColor = MauveContainer, selectedLabelColor = OnMauveContainer,
+                            selectedLeadingIconColor = OnMauveContainer,
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(enabled = true, selected = on,
+                            borderColor = MaterialTheme.colorScheme.outline, selectedBorderColor = Mauve),
+                    )
+                }
+            }
+            if (category == NoteCategory.BG_CHECK) {
+                OutlinedTextField(
+                    value = meter,
+                    onValueChange = { meter = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }.take(5) },
+                    label = { Text("Meter value (optional)") },
+                    placeholder = { Text("e.g. 9.4") },
+                    suffix = { Text("mmol/L") },
+                    singleLine = true,
+                    isError = meterBad,
+                    supportingText = { Text(if (meterBad) "1.0–33.3 mmol/L" else "Fingerstick or other meter") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it.take(NotesRepository.MAX_LENGTH) },
@@ -120,7 +181,8 @@ fun NoteSheet(
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onDismiss) { Text("Cancel") }
                 Spacer(Modifier.width(8.dp))
-                Button(onClick = { onSave(draft.id, time, text) }, enabled = text.isNotBlank()) { Text("Save") }
+                Button(onClick = { onSave(draft.id, time, text, category, meterMmol?.takeIf { hasMeter }?.let { it * MGDL_PER_MMOL }) },
+                    enabled = canSave) { Text("Save") }
             }
         }
     }

@@ -475,22 +475,36 @@ def time_region(name, colour, region):
 # merges the fields and the point reads deleted. Newlines arrive as the two characters \n ⇒ shown as " / ".
 # Shown as annotations on the glucose graph (mauve, hover = time + text) and in a Notes table right under it with the
 # glucose value of the same minute.
+# Categories (phone 2026-12-17, sketch Cat1): `category` = key (empty/missing = none), `bg_mgdl` = meter value of a
+# BG check (0/missing = none). Every row gets: note (plain text), label (category name), meter (mmol/L, 0 = none)
+# and summary = "BG check 9.4 mmol/L · text" like the phone's chart bubble (the category name if there's no text).
+NOTE_LABELS = [("bg_check", "BG check"), ("meal", "Meal"), ("exercise", "Exercise"), ("alcohol", "Alcohol"),
+               ("sensor", "Sensor"), ("other", "Other")]
 NOTES_BASE = """import "strings"
+import "math"
 from(bucket: "${bucket}")
   |> range(start: v.timeRangeStart, stop: v.timeRangeStop)
   |> filter(fn: (r) => r._measurement == "note" and r.user == "${user}")
   |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")
   |> filter(fn: (r) => exists r.text and (not exists r.deleted or r.deleted == false))
-  |> map(fn: (r) => ({r with text: strings.replaceAll(v: r.text, t: "\\\\n", u: " / ")}))
+  |> map(fn: (r) => {
+       note = strings.replaceAll(v: r.text, t: "\\\\n", u: " / ")
+       cat = if exists r.category then r.category else ""
+       label = """ + " else ".join('if cat == "%s" then "%s"' % kv for kv in NOTE_LABELS) + """ else ""
+       meter = if exists r.bg_mgdl then math.round(x: float(v: r.bg_mgdl) / 18.0182 * 10.0) / 10.0 else 0.0
+       ms = string(v: meter)
+       bg = if meter > 0.0 then "BG check " + (if strings.containsStr(v: ms, substr: ".") then ms else ms + ".0") + " mmol/L" else ""
+       summary = if bg != "" and note != "" then bg + " · " + note else if bg != "" then bg else if note != "" then note else label
+       return {_time: r._time, note: note, label: label, meter: meter, text: summary}
+     })
   |> group()"""
 NOTES_ANNO_Q = NOTES_BASE + """
   |> keep(columns: ["_time", "text"])"""
 NOTES_TABLE_Q = """import "join"
 import "date"
 """ + NOTES_BASE + """
-  |> map(fn: (r) => ({r with m: date.truncate(t: r._time, unit: 1m),
-       category: if exists r.category then r.category else ""}))
-  |> keep(columns: ["_time", "m", "text", "category"])
+  |> map(fn: (r) => ({r with m: date.truncate(t: r._time, unit: 1m)}))
+  |> keep(columns: ["_time", "m", "note", "label", "meter"])
   |> join.left(
        right: from(bucket: "${bucket}")
          |> range(start: v.timeRangeStart, stop: v.timeRangeStop)
@@ -498,7 +512,7 @@ import "date"
          |> group()
          |> map(fn: (r) => ({m: date.truncate(t: r._time, unit: 1m), mmol: r._value})),
        on: (l, r) => l.m == r.m,
-       as: (l, r) => ({_time: l._time, mmol: r.mmol, text: l.text, category: l.category}))
+       as: (l, r) => ({_time: l._time, mmol: r.mmol, meter: l.meter, label: l.label, note: l.note}))
   |> sort(columns: ["_time"], desc: true)"""
 NOTE_COLOUR = "#D7B4C4"   # mauve, the phone's note markers
 GLUCOSE_STEPS = [{"color": "#9EB8E8", "value": None}, {"color": "#94D3CC", "value": 2.95}, {"color": "#7DBF7A", "value": 3.85},
@@ -539,21 +553,24 @@ panels.append({"id": next(pid), "type": "table", "title": "Notes", "datasource":
   "gridPos": {"x": 0, "y": 16 + STRIP_H, "w": 24, "h": NOTES_H},
   "targets": [target(NOTES_TABLE_Q)],
   "transformations": [{"id": "organize", "options": {
-      "indexByName": {"_time": 0, "mmol": 1, "text": 2, "category": 3},
-      "renameByName": {"_time": "Time", "mmol": "mmol/L", "text": "Note", "category": "Category"}}}],
+      "indexByName": {"_time": 0, "mmol": 1, "meter": 2, "label": 3, "note": 4},
+      "renameByName": {"_time": "Time", "mmol": "Sensor", "meter": "Meter", "label": "Category", "note": "Note"}}}],
   "fieldConfig": {"defaults": {"custom": {"align": "left", "cellOptions": {"type": "auto"}, "inspect": True, "filterable": False}},
     "overrides": [
       {"matcher": {"id": "byName", "options": "Time"}, "properties": [
           {"id": "unit", "value": "time:ddd D MMM  HH:mm"}, {"id": "custom.width", "value": 150}]},
-      {"matcher": {"id": "byName", "options": "mmol/L"}, "properties": [
-          {"id": "decimals", "value": 1}, {"id": "custom.width", "value": 80}, {"id": "noValue", "value": "–"},
+      {"matcher": {"id": "byRegexp", "options": "Sensor|Meter"}, "properties": [{"id": "unit", "value": "mmol/L"}]},
+      {"matcher": {"id": "byName", "options": "Meter"}, "properties": [
+          {"id": "mappings", "value": [{"type": "value", "options": {"0": {"text": " ", "color": "transparent", "index": 0}}}]}]},
+      {"matcher": {"id": "byRegexp", "options": "Sensor|Meter"}, "properties": [
+          {"id": "decimals", "value": 1}, {"id": "custom.width", "value": 110}, {"id": "noValue", "value": "–"},
           {"id": "color", "value": {"mode": "thresholds"}}, {"id": "thresholds", "value": thr(GLUCOSE_STEPS)},
           {"id": "custom.cellOptions", "value": {"type": "color-text"}}]},
       {"matcher": {"id": "byName", "options": "Category"}, "properties": [{"id": "custom.width", "value": 120}]},
     ]},
   "options": {"showHeader": True, "cellHeight": "sm", "footer": {"show": False}},
   "description": "Notes from the phone (Notes tab, or + on the chart) in the dashboard's time range, newest first, "
-    "with the glucose reading of the same minute. They are also the mauve marks on the glucose graph (hover for the text). "
+    "with the sensor's reading of the same minute, the meter value of a BG check and the category. They are also the mauve marks on the glucose graph (hover for the text). "
     "Line breaks are shown as \" / \"; deleted notes are left out."})
 
 dash = {

@@ -16,12 +16,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *  5 — readings_hourly + 5 time-in-range counts (NULL = unknown); readings_daily dropped (raw kept
  *      90 days, then hourly forever — 2026-12-06; no daily row existed anywhere yet)
  *  6 — notes (2026-12-17: time + text, category column unused yet; kept forever, not touched by retention)
+ *  7 — notes.bgMgdl (2026-12-17: meter value of a "BG check" note; NULL = none)
  * Every version bump needs a Migration (+ a MigrationTestHelper test); never use
  * fallbackToDestructiveMigration (it would delete the user's glucose history).
  */
 @Database(
     entities = [ReadingEntity::class, HourlyEntity::class, NoteEntity::class],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -68,7 +69,12 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL(SQL_NOTES_INDEX_UPLOAD)
             }
         }
-        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `notes` ADD COLUMN `bgMgdl` REAL")
+            }
+        }
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
 
         @Volatile private var instance: AppDatabase? = null
 

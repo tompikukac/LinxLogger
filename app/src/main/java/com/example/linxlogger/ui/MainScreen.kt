@@ -168,7 +168,7 @@ fun MainScreen(
         NoteSheet(
             draft = draft,
             glucoseAt = viewModel::glucoseAt,
-            onSave = { id, t, text -> viewModel.saveNote(id, t, text); noteDraft = null },
+            onSave = { id, t, text, cat, bg -> viewModel.saveNote(id, t, text, cat, bg); noteDraft = null },
             onDelete = { id ->
                 noteDraft = null
                 scope.launch {
@@ -231,11 +231,11 @@ fun MainScreen(
             Tab.GLUCOSE -> GlucoseScreen(
                 glucose, measurement, chartHours, { chartHours = it }, modifier, notes,
                 onAddNote = { t -> noteDraft = NoteDraft(null, t) },
-                onEditNote = { row -> noteDraft = NoteDraft(row.note.id, row.note.epochMillis, row.note.text) },
+                onEditNote = { row -> noteDraft = NoteDraft.of(row.note) },
             )
             Tab.NOTES -> NotesScreen(
                 notes,
-                onOpen = { row -> noteDraft = NoteDraft(row.note.id, row.note.epochMillis, row.note.text) },
+                onOpen = { row -> noteDraft = NoteDraft.of(row.note) },
                 modifier = modifier,
             )
             Tab.STATS -> StatsScreen(statsPage, { statsPage = it }, { page ->

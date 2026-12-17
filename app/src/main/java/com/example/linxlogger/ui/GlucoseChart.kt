@@ -51,6 +51,10 @@ import com.example.linxlogger.ui.theme.CardHigh
 import com.example.linxlogger.ui.theme.Mauve
 import com.example.linxlogger.ui.theme.OnMauve
 import com.example.linxlogger.notes.NoteRow
+import com.example.linxlogger.notes.NoteCategory
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -142,6 +146,8 @@ fun GlucoseChart(
     // Notes: the open marker (its notes' ids) and where things were drawn last, for the taps.
     var openNotes by remember { mutableStateOf<Set<Long>>(emptySet()) }
     val hits = remember { NoteHits() }
+    val iconPainters = NoteCategory.entries.associateWith { rememberVectorPainter(NoteIcons.of(it)) }
+    val plainPainter = rememberVectorPainter(NoteIcons.plain)
     val currentNotes by rememberUpdatedState(notes)
     val addNote by rememberUpdatedState(onAddNote)
     val editNote by rememberUpdatedState(onEditNote)
@@ -349,9 +355,10 @@ fun GlucoseChart(
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
                 drawCircle(Mauve, radius = 10.dp.toPx(), center = Offset(mx, markerY))
                 if (g.size == 1) {
-                    // a tiny page: three lines
-                    for (i in -1..1) drawLine(OnMauve, Offset(mx - 4.dp.toPx(), markerY + i * 3.dp.toPx()),
-                        Offset(mx + (if (i == 1) 1 else 4).dp.toPx(), markerY + i * 3.dp.toPx()), strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
+                    // the category's icon (a small page for a note without one)
+                    val painter = NoteCategory.of(g[0].note.category)?.let { iconPainters.getValue(it) } ?: plainPainter
+                    val s = 14.dp.toPx()
+                    translate(mx - s / 2, markerY - s / 2) { with(painter) { draw(Size(s, s), colorFilter = ColorFilter.tint(OnMauve)) } }
                 } else {
                     val c = textMeasurer.measure(g.size.toString(), TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, color = OnMauve))
                     drawText(c, topLeft = Offset(mx - c.size.width / 2f, markerY - c.size.height / 2f))
@@ -367,7 +374,7 @@ fun GlucoseChart(
                     val head = noteTimeLabel(row.note.epochMillis, nowMs) + (row.mmol?.let { " · ${it.mmolText()} mmol/L" } ?: "")
                     Triple(row, textMeasurer.measure(head, noteSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         constraints = androidx.compose.ui.unit.Constraints(maxWidth = textW + 34.dp.toPx().toInt())),
-                        textMeasurer.measure(row.note.text, noteText, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        textMeasurer.measure(noteSummary(row.note), noteText, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             constraints = androidx.compose.ui.unit.Constraints(maxWidth = textW)))
                 }
                 val more = if (g.size > shown.size) textMeasurer.measure("+${g.size - shown.size} more in Notes", noteSmall) else null

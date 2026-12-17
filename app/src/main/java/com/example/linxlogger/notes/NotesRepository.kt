@@ -21,15 +21,18 @@ class NotesRepository(
 
     val notes: Flow<List<NoteEntity>> = dao.observeAll()
 
-    suspend fun add(epochMillis: Long, text: String): Long {
+    /** [bgMgdl] is kept only for a [NoteCategory.BG_CHECK] note. */
+    suspend fun add(epochMillis: Long, text: String, category: NoteCategory? = null, bgMgdl: Double? = null): Long {
         val t = now()
-        return dao.insert(NoteEntity(epochMillis = epochMillis, text = text.trim(), createdAtMillis = t, updatedAtMillis = t))
+        return dao.insert(NoteEntity(epochMillis = epochMillis, text = text.trim(), category = category?.key,
+            bgMgdl = bgMgdl.takeIf { category == NoteCategory.BG_CHECK }, createdAtMillis = t, updatedAtMillis = t))
             .also { onChanged() }
     }
 
-    suspend fun edit(id: Long, epochMillis: Long, text: String) {
+    suspend fun edit(id: Long, epochMillis: Long, text: String, category: NoteCategory? = null, bgMgdl: Double? = null) {
         val n = dao.get(id) ?: return
-        dao.update(n.copy(epochMillis = epochMillis, text = text.trim(), updatedAtMillis = version(n), uploadedAt = null))
+        dao.update(n.copy(epochMillis = epochMillis, text = text.trim(), category = category?.key,
+            bgMgdl = bgMgdl.takeIf { category == NoteCategory.BG_CHECK }, updatedAtMillis = version(n), uploadedAt = null))
         onChanged()
     }
 

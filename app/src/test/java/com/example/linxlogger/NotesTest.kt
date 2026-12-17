@@ -19,6 +19,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.example.linxlogger.notes.NoteCategory
 
 /** Notes (2026-12-17): line format, upload rules, add / edit / delete / undo. */
 class NotesTest {
@@ -26,21 +27,46 @@ class NotesTest {
     // ── line protocol ──────────────────────────────────────────────────────────
     @Test fun noteLineEscapesQuotesBackslashesAndLineBreaks() {
         val line = InfluxLine.notePoint(NotePoint(12, 1_000L, "Pizza \"big\"\r\n2 slices \\ cola"), "Alice B")
-        assertEquals("note,user=Alice\\ B,id=12 text=\"Pizza \\\"big\\\"\\n2 slices \\\\ cola\",deleted=false 1000", line)
+        assertEquals("note,user=Alice\\ B,id=12 text=\"Pizza \\\"big\\\"\\n2 slices \\\\ cola\",deleted=false,category=\"\",bg_mgdl=0 1000", line)
     }
 
     @Test fun deletionOnlyOverwritesTheDeletedField() {
         assertEquals("note,user=A,id=3 deleted=true 5000", InfluxLine.notePoint(NotePoint(3, 5_000L, deleted = true), "A"))
     }
 
-    @Test fun categoryIsAFieldWhenSet() {
-        assertEquals("note,user=A,id=1 text=\"Run\",deleted=false,category=\"Sport\" 7",
-            InfluxLine.notePoint(NotePoint(1, 7L, "Run", "Sport"), "A"))
+    @Test fun categoryAndMeterValueAreAlwaysWrittenSoARemovalOverwritesTheOldOne() {
+        assertEquals("note,user=A,id=1 text=\"Run\",deleted=false,category=\"exercise\",bg_mgdl=0 7",
+            InfluxLine.notePoint(NotePoint(1, 7L, "Run", "exercise"), "A"))
+        assertEquals("note,user=A,id=2 text=\"\",deleted=false,category=\"bg_check\",bg_mgdl=169.4 8",
+            InfluxLine.notePoint(NotePoint(2, 8L, "", "bg_check", bgMgdl = 9.4 * 18.0182), "A"))
+    }
+
+    @Test fun meterValueParsing() {
+        assertEquals(9.4, NoteCategory.parseMmol(" 9,4 ")!!, 1e-9)
+        assertEquals(12.0, NoteCategory.parseMmol("12")!!, 1e-9)
+        assertNull(NoteCategory.parseMmol(""))
+        assertNull(NoteCategory.parseMmol("0.5"))
+        assertNull(NoteCategory.parseMmol("40"))
+        assertNull(NoteCategory.parseMmol("abc"))
+        assertEquals(NoteCategory.BG_CHECK, NoteCategory.of("bg_check"))
+        assertNull(NoteCategory.of(null))
+    }
+
+    @Test fun meterValueOnlyStaysOnABgCheckAndIsSent() = runBlocking {
+        val server = FakeServer()
+        val id = repo.add(500, "Fingerstick", NoteCategory.BG_CHECK, 169.4)
+        NoteSync.sync(dao, server) { clock }
+        assertEquals(listOf(NotePoint(id, 500, "Fingerstick", "bg_check", bgMgdl = 169.4)), server.sent)
+        server.sent.clear(); clock++
+        repo.edit(id, 500, "Lunch", NoteCategory.MEAL, 169.4)              // category changed ⇒ value dropped
+        assertNull(dao.get(id)!!.bgMgdl)
+        NoteSync.sync(dao, server) { clock }
+        assertEquals(listOf(NotePoint(id, 500, "Lunch", "meal")), server.sent)
     }
 
     // ── which points a waiting note sends ─────────────────────────────────────
     private fun note(id: Long = 1, at: Long = 100, server: Long? = null, deleted: Boolean = false) =
-        NoteEntity(id, at, "Pizza", null, 0, 0, deleted, null, server)
+        NoteEntity(id, at, "Pizza", null, null, 0, 0, deleted, null, server)
 
     @Test fun newNoteSendsItself() = assertEquals(listOf(NotePoint(1, 100, "Pizza")), NoteSync.points(note()))
 

@@ -27,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.linxlogger.notes.NoteRow
+import com.example.linxlogger.notes.NoteCategory
+import com.example.linxlogger.ble.MGDL_PER_MMOL
 import com.example.linxlogger.ui.theme.Mauve
 import com.example.linxlogger.ui.theme.OnMauve
 import java.text.SimpleDateFormat
@@ -94,7 +96,16 @@ private fun NoteRowCard(row: NoteRow, time: String, onClick: () -> Unit) {
                 row.mmol?.let { Text(it.mmolText(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = lineColor(GlucoseRange.of(it))) }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(row.note.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                NoteCategory.of(row.note.category)?.let { c ->
+                    // category line: icon + name (+ the meter value of a BG check)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Icon(NoteIcons.of(c), contentDescription = null, tint = Mauve, modifier = Modifier.size(15.dp))
+                        Text(c.label + (row.note.bgMgdl?.let { " · ${(it / MGDL_PER_MMOL).mmolText()} mmol/L" } ?: ""),
+                            style = MaterialTheme.typography.labelMedium, color = Mauve)
+                    }
+                }
+                if (row.note.text.isNotBlank())
+                    Text(row.note.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                 if (row.waitingForUpload) Text("waiting to upload", style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

@@ -104,7 +104,8 @@ def request(url, token, path, body, content_type):
         sys.exit(f"  ✗ InfluxDB not reachable at {url} ({e.reason}) — is the local stack up?")
 
 
-NOTES = ["Breakfast: porridge, coffee", "Lunch, pasta", "Walk 30 min", "Pizza, 2 slices\nand a beer", "Bolus 4 U"]
+NOTES = [("Breakfast: porridge, coffee", "meal", 0), ("Lunch, pasta", "meal", 0), ("Walk 30 min", "exercise", 0),
+         ("Pizza, 2 slices\nand a beer", "alcohol", 0), ("", "bg_check", 169.4)]   # (text, category, meter mg/dL)
 
 
 def note_text(t):
@@ -112,21 +113,22 @@ def note_text(t):
 
 
 def note_lines(tag, now, days, tz):
-    """Notes like the phone writes them (measurement `note`): one per day at a fixed local time, the text cycling
-    through NOTES (one with a line break). The newest one was 'moved' by 30 min and the second newest 'deleted':
+    """Notes like the phone writes them (measurement `note`): one per day at a fixed local time, cycling through
+    NOTES (categories, one with a line break, one BG check with only a meter value of 9.4 mmol/L). The newest one was 'moved' by 30 min and the second newest 'deleted':
     both leave a deleted=true tombstone at their old time, exactly as NoteSync does."""
     out, today = [], now.astimezone(tz).replace(hour=0, minute=0, second=0, microsecond=0)
     for d in range(days, -1, -1):
         local = today - timedelta(days=d) + timedelta(hours=8 + (d % 5) * 3, minutes=12)
         if local.astimezone(timezone.utc) > now:
             continue
-        ms, nid, text = int(local.timestamp() * 1000), 9000 + d, NOTES[d % len(NOTES)]
-        out.append('note,user=%s,id=%d text="%s",deleted=false %d' % (tag, nid, note_text(text), ms))
+        ms, nid, (text, cat, bg) = int(local.timestamp() * 1000), 9000 + d, NOTES[d % len(NOTES)]
+        fields = 'deleted=false,category="%s",bg_mgdl=%s' % (cat, bg)
+        out.append('note,user=%s,id=%d text="%s",%s %d' % (tag, nid, note_text(text), fields, ms))
         if d == 1:      # deleted: the note, then its tombstone
             out.append('note,user=%s,id=%d deleted=true %d' % (tag, nid, ms))
         if d == 2:      # moved 30 min later: tombstone at the old time + the note at the new one
             out.append('note,user=%s,id=%d deleted=true %d' % (tag, nid, ms))
-            out.append('note,user=%s,id=%d text="%s (moved)",deleted=false %d' % (tag, nid, note_text(text), ms + 1800000))
+            out.append('note,user=%s,id=%d text="%s (moved)",%s %d' % (tag, nid, note_text(text), fields, ms + 1800000))
     return out
 
 

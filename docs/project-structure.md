@@ -40,8 +40,8 @@ LinxLogger/
 │       │       │   ├── Backfill.kt        # pure: RACP start offset (resume / initial 3 h / 24 h cap)
 │       │       │   └── Trend.kt           # trend arrow from recent readings
 │       │       ├── data/
-│       │       │   ├── AppDatabase.kt     # Room DB v6 (singleton, MIGRATION_1_2 … _5_6; v6 = notes table), schemas exported to app/schemas/
-│       │       │   ├── NoteEntity.kt      # notes table (id, time, text, category (unused yet), created/updated, deleted, uploadedAt, serverEpochMillis)
+│       │       │   ├── AppDatabase.kt     # Room DB v7 (singleton, MIGRATION_1_2 … _6_7; v6 = notes table, v7 = notes.bgMgdl), schemas exported to app/schemas/
+│       │       │   ├── NoteEntity.kt      # notes table (id, time, text, category key, bgMgdl (meter value of a BG check, v7), created/updated, deleted, uploadedAt, serverEpochMillis)
 │       │       │   ├── NoteDao.kt         # observe, pending upload, markUploaded/removeDeleted guarded by the version (updatedAtMillis)
 │       │       │   ├── ReadingEntity.kt   # readings table, PK (session start, time offset)
 │       │       │   ├── ReadingDao.kt      # insert-ignore, observe session, max offset
@@ -60,7 +60,7 @@ LinxLogger/
 │       │       │                      #        InfluxLine (pure: line protocol, URL, results), UploadConfig/Settings, UploadStore (token in DataStore),
 │       │       │                      #        UploadHttp (pure), UploadBatch (pure), SyncWorker, SyncStatus(Text), UploadRepository,
 │       │       │                      #        NoteSync (pure-ish: note points + tombstones, batches, after the readings)
-│       │       ├── notes/             # NotesRepository (add/edit/delete/undo, glucose at a time ±5 min), NoteRow (list row)
+│       │       ├── notes/             # NotesRepository (add/edit/delete/undo, glucose at a time ±5 min), NoteRow (list row), NoteCategory (6 categories, keys, meter value parsing)
 │       │       ├── alarm/             # M11: AlarmEvaluator (pure) + AlarmText, AlarmSettingsStore, AlarmNotifier (channels),
 │       │       │                      #      GlucoseAlarms (runner), AlarmActionReceiver (snooze), AlarmActivity (full screen)
 │       │       │                      #      M20b-1: WatchAlert + WatchAlertOut (alarms to the watch; implemented by watch/WatchSync, which sends /alert, /alert/clear;
@@ -107,7 +107,8 @@ LinxLogger/
 │       │           ├── TrendArrow.kt    # trend arrow drawn as a vector (→ ↗ ↑ ⇈ …), next to the value on the glucose card
 │       │           ├── ChartViewport.kt # pure: visible window (live = ends now), presets 2/8/24 h/7 d/14 d (`presetLabel`), pinch/drag transform clamped to 1 h – 14 d inside the last 14 days, tick step (… 3 h, 6 h up to 3 days, then whole days), `isMultiDay`
 │       │           ├── NotesScreen.kt   # Notes tab: notes by day, value at that time, "waiting to upload", empty state; NewNoteButton
-│       │           ├── NoteSheet.kt     # note window (bottom sheet): time (date → time pickers), value pill, text, Delete/Cancel/Save; noteTimeLabel/noteDayLabel
+│       │           ├── NoteSheet.kt     # note window (bottom sheet): time (date → time pickers), value pill, category chips (Cat1) + meter field for BG check, text, Delete/Cancel/Save; NoteDraft, noteSummary, noteTimeLabel/noteDayLabel
+│       │           ├── NoteIcons.kt     # category icons as ImageVectors (drop, fork + knife, runner, glass, sensor disc, dots; plain page = no category)
 │       │           ├── GlucoseChart.kt  # Canvas line chart, **notes** (2026-12-17): "+" next to the tap popup ⇒ new note at that reading, markers at the top + dashed line (grouped < 18 dp, count), tap ⇒ note bubble, tap a note ⇒ edit; viewport from ChartViewport (range buttons + pinch/drag/double-tap; vertical drags left to the page scroll), line coloured by range, target band 3.9–10.0, breaks at gaps; `older` = 14 days of stored readings (`SensorController.chartHistory`, all sensors, refreshed every 10 min while on screen) before the session's last 24 h; **tap = value popup** (2026-12-10, verified on the phone: `detectTapGestures.onTap` — separate from drag/pinch, which cancel the tap — picks the reading closest in time via `ChartMath.nearest`, tolerance ~24 dp / ≥ 90 s, none in a gap; popup in the range colour with value + time (date if not today), marker + dashed line, follows the point while dragging/zooming; tap it again, into a gap or double-tap hides it); > 1 day: thinner line, averaged per 2/5 min (`ChartMath.downsample`, gap limit widened by 2 buckets), day labels (weekday ≤ 8 days, else date) mid-day; y range over max(24 h, window); **day tags** (≤ 1 day, 2026-12-07, sketch B): "‹ MM.dd EEE" at the plot's left edge (date only when a midnight is in view, hidden if it would run into the first midnight tag), dashed mauve line + "MM.dd EEE ›" at each local midnight (`ChartMath.midnights`, DST-safe; tag dropped near the right edge; verified on the phone 2026-12-07)
 │       │           ├── ChartMath.kt     # pure: y range (≥ 3–12), y ticks, gap segments, range runs (split at boundaries), local-hour time ticks + midnights (DST-safe), downsample per bucket (gaps kept)
 │       │           ├── GlucoseRange.kt  # pure: 6 bands for the measurement colour (on the displayed value)
@@ -148,6 +149,6 @@ LinxLogger/
 │       │   └── java/…/                    #   flavor/Flavor.kt + MockDataPage.kt (Settings › Mock data); mock/: Scenario (engine), MockEncoding,
 │       │                                  #   MockCgm (simulated sensor), MockBluetooth (BluetoothEnvironment/GattClient), MockDevices, MockRuntime
 │       ├── testMock/java/…/mock/          # M19: ScenarioTest, MockPipelineTest (every scenario through the real BLE pipeline, fake clock)
-│       └── androidTest/…/             # on device: ReadingDaoTest, MigrationTest (v1→…→v6), RetentionJobTest (100 days synthetic → 90 d raw + 240 hourly with TIR counts), UploadSyncTest (fake server)
+│       └── androidTest/…/             # on device: ReadingDaoTest, MigrationTest (v1→…→v7), RetentionJobTest (100 days synthetic → 90 d raw + 240 hourly with TIR counts), UploadSyncTest (fake server)
 ```
 

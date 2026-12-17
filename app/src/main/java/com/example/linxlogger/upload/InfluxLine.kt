@@ -37,8 +37,10 @@ object InfluxLine {
     fun notePoint(note: NotePoint, user: String): String {
         val key = "$NOTE_MEASUREMENT,user=${escapeTag(user)},id=${note.id}"
         if (note.deleted) return "$key deleted=true ${note.epochMillis}"
-        val category = note.category?.let { ",category=\"${noteText(it)}\"" } ?: ""
-        return "$key text=\"${noteText(note.text)}\",deleted=false$category ${note.epochMillis}"
+        // category and bg_mgdl are always written (empty / 0 = none): a rewrite of the same point merges fields,
+        // so a field left out would keep its old value after the category or meter value was removed.
+        val bg = note.bgMgdl?.let { "%.1f".format(java.util.Locale.ROOT, it) } ?: "0"
+        return "$key text=\"${noteText(note.text)}\",deleted=false,category=\"${noteText(note.category ?: "")}\",bg_mgdl=$bg ${note.epochMillis}"
     }
 
     fun noteBody(notes: List<NotePoint>, user: String): String = notes.joinToString("\n") { notePoint(it, user) }

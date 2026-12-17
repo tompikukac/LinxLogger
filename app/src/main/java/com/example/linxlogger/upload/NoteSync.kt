@@ -17,7 +17,7 @@ object NoteSync {
         val old = n.serverEpochMillis
         if (n.deleted) return listOfNotNull(old?.let { NotePoint(n.id, it, deleted = true) })
         val moved = old?.takeIf { it != n.epochMillis }?.let { NotePoint(n.id, it, deleted = true) }
-        return listOfNotNull(moved, NotePoint(n.id, n.epochMillis, n.text, n.category))
+        return listOfNotNull(moved, NotePoint(n.id, n.epochMillis, n.text, n.category, bgMgdl = n.bgMgdl))
     }
 
     suspend fun sync(dao: NoteDao, uploader: NoteUploader, now: () -> Long = System::currentTimeMillis, onDone: (Int) -> Unit = {}): UploadResult {

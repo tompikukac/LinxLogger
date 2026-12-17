@@ -184,7 +184,7 @@
           ]
         },
         "target": {
-          "query": "import \"strings\"\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"note\" and r.user == \"${user}\")\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.text and (not exists r.deleted or r.deleted == false))\n  |> map(fn: (r) => ({r with text: strings.replaceAll(v: r.text, t: \"\\\\n\", u: \" / \")}))\n  |> group()\n  |> keep(columns: [\"_time\", \"text\"])",
+          "query": "import \"strings\"\nimport \"math\"\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"note\" and r.user == \"${user}\")\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.text and (not exists r.deleted or r.deleted == false))\n  |> map(fn: (r) => {\n       note = strings.replaceAll(v: r.text, t: \"\\\\n\", u: \" / \")\n       cat = if exists r.category then r.category else \"\"\n       label = if cat == \"bg_check\" then \"BG check\" else if cat == \"meal\" then \"Meal\" else if cat == \"exercise\" then \"Exercise\" else if cat == \"alcohol\" then \"Alcohol\" else if cat == \"sensor\" then \"Sensor\" else if cat == \"other\" then \"Other\" else \"\"\n       meter = if exists r.bg_mgdl then math.round(x: float(v: r.bg_mgdl) / 18.0182 * 10.0) / 10.0 else 0.0\n       ms = string(v: meter)\n       bg = if meter > 0.0 then \"BG check \" + (if strings.containsStr(v: ms, substr: \".\") then ms else ms + \".0\") + \" mmol/L\" else \"\"\n       summary = if bg != \"\" and note != \"\" then bg + \" · \" + note else if bg != \"\" then bg else if note != \"\" then note else label\n       return {_time: r._time, note: note, label: label, meter: meter, text: summary}\n     })\n  |> group()\n  |> keep(columns: [\"_time\", \"text\"])",
           "refId": "Notes"
         }
       }
@@ -2108,7 +2108,7 @@
             "type": "influxdb",
             "uid": "linxlogger-influxdb"
           },
-          "query": "import \"date\"\nimport \"strings\"\nnotes = from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"note\" and r.user == \"${user}\")\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.text and (not exists r.deleted or r.deleted == false))\n  |> map(fn: (r) => ({r with text: strings.replaceAll(v: r.text, t: \"\\\\n\", u: \" / \")}))\n  |> group()\n  |> keep(columns: [\"_time\", \"text\"])\n  |> sort(columns: [\"_time\"])\nends = notes\n  |> elapsed(unit: 1m)\n  |> filter(fn: (r) => r.elapsed > 180)\n  |> map(fn: (r) => ({_time: time(v: int(v: r._time) - r.elapsed * 60000000000 + int(v: 3h)), text: \"\"}))\nlast = notes\n  |> last(column: \"_time\")\n  |> map(fn: (r) => ({_time: date.add(d: 3h, to: r._time), text: \"\"}))\nunion(tables: [notes, ends, last])\n  |> sort(columns: [\"_time\"])\n  |> rename(columns: {text: \"Notes\"})",
+          "query": "import \"date\"\nimport \"strings\"\nimport \"math\"\nnotes = from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"note\" and r.user == \"${user}\")\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.text and (not exists r.deleted or r.deleted == false))\n  |> map(fn: (r) => {\n       note = strings.replaceAll(v: r.text, t: \"\\\\n\", u: \" / \")\n       cat = if exists r.category then r.category else \"\"\n       label = if cat == \"bg_check\" then \"BG check\" else if cat == \"meal\" then \"Meal\" else if cat == \"exercise\" then \"Exercise\" else if cat == \"alcohol\" then \"Alcohol\" else if cat == \"sensor\" then \"Sensor\" else if cat == \"other\" then \"Other\" else \"\"\n       meter = if exists r.bg_mgdl then math.round(x: float(v: r.bg_mgdl) / 18.0182 * 10.0) / 10.0 else 0.0\n       ms = string(v: meter)\n       bg = if meter > 0.0 then \"BG check \" + (if strings.containsStr(v: ms, substr: \".\") then ms else ms + \".0\") + \" mmol/L\" else \"\"\n       summary = if bg != \"\" and note != \"\" then bg + \" · \" + note else if bg != \"\" then bg else if note != \"\" then note else label\n       return {_time: r._time, note: note, label: label, meter: meter, text: summary}\n     })\n  |> group()\n  |> keep(columns: [\"_time\", \"text\"])\n  |> sort(columns: [\"_time\"])\nends = notes\n  |> elapsed(unit: 1m)\n  |> filter(fn: (r) => r.elapsed > 180)\n  |> map(fn: (r) => ({_time: time(v: int(v: r._time) - r.elapsed * 60000000000 + int(v: 3h)), text: \"\"}))\nlast = notes\n  |> last(column: \"_time\")\n  |> map(fn: (r) => ({_time: date.add(d: 3h, to: r._time), text: \"\"}))\nunion(tables: [notes, ends, last])\n  |> sort(columns: [\"_time\"])\n  |> rename(columns: {text: \"Notes\"})",
           "refId": "A"
         }
       ],
@@ -2176,7 +2176,7 @@
             "type": "influxdb",
             "uid": "linxlogger-influxdb"
           },
-          "query": "import \"join\"\nimport \"date\"\nimport \"strings\"\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"note\" and r.user == \"${user}\")\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.text and (not exists r.deleted or r.deleted == false))\n  |> map(fn: (r) => ({r with text: strings.replaceAll(v: r.text, t: \"\\\\n\", u: \" / \")}))\n  |> group()\n  |> map(fn: (r) => ({r with m: date.truncate(t: r._time, unit: 1m),\n       category: if exists r.category then r.category else \"\"}))\n  |> keep(columns: [\"_time\", \"m\", \"text\", \"category\"])\n  |> join.left(\n       right: from(bucket: \"${bucket}\")\n         |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n         |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"mmol\")\n         |> group()\n         |> map(fn: (r) => ({m: date.truncate(t: r._time, unit: 1m), mmol: r._value})),\n       on: (l, r) => l.m == r.m,\n       as: (l, r) => ({_time: l._time, mmol: r.mmol, text: l.text, category: l.category}))\n  |> sort(columns: [\"_time\"], desc: true)",
+          "query": "import \"join\"\nimport \"date\"\nimport \"strings\"\nimport \"math\"\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"note\" and r.user == \"${user}\")\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.text and (not exists r.deleted or r.deleted == false))\n  |> map(fn: (r) => {\n       note = strings.replaceAll(v: r.text, t: \"\\\\n\", u: \" / \")\n       cat = if exists r.category then r.category else \"\"\n       label = if cat == \"bg_check\" then \"BG check\" else if cat == \"meal\" then \"Meal\" else if cat == \"exercise\" then \"Exercise\" else if cat == \"alcohol\" then \"Alcohol\" else if cat == \"sensor\" then \"Sensor\" else if cat == \"other\" then \"Other\" else \"\"\n       meter = if exists r.bg_mgdl then math.round(x: float(v: r.bg_mgdl) / 18.0182 * 10.0) / 10.0 else 0.0\n       ms = string(v: meter)\n       bg = if meter > 0.0 then \"BG check \" + (if strings.containsStr(v: ms, substr: \".\") then ms else ms + \".0\") + \" mmol/L\" else \"\"\n       summary = if bg != \"\" and note != \"\" then bg + \" · \" + note else if bg != \"\" then bg else if note != \"\" then note else label\n       return {_time: r._time, note: note, label: label, meter: meter, text: summary}\n     })\n  |> group()\n  |> map(fn: (r) => ({r with m: date.truncate(t: r._time, unit: 1m)}))\n  |> keep(columns: [\"_time\", \"m\", \"note\", \"label\", \"meter\"])\n  |> join.left(\n       right: from(bucket: \"${bucket}\")\n         |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n         |> filter(fn: (r) => r._measurement == \"glucose\" and r.user == \"${user}\" and r._field == \"mmol\")\n         |> group()\n         |> map(fn: (r) => ({m: date.truncate(t: r._time, unit: 1m), mmol: r._value})),\n       on: (l, r) => l.m == r.m,\n       as: (l, r) => ({_time: l._time, mmol: r.mmol, meter: l.meter, label: l.label, note: l.note}))\n  |> sort(columns: [\"_time\"], desc: true)",
           "refId": "A"
         }
       ],
@@ -2187,14 +2187,16 @@
             "indexByName": {
               "_time": 0,
               "mmol": 1,
-              "text": 2,
-              "category": 3
+              "meter": 2,
+              "label": 3,
+              "note": 4
             },
             "renameByName": {
               "_time": "Time",
-              "mmol": "mmol/L",
-              "text": "Note",
-              "category": "Category"
+              "mmol": "Sensor",
+              "meter": "Meter",
+              "label": "Category",
+              "note": "Note"
             }
           }
         }
@@ -2229,8 +2231,43 @@
           },
           {
             "matcher": {
+              "id": "byRegexp",
+              "options": "Sensor|Meter"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "mmol/L"
+              }
+            ]
+          },
+          {
+            "matcher": {
               "id": "byName",
-              "options": "mmol/L"
+              "options": "Meter"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": " ",
+                        "color": "transparent",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "Sensor|Meter"
             },
             "properties": [
               {
@@ -2239,7 +2276,7 @@
               },
               {
                 "id": "custom.width",
-                "value": 80
+                "value": 110
               },
               {
                 "id": "noValue",
@@ -2312,7 +2349,7 @@
           "show": false
         }
       },
-      "description": "Notes from the phone (Notes tab, or + on the chart) in the dashboard's time range, newest first, with the glucose reading of the same minute. They are also the mauve marks on the glucose graph (hover for the text). Line breaks are shown as \" / \"; deleted notes are left out."
+      "description": "Notes from the phone (Notes tab, or + on the chart) in the dashboard's time range, newest first, with the sensor's reading of the same minute, the meter value of a BG check and the category. They are also the mauve marks on the glucose graph (hover for the text). Line breaks are shown as \" / \"; deleted notes are left out."
     }
   ]
 }

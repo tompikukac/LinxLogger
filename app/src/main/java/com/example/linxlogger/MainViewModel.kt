@@ -98,8 +98,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         emptyList(),
     )
 
-    fun saveNote(id: Long?, epochMillis: Long, text: String) {
-        viewModelScope.launch { if (id == null) notesRepo.add(epochMillis, text) else notesRepo.edit(id, epochMillis, text) }
+    fun saveNote(id: Long?, epochMillis: Long, text: String, category: com.example.linxlogger.notes.NoteCategory? = null, bgMgdl: Double? = null) {
+        viewModelScope.launch {
+            if (id == null) notesRepo.add(epochMillis, text, category, bgMgdl) else notesRepo.edit(id, epochMillis, text, category, bgMgdl)
+        }
     }
 
     /** Deleted at once; the copy goes to [undoDelete] if the user taps Undo. */

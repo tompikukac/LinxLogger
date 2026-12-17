@@ -126,4 +126,20 @@ class MigrationTest {
         helper.createDatabase(dbName, 1).close()
         helper.runMigrationsAndValidate(dbName, 6, true, *AppDatabase.MIGRATIONS).close()
     }
+
+    @Test fun v6ToV7AddsTheMeterValueAndKeepsNotes() {
+        helper.createDatabase(dbName, 6).apply {
+            execSQL("INSERT INTO notes (epochMillis, text, category, createdAtMillis, updatedAtMillis, deleted, uploadedAt) VALUES (421000, 'Pizza', NULL, 1, 1, 0, 9)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(dbName, 7, true, *AppDatabase.MIGRATIONS)
+        db.query("SELECT text, bgMgdl IS NULL, uploadedAt FROM notes").use {
+            it.moveToFirst(); assertEquals("Pizza", it.getString(0)); assertEquals(1, it.getInt(1)); assertEquals(9, it.getInt(2))
+        }
+    }
+
+    @Test fun v1ToV7InOneGo() {
+        helper.createDatabase(dbName, 1).close()
+        helper.runMigrationsAndValidate(dbName, 7, true, *AppDatabase.MIGRATIONS).close()
+    }
 }
