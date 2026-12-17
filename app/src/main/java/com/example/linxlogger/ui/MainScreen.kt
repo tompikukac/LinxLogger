@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,7 +19,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.example.linxlogger.ui.theme.OnTitleBar
 import com.example.linxlogger.ui.theme.TitleBar
 
-private enum class Tab(val label: String) { GLUCOSE("Glucose"), STATS("Stats"), SETTINGS("Settings") }
+/** Bottom tabs. Settings is no tab since 2026-12-17 (user): a gear at the top right opens it as its own page. */
+private enum class Tab(val label: String) { GLUCOSE("Glucose"), STATS("Stats") }
 
 /** App shell: bottom navigation with Glucose (default) · Stats (sub-tabs AGP · TIR · Variability · GMI) · Settings (sensor + event log inside). */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -61,6 +63,8 @@ fun MainScreen(
     var showLog by rememberSaveable { mutableStateOf(false) }
     // Settings sub-page (option B): full screen with a back arrow, null = the Settings menu.
     var settingsPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+    // Settings page (gear at the top right), over the current tab; Back returns to that tab.
+    var showSettings by rememberSaveable { mutableStateOf(false) }
     // Settings page of this build only (mock build: "Mock data", M19).
     var flavorPage by rememberSaveable { mutableStateOf(false) }
 
@@ -117,6 +121,43 @@ fun MainScreen(
         return
     }
 
+    if (showSettings) {
+        BackHandler { showSettings = false }
+        Scaffold(
+            topBar = {
+                LinxTopBar(
+                    title = "Settings",
+                    navigationIcon = {
+                        IconButton(onClick = { showSettings = false }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                    containerColor = measurement.container ?: TitleBar,
+                    contentColor = measurement.content ?: OnTitleBar,
+                )
+            },
+        ) { padding ->
+            SettingsScreen(
+                sensor = {
+                    SensorSection(
+                        ui = settings,
+                        onConnect = onConnectClick,
+                        onDisconnect = onDisconnectClick,
+                        onChangeSensor = viewModel::openPicker,
+                        onOpenLog = { showLog = true },
+                    )
+                },
+                ui = settings,
+                powerStatus = powerStatus,
+                alarmPermissions = alarmPermissions,
+                onOpen = { settingsPage = it },
+                modifier = Modifier.fillMaxSize().padding(padding),
+                extraRows = { com.example.linxlogger.flavor.FlavorSettingsRows(onOpen = { flavorPage = true }) },
+            )
+        }
+        return
+    }
+
     // Back from another tab returns to the glucose screen before leaving the app.
     BackHandler(enabled = tab != Tab.GLUCOSE) { tab = Tab.GLUCOSE }
 
@@ -127,7 +168,14 @@ fun MainScreen(
                     // "LinxLogger Mock" in the mock build (M19), so the two are never confused.
                     Tab.GLUCOSE -> androidx.compose.ui.res.stringResource(com.example.linxlogger.R.string.app_name)
                     Tab.STATS -> statsPage.label
-                    else -> tab.label
+                },
+                actions = {
+                    // Red dot while Android may stop the app in the background (was on the Settings tab).
+                    IconButton(onClick = { showSettings = true }) {
+                        BadgedBox(badge = { if (!powerStatus.androidOk) Badge() }) {
+                            Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                        }
+                    }
                 },
                 containerColor = measurement.container ?: TitleBar,
                 contentColor = measurement.content ?: OnTitleBar,
@@ -141,15 +189,9 @@ fun MainScreen(
                         onClick = { tab = t },
                         label = { Text(t.label) },
                         icon = {
-                            // Red dot on Settings while Android may stop the app in the background.
-                            BadgedBox(badge = {
-                                if (t == Tab.SETTINGS && !powerStatus.androidOk) Badge()
-                            }) {
-                                when (t) {
-                                    Tab.GLUCOSE -> Icon(painterResource(R.drawable.ic_stat_glucose), contentDescription = null)
-                                    Tab.STATS -> Icon(painterResource(R.drawable.ic_nav_stats), contentDescription = null)
-                                    Tab.SETTINGS -> Icon(Icons.Filled.Settings, contentDescription = null)
-                                }
+                            when (t) {
+                                Tab.GLUCOSE -> Icon(painterResource(R.drawable.ic_stat_glucose), contentDescription = null)
+                                Tab.STATS -> Icon(painterResource(R.drawable.ic_nav_stats), contentDescription = null)
                             }
                         }
                     )
@@ -169,23 +211,6 @@ fun MainScreen(
                     StatsPage.TIR -> TirScreen(stats.tir, tirPeriod, { tirPeriod = it }, m)
                 }
             }, modifier)
-            Tab.SETTINGS -> SettingsScreen(
-                sensor = {
-                    SensorSection(
-                        ui = settings,
-                        onConnect = onConnectClick,
-                        onDisconnect = onDisconnectClick,
-                        onChangeSensor = viewModel::openPicker,
-                        onOpenLog = { showLog = true },
-                    )
-                },
-                ui = settings,
-                powerStatus = powerStatus,
-                alarmPermissions = alarmPermissions,
-                onOpen = { settingsPage = it },
-                modifier = modifier,
-                extraRows = { com.example.linxlogger.flavor.FlavorSettingsRows(onOpen = { flavorPage = true }) },
-            )
         }
     }
 }

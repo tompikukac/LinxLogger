@@ -83,7 +83,7 @@ LinxLogger/
 │       │           ├── theme/           # Color.kt ("Muted Wine" palette), Theme.kt (fixed dark scheme), Type.kt
 │       │           ├── LinxTopBar.kt    # top bar with the drop icon (all screens); colour passed in, status-bar icon contrast
 │       │           ├── MeasurementStyle.kt # current reading → range colour / stale grey, shared by value card + top bar
-│       │           ├── MainScreen.kt    # shell: bottom navigation Glucose (default) · Stats · Settings (3 tabs since 2026-12-06: AGP/Variability/GMI as Stats sub-tabs, Sensor merged into Settings; tab state declared before the overlays so it survives them), picker + event-log overlays, Back → Glucose
+│       │           ├── MainScreen.kt    # shell: bottom navigation Glucose (default) · Stats; Settings = gear at the top right ⇒ own page with back arrow (2026-12-17, user; before: 3 tabs since 2026-12-06: AGP/Variability/GMI as Stats sub-tabs, Sensor merged into Settings; tab state declared before the overlays so it survives them), picker + event-log overlays, Back → Glucose
 │       │           ├── ScreenState.kt   # one immutable state per tab (item 17): GlucoseUiState, StatsUiState, SettingsUiState — built in MainViewModel (`glucoseUi`/`statsUi`/`settingsUi`, `combine` + `WhileSubscribed`)
 │       │           ├── Previews.kt      # Android Studio @Previews with synthetic data (never real readings/MAC): glucose card, averages + TIR, Glucose tab, Stats › TIR, Settings, explanation card; large-font (1.5×) variants
 │       │           ├── VariabilityScreen.kt # Stats sub-page (2026-12-06, from the Grafana-style sketch): period 7/14/30/90 d, big CV + traffic-light strip, SD, mean + GMI (≥ 14 d), this vs previous 7 days, CV trend 30/60/90 d (daily dots + rolling 7-day line), explanation
@@ -107,12 +107,12 @@ LinxLogger/
 │       │           ├── GlucoseRange.kt  # pure: 6 bands for the measurement colour (on the displayed value)
 │       │           ├── SensorScreen.kt  # SensorSection (top of Settings: status card with traffic-light dot CvGood/CvBorderline/CvHigh — Ready / on the way / stopped, sensor day, Connect/Disconnect, Event log row "Last reading HH:mm") + EventLogScreen (full screen, back arrow / BackHandler, "Refresh now" in the top bar while Ready, measurement colour)
 │       │           ├── EventLogScreen.kt # full-screen event log (back arrow, measurement colour, "Refresh now") — split from SensorScreen (item 17)
-│       │           ├── SettingsScreen.kt # last tab (option B, 2026-12-06): sensor section (slot) + menu Alarms · Watch alerts (M20b-1) · Server upload · Background running · Pause without sensor (M17) · Storage, each its own tappable card (one-line summaries, problems in red) → `SettingsSubPage` (full screen, back arrow + BackHandler, measurement colour; page state `settingsPage` in MainScreen) with AlarmCard / UploadCard / PowerCard / StorageCard; version
+│       │           ├── SettingsScreen.kt # Settings page from the top-bar gear (option B, 2026-12-06; no tab since 2026-12-17): sensor section (slot) + menu Alarms · Watch alerts (M20b-1) · Server upload · Background running · Pause without sensor (M17) · Storage, each its own tappable card (one-line summaries, problems in red) → `SettingsSubPage` (full screen, back arrow + BackHandler, measurement colour; page state `settingsPage` in MainScreen) with AlarmCard / UploadCard / PowerCard / StorageCard; version
 │       │           ├── SettingsSummary.kt # pure: menu summaries (alarms "Urgent low < 3.0 · High > 13.0" / "All off", storage "3 745 readings")
 │       │           ├── AlarmCard.kt     # alarm switches, threshold/snooze steppers, test, sound settings, permission warnings
 │       │           ├── WatchAlertsCard.kt # M20b-1 Settings › Watch alerts: per alarm "also on the watch" (AlarmRule.toWatch), phone rule read-only, watch connected line, test alert
 │       │           ├── DevicePicker.kt  # sensor picker screen (full-screen overlay)
-│       │           └── PowerCard.kt     # rememberPowerStatus() + background-running card (red badge on Settings tab when not OK)
+│       │           └── PowerCard.kt     # rememberPowerStatus() + background-running card (red badge on the Settings gear when not OK)
 │       └── test/java/com/example/linxlogger/
 │           ├── CgmParserTest.kt       # parser + trend tests with real captured bytes
 │           ├── DeviceSelectionTest.kt # auto-selection rules
