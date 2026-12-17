@@ -83,6 +83,10 @@ val ChangeFast = Color(0xFFFF8A5C)       // orange
 val ChangeVeryFast = Color(0xFFF0646C)   // red
 // Change bar (value card + notification, 2026-12-17): design D look (green→red gradient, black level + pointer,
 // white zero line) on the design E stretched-middle scale (stats/ChangeBarScale).
+// Design G1 (user 2026-12-17, canvas "G colours"): square bar, 1 dp white border, no pointer; softer mint → brick red.
+val ChangeBarGreen = Color(0xFFA8D8A2)
+val ChangeBarRed = Color(0xFFC2454E)
+val ChangeBarBorder = Color(0xFFFFFFFF)
 val ChangeLevel = Color(0xFF000000)
 val ChangeZeroLine = Color(0xFFFFFFFF)
 // Small ticks at the band limits on the stretched bar (design E, 2026-12-17; app and notification).

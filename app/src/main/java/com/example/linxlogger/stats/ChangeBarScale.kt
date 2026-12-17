@@ -32,6 +32,22 @@ object ChangeBarScale {
         return 1.0
     }
 
-    /** Gradient (green around 0 → red at both ends, design D colours): (change, isRed) stops, top to bottom. */
-    val GRADIENT = listOf(3.0 to true, 2.4 to true, 0.35 to false, -0.35 to false, -1.7 to true, -2.0 to true)
+    /**
+     * Gradient (green around 0 → red at both ends; design G1, 2026-12-17): (change, red share 0…1) stops, top to
+     * bottom — green within ±0.35, full red from +2.4 / −1.7, blended in [BLEND_STEPS] steps in between (the UI mixes
+     * each step in Oklab, so the middle is a light neutral, not RGB's muddy brown).
+     */
+    val GRADIENT: List<Pair<Double, Float>> = buildList {
+        add(TOP to 1f)
+        addAll(blend(2.4, 0.35, fromRed = true))
+        add(0.35 to 0f); add(-0.35 to 0f)
+        addAll(blend(-0.35, -1.7, fromRed = false))
+        add(BOTTOM to 1f)
+    }
+    private const val BLEND_STEPS = 8
+
+    private fun blend(from: Double, to: Double, fromRed: Boolean) = (0 until BLEND_STEPS).map { i ->
+        val t = i.toDouble() / BLEND_STEPS
+        (from + (to - from) * t) to (if (fromRed) 1 - t else t).toFloat()
+    }
 }

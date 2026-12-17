@@ -78,9 +78,9 @@
 
             <ImageView
                 android:id="@+id/delta_bar"
-                android:layout_width="20dp"
+                android:layout_width="11dp"
                 android:layout_height="36dp"
-                android:layout_marginStart="4dp"
+                android:layout_marginStart="10dp"
                 android:importantForAccessibility="no" />
         </LinearLayout>
     </LinearLayout>

@@ -31,4 +31,14 @@ class ChangeBarScaleTest {
         // ±0.5 covers 40 % of the bar (linear scale: 20 %).
         assertEquals(0.40, f(-0.5) - f(0.5), 1e-6)
     }
+
+    @Test fun gradientIsRedAtTheEndsGreenAroundZeroAndBlendsInSteps() {
+        val g = ChangeBarScale.GRADIENT
+        assertEquals(ChangeBarScale.TOP to 1f, g.first())
+        assertEquals(ChangeBarScale.BOTTOM to 1f, g.last())
+        assertTrue(g.contains(0.35 to 0f) && g.contains(-0.35 to 0f))
+        assertTrue(g.zipWithNext().all { (a, b) -> a.first >= b.first })          // top to bottom
+        assertTrue(g.all { it.second in 0f..1f })
+        assertTrue(g.count { it.second > 0f && it.second < 1f } >= 10)           // blended, not two hard steps
+    }
 }
