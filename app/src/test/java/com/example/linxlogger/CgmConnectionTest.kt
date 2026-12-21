@@ -102,7 +102,8 @@ class CgmConnectionTest {
     private val scheduler = FakeScheduler(sessionStart.epochMillis + 11_780 * 60_000L)
     private val env = FakeEnv()
     private val pollLock = FakeWakeLock()
-    private val conn = CgmConnection(env, scheduler, FakeWakeLock(), pollLock, EventLog(logcat = false),
+    private val eventLog = EventLog(logcat = false)
+    private val conn = CgmConnection(env, scheduler, FakeWakeLock(), pollLock, eventLog,
         ReconnectBackoff(random = Random(1)))
     private val stored = mutableListOf<CgmRecord>()
 
@@ -233,6 +234,85 @@ class CgmConnectionTest {
         assertEquals(2, c.racpWrites.size)
     }
 
+    // ── Presence check every 10 min (2026-12-21) ─────────────────────────
+
+    private fun setUp(c: FakeClient) {
+        c.events.onConnected(c)
+        c.events.onServicesDiscovered(c, true, 0)
+        c.events.onRead(c, BleConstants.CGM_SESSION_START, sessionStartBytes, 0)
+        c.events.onRead(c, BleConstants.CGM_SESSION_RUN_TIME, runTimeBytes, 0)
+        c.events.onRead(c, BleConstants.CGM_STATUS, statusBytes(11_780), 0)
+        scheduler.runPending()
+    }
+
+    private fun tick() = client.events.onChanged(client, BleConstants.LINX_TICK, byteArrayOf(1))
+
+    @Test fun noPresenceCheckBeforeTenMinutes() {
+        connectReady(storedOffset = 11_776)
+        client.events.onChanged(client, BleConstants.RECORD_ACCESS_CP, hex("06 00 01 06"))
+        scheduler.time += CgmConnection.PRESENCE_CHECK_MS - 1
+        tick()
+        assertFalse(client.closed)
+    }
+
+    @Test fun linxAppOnTheLink_rejoinsQuietly() {
+        connectReady(storedOffset = 11_776)
+        val first = client
+        first.events.onChanged(first, BleConstants.RECORD_ACCESS_CP, hex("06 00 01 06"))
+        val shown = mutableListOf<BleState>()
+        val logBefore = eventLog.lines.value.size
+        scheduler.time += CgmConnection.PRESENCE_CHECK_MS
+        tick()
+        assertTrue(first.closed)
+        shown += conn.state.value
+        scheduler.advance(CgmConnection.PRESENCE_WAIT_MS)    // link still up ⇒ the Linx app holds it
+        assertEquals(2, env.clients.size)
+        shown += conn.state.value
+        setUp(client)
+        shown += conn.state.value
+        assertTrue(shown.all { it is BleState.Ready })        // the UI never saw it
+        val added = eventLog.lines.value.drop(logBefore)       // the event log only shows the polls
+        assertTrue(added.toString(), added.none { it.contains("Connected") || it.contains("Services") ||
+            it.contains("CCCD") || it.contains("Setup") || it.contains("Session start") })
+        assertTrue(client.racpWrites.isNotEmpty())            // polling again
+        assertFalse(client.closed)
+    }
+
+    @Test fun linxAppGone_releasesTheLinkAndWaitsForItToReconnect() {
+        connectReady(storedOffset = 11_776)
+        val first = client
+        first.events.onChanged(first, BleConstants.RECORD_ACCESS_CP, hex("06 00 01 06"))
+        scheduler.time += CgmConnection.PRESENCE_CHECK_MS
+        tick()
+        env.linkUp = false                                     // we were the only client
+        scheduler.advance(CgmConnection.PRESENCE_WAIT_MS)
+        assertTrue(conn.state.value is BleState.WaitingForSensor)
+        assertTrue(eventLog.lines.value.last().contains("released it"))
+        scheduler.advance(10 * 60_000L)                        // fallback checks never make the link
+        assertEquals(1, env.clients.size)
+        env.linkUp = true                                      // the Linx app found the sensor
+        env.events!!.onLinkUp(mac)
+        scheduler.advance(CgmConnection.JOIN_DELAY_MS)
+        assertEquals(2, env.clients.size)
+        setUp(client)
+        assertTrue(conn.state.value is BleState.Ready)
+    }
+
+    @Test fun presenceCheckRunsRightAfterAnRacpRound() {
+        connectReady(storedOffset = 11_776)
+        scheduler.time += CgmConnection.PRESENCE_CHECK_MS
+        assertFalse(client.closed)
+        client.events.onChanged(client, BleConstants.RECORD_ACCESS_CP, hex("06 00 01 06"))   // round ends
+        assertTrue(client.closed)
+    }
+
+    @Test fun noPresenceCheckDuringAnRacpRound() {
+        connectReady(storedOffset = 11_776)                    // first poll still waiting for its answer
+        scheduler.time += CgmConnection.PRESENCE_CHECK_MS
+        tick()
+        assertFalse(client.closed)
+    }
+
     @Test fun badCrcRecordsAreDropped() {
         connectReady(storedOffset = 11_776)
         val broken = measurement11777.copyOf().also { it[9] = 0 }
@@ -339,17 +419,27 @@ class CgmConnectionTest {
 
     @Test fun noRequestsDuringTheWarmUpHourNotEvenOnLinxTicks() {
         val start = connectNewSession(minAgo = 20)
-        val c = client
         assertEquals(BleState.Ready, conn.state.value)
         repeat(30) {
             scheduler.advance(60_000L)
-            c.events.onChanged(c, BleConstants.LINX_TICK, byteArrayOf(1))
+            client.events.onChanged(client, BleConstants.LINX_TICK, byteArrayOf(1))
             conn.onWatchdog()
+            scheduler.advance(CgmConnection.PRESENCE_WAIT_MS)
+            val c = client
+            if (!c.discovered) {          // the 10-min presence check rejoined the Linx app's link
+                c.events.onConnected(c)
+                c.events.onServicesDiscovered(c, true, 0)
+                c.events.onRead(c, BleConstants.CGM_SESSION_START, newStartBytes, 0)
+                c.events.onRead(c, BleConstants.CGM_SESSION_RUN_TIME, runTimeBytes, 0)
+                c.events.onRead(c, BleConstants.CGM_STATUS, statusBytes(50), 0)
+                scheduler.runPending()
+            }
         }
-        assertTrue(c.racpWrites.isEmpty())
+        assertTrue(env.clients.size > 1)
+        assertTrue(env.clients.all { it.racpWrites.isEmpty() })
         assertFalse(pollLock.held)
         scheduler.advance(start + SensorPhase.WARM_UP_MS + CgmPoller.POLL_SLACK_MS - scheduler.time)
-        assertArrayEquals(Racp.reportFrom(1), c.racpWrites.single())
+        assertArrayEquals(Racp.reportFrom(1), client.racpWrites.single())
     }
 
     @Test fun afterTheWarmUpWithoutRecordsOncePerMinute() {

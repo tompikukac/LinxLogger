@@ -19,6 +19,8 @@ class CgmPoller(
     private val sensorMac: () -> String?,
 ) {
     /** Receives every new CRC-valid record with its session and sensor (persisted by the owner). */
+    /** Called when an RACP round has finished (the link is free for a moment). */
+    var onRoundDone: (() -> Unit)? = null
     var recordSink: ((session: SessionStart, sensorMac: String, records: List<CgmRecord>) -> Unit)? = null
 
     /** Looks up the newest stored offset of a session (any thread) — polling waits for it. */
@@ -34,6 +36,8 @@ class CgmPoller(
     private var lookupStartedAt = 0L
     private var deferred = false
     private var busy = false
+    /** An RACP round is running (don't pull the client away under it). */
+    val isBusy get() = busy
     private var received = 0
     private var lastPollStartedAt = 0L
     /** Warm-up end already logged (once per session). */
@@ -268,6 +272,7 @@ class CgmPoller(
             offlineSince = null
         }
         scheduleNext(gotNew = received > 0)
+        onRoundDone?.invoke()
     }
 
     /** The RACP write failed — typically 0xFE "procedure already in progress" (Linx app busy). Retry soon. */

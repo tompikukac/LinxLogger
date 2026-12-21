@@ -77,9 +77,13 @@ class AndroidBluetoothEnvironment(
                 context, stateReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
                 ContextCompat.RECEIVER_NOT_EXPORTED
             )
+            // EXPORTED on purpose: ACL_CONNECTED is sent by the Bluetooth process (uid 1002), not by
+            // system_server, and Android doesn't deliver it to NOT_EXPORTED receivers — ours never
+            // got it from 2026-12-04 to 2026-12-21 (rejoins only via the backoff fallback). It's a
+            // protected broadcast, so no app can fake it.
             ContextCompat.registerReceiver(
                 context, aclReceiver, IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED),
-                ContextCompat.RECEIVER_NOT_EXPORTED
+                ContextCompat.RECEIVER_EXPORTED
             )
             registered = true
         }

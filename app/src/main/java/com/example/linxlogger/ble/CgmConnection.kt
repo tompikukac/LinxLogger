@@ -15,6 +15,16 @@ import kotlinx.coroutines.flow.StateFlow
  * event tells us when it comes up. Every [joinOrWait] arms a fallback check with exponential
  * backoff.
  *
+ * **Step back to check the Linx app is still there** (incident 2026-12-21): the Linx app can close
+ * its own client without the link dropping (seen 16:21, likely one of its restarts). Our client
+ * then kept the link up alone, the sensor stayed silent, and the Linx app scanned in vain for 20+
+ * min while we kept reading. Android shows no app whether another app is connected, and the F003
+ * tick comes from the sensor itself (it kept coming with the Linx app force-stopped), so every
+ * [PRESENCE_CHECK_MS] we close our client for [PRESENCE_WAIT_MS] ([checkLinxPresent]): if the
+ * link is still up, the Linx app holds it ⇒ rejoin quietly (no state change shown, setup logged
+ * to logcat only); if not, the link is free, the sensor advertises again, and we wait for the
+ * Linx app to reconnect like after a link loss.
+ *
  * Read-only: we never write to the CGM Specific Ops Control Point (session start/stop).
  * Pure Kotlin over [BluetoothEnvironment]/[Scheduler]; everything runs on the scheduler thread.
  */
@@ -27,8 +37,11 @@ class CgmConnection(
     private val backoff: ReconnectBackoff = ReconnectBackoff(),
 ) : GattEvents, BluetoothEnvironment.Listener {
 
+    /** The real state the logic runs on. */
     private val _state = MutableStateFlow<BleState>(BleState.Disconnected)
-    val state: StateFlow<BleState> = _state
+    /** What the UI sees: the same, minus the in-between states of a quiet rejoin. */
+    private val _shown = MutableStateFlow<BleState>(BleState.Disconnected)
+    val state: StateFlow<BleState> = _shown
 
     private var client: GattClient? = null
     private var currentMac: String? = null
@@ -47,6 +60,14 @@ class CgmConnection(
 
     private val reconnectTask = Runnable { attemptReconnect() }
 
+    /** When we last (re)joined or checked that the Linx app is on the link. */
+    private var lastPresenceCheckAt = 0L
+    /** Our client is closed for a presence check; [presenceResultTask] decides. */
+    private var checkingPresence = false
+    /** Rejoining after a presence check found the Linx app: show nothing, log to logcat only. */
+    private var quietRejoin = false
+    private val presenceResultTask = Runnable { afterPresenceCheck() }
+
     /** The last 0x2AAA read had no date: the sensor's session isn't started yet. */
     private var startUnset = false
     /** While [BleState.SensorNotStarted]: re-read the session start until the Linx app starts it. */
@@ -54,6 +75,9 @@ class CgmConnection(
 
     init {
         env.setListener(this)
+        // Our timed poll usually starts just before the F003 tick, so the tick finds a round
+        // running — the end of a round is the reliable moment for the presence check.
+        poller.onRoundDone = { if (presenceCheckDue()) checkLinxPresent() }
     }
 
     // ── Public API ───────────────────────────────────────────────────────
@@ -92,6 +116,8 @@ class CgmConnection(
         connectWakeLock.release()
         userDisconnected = true
         scheduler.cancel(reconnectTask)
+        scheduler.cancel(presenceResultTask)
+        checkingPresence = false
         session.cancelEndCheck()
         poller.stop()
         client?.disconnect()
@@ -114,7 +140,7 @@ class CgmConnection(
     /** Doze-safe watchdog (~every 5 min): kick stalled polling or reconnecting. */
     fun onWatchdog() {
         when (_state.value) {
-            is BleState.Ready -> poller.onWatchdog()
+            is BleState.Ready -> if (presenceCheckDue()) checkLinxPresent() else poller.onWatchdog()
             is BleState.SensorNotStarted -> checkSessionStarted()
             is BleState.WaitingForSensor, is BleState.Connecting,
             is BleState.DiscoveringServices, is BleState.Connected -> attemptReconnect()
@@ -155,8 +181,8 @@ class CgmConnection(
     private fun attemptReconnect() {
         val mac = currentMac ?: return
         val st = _state.value
-        if (userDisconnected || st is BleState.Ready || st is BleState.SensorNotStarted || st is BleState.SessionEnded ||
-            st is BleState.BluetoothOff || st is BleState.Error
+        if (userDisconnected || checkingPresence || st is BleState.Ready || st is BleState.SensorNotStarted ||
+            st is BleState.SessionEnded || st is BleState.BluetoothOff || st is BleState.Error
         ) return
         if (session.isOver()) return endSession(session.classify())
         if (env.isLinkUp(mac)) log.add("Not connected — joining the sensor link (attempt #${backoff.attempt})")
@@ -177,8 +203,48 @@ class CgmConnection(
             return
         }
         updateState(BleState.Ready)
+        quietRejoin = false
+        lastPresenceCheckAt = scheduler.now()
         poller.start()
     }
+
+    // ── Is the Linx app still on the link? (after an RACP round, on a tick or from the watchdog) ───────────────────────────────
+
+    private fun presenceCheckDue() = _state.value is BleState.Ready && !checkingPresence &&
+        !poller.isBusy && scheduler.now() - lastPresenceCheckAt >= PRESENCE_CHECK_MS
+
+    /** Let go of the link for a moment: only another client (the Linx app) can keep it up. */
+    private fun checkLinxPresent() {
+        log.debug("Presence check: closing our client to see if the Linx app holds the link")
+        connectWakeLock.acquire(CONNECT_WAKE_LOCK_MAX_MS)
+        poller.stop()
+        lastPresenceCheckAt = scheduler.now()
+        checkingPresence = true
+        quietRejoin = true
+        closeClient()
+        updateState(BleState.Connecting)          // hidden while quiet
+        scheduler.postDelayed(presenceResultTask, PRESENCE_WAIT_MS)
+    }
+
+    private fun afterPresenceCheck() {
+        checkingPresence = false
+        val mac = currentMac ?: return
+        if (userDisconnected || client != null || _state.value !is BleState.Connecting) return
+        if (env.isLinkUp(mac)) {
+            log.debug("Presence check: the Linx app is on the link — rejoining")
+            joinOrWait(mac)
+        } else {
+            quietRejoin = false
+            log.add("The Linx app was no longer on the sensor link — released it so the Linx app can reconnect")
+            if (poller.offlineSince == null) poller.offlineSince = lastPresenceCheckAt
+            connectWakeLock.release()
+            updateState(BleState.WaitingForSensor(backoff.attempt))
+            scheduleReconnect()
+        }
+    }
+
+    /** Event-log line, or logcat only during a quiet rejoin (every 10 min — would flood the log). */
+    private fun info(message: String) = if (quietRejoin) log.debug(message) else log.add(message)
 
     /** Re-read the session start (and run time / status, also unset before the start). */
     private fun checkSessionStarted() {
@@ -258,6 +324,7 @@ class CgmConnection(
 
     /** The link to our sensor came up (made by the Linx app) — join it. */
     override fun onLinkUp(mac: String) {
+        log.debug("Link up: …${mac.takeLast(5)}")
         val ours = currentMac ?: return
         if (!mac.equals(ours, ignoreCase = true)) return
         // Keep the CPU awake until we've joined; let the Linx app finish its own setup first.
@@ -276,7 +343,7 @@ class CgmConnection(
     override fun onConnected(client: GattClient) {
         if (client !== this.client) return
         connectWakeLock.acquire(CONNECT_WAKE_LOCK_MAX_MS)
-        log.add("Connected — discovering services…")
+        info("Connected — discovering services…")
         updateState(BleState.DiscoveringServices)
         client.discoverServices()
     }
@@ -293,7 +360,7 @@ class CgmConnection(
             log.add("Service discovery failed (status=$status) — will retry")
             return
         }
-        log.add("Services discovered")
+        info("Services discovered")
         updateState(BleState.Connected)
         if (!client.hasService()) return updateState(BleState.Error("CGM service (0x181F) not found"))
 
@@ -315,7 +382,7 @@ class CgmConnection(
         // 3. Ready → start polling.
         client.afterPending {
             if (client !== this.client) return@afterPending
-            log.add("Setup complete ✓")
+            info("Setup complete ✓")
             onReady()
         }
     }
@@ -353,7 +420,7 @@ class CgmConnection(
 
     override fun onNotificationsEnabled(client: GattClient, uuid: String, success: Boolean, status: Int) {
         if (client !== this.client) return
-        log.add(if (success) "CCCD ${shortUuid(uuid)} enabled ✓" else "✗ CCCD ${shortUuid(uuid)} failed (status=$status)")
+        info(if (success) "CCCD ${shortUuid(uuid)} enabled ✓" else "✗ CCCD ${shortUuid(uuid)} failed (status=$status)")
     }
 
     override fun onChanged(client: GattClient, uuid: String, value: ByteArray) {
@@ -362,7 +429,7 @@ class CgmConnection(
             when (uuid) {
                 BleConstants.CGM_MEASUREMENT -> poller.onMeasurement(value)
                 BleConstants.RECORD_ACCESS_CP -> poller.onRacpResponse(value)
-                BleConstants.LINX_TICK -> poller.onTick()
+                BleConstants.LINX_TICK -> if (presenceCheckDue()) checkLinxPresent() else poller.onTick()
                 else -> log.debug("⇐ ${shortUuid(uuid)}: ${value.toHex()}")
             }
         } catch (e: RuntimeException) {
@@ -383,7 +450,7 @@ class CgmConnection(
             log.add("New sensor session detected")
             poller.onNewSession()
         }
-        log.add("Session start: ${java.util.Date(s.epochMillis)}")
+        info("Session start: ${java.util.Date(s.epochMillis)}")
         poller.onSessionStart(s)
         if (_state.value is BleState.SensorNotStarted) {
             log.add("Sensor session started — warming up")
@@ -403,6 +470,10 @@ class CgmConnection(
     private fun updateState(state: BleState) {
         log.debug("State → $state")
         _state.value = state
+        val inBetween = state is BleState.Connecting || state is BleState.DiscoveringServices || state is BleState.Connected
+        if (quietRejoin && inBetween) return
+        if (state !is BleState.Ready) quietRejoin = false
+        _shown.value = state
     }
 
     private fun shortUuid(uuid: String) = java.util.UUID.fromString(uuid).short()
@@ -417,5 +488,9 @@ class CgmConnection(
         const val CONNECT_WAKE_LOCK_MAX_MS = 20_000L
         /** Re-read the session start this often while the sensor isn't started. */
         const val START_CHECK_MS = 30_000L
+        /** How often we step back to check the Linx app still holds the link (user, 2026-12-21). */
+        const val PRESENCE_CHECK_MS = 10 * 60_000L
+        /** How long our client stays closed before we look whether the link is still up. */
+        const val PRESENCE_WAIT_MS = 2_000L
     }
 }

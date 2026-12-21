@@ -66,6 +66,7 @@ The official Linx app keeps working exactly as before: LinxLogger only reads, ne
 - ✅ **Watchdog** — wakes the app every ~5 minutes; restarts monitoring if Android killed the app.
 - ✅ **Starts by itself** after an app update and after a phone reboot.
 - 🧪 **Reconnects without getting in the Linx app's way** — after a signal drop LinxLogger waits until the Linx app has reconnected to the sensor, then joins within seconds. It never reconnects on its own, so the Linx app can't be locked out (this happened once and is fixed).
+- ✅ **Makes room if the Linx app drops out** — every 10 minutes LinxLogger lets go of the sensor for a moment to check the Linx app is still connected. If it isn't, LinxLogger stays off the sensor so the Linx app can find it again, then rejoins. (Once the Linx app lost its connection while LinxLogger kept the sensor busy, and couldn't reconnect for over 20 minutes.)
 - 🧪 **Bluetooth off/on** — waits and reconnects when Bluetooth comes back.
 - ✅ **Sensor end detection** — recognises an expired or stopped session and asks for a new sensor instead of retrying forever (verified when a sensor's 15 days ran out).
 

@@ -144,5 +144,10 @@ Collects **every test that is still open** across the milestones and T1–T6, as
 | 2026-12-10 | New sensor: no readings 45 min after the warm-up | ❌ the sensor answers RACP "≥ 0" with "no records" although it held 104 records (diagnostic `04 01` / `01 01`) ⇒ fixed: never ask below offset 1; all readings from minute 60 on stored, live polling normal; values match the Linx app (user, 2026-12-10) |
 | 2026-12-12 | M20b-1 test alert via Galaxy Wearable forwarding | ❌ never reached the watch: Galaxy Wearable classifies LinxLogger `option:IGNORE` (watch app with the same package installed) ⇒ rebuilt: alerts go to the watch app over the Data Layer |
 | 2026-12-12 | M20b-1 "Send test alert to watch" (Data Layer, watch app v2) | ✅ arrived on the Galaxy Watch 4 |
+| 2026-12-21 | Linx app force-stopped 4½ min while we were connected (tick-silence fix) | ❌ F003 ticks kept coming every minute, our client kept the link, the Linx app couldn't reconnect; after stopping our app it reconnected within ~15 s ⇒ replaced by the 10-min presence check |
+| 2026-12-21 | 10-min presence check, Linx app connected (17:50) | ✅ closed 2 s, link still up ⇒ quiet rejoin in ~4 s, UI stayed Ready, readings continued |
+| 2026-12-21 | 10-min presence check, Linx app force-stopped (18:46) | ✅ next check 18:55:50: link not listed ⇒ released, no GATT client left; Linx app restarted 18:56:08, reconnected, we joined (Ready 18:56:41), both connected, readings continued |
+| 2026-12-21 | Link-up broadcast (`ACL_CONNECTED`) at the Linx app's reconnect | ❌ never delivered to our receiver (NOT_EXPORTED); joined 25 s later via the fallback ⇒ receiver now EXPORTED |
+| 2026-12-21 | Re-test with the EXPORTED receiver (Linx app force-stopped 19:08) | ✅ released 19:11:51, Linx app restarted 19:11:58 and reconnected 19:12:03, broadcast arrived 0.14 s later, joined 2 s after it, Ready 19:12:05.9 |
 | — | Join-only: next real signal drop | ⏳ expect: Linx app reconnects first, we join ~2 s later |
 

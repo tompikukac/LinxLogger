@@ -125,7 +125,7 @@ LinxLogger/
 │           ├── DeviceSelectionTest.kt # auto-selection rules
 │           ├── IdlePolicyTest.kt  # M17 pause threshold, states that never pause, resume with a new / still-running sensor
 │           ├── ReliabilityTest.kt     # backoff + loss classification
-│           ├── CgmConnectionTest.kt   # M14/T4 with fakes: join-only (no client while the link is down, join 2 s after link-up, other devices ignored), setup → Ready, backfill/resume offsets, only RACP written (never 0x2AAC), record clock, empty/busy retries, F003 tick gap, CRC drop + re-request of a broken record inside an answer, link loss, 133, stale callbacks, session end/stopped, Bluetooth off/on, user disconnect
+│           ├── CgmConnectionTest.kt   # M14/T4 with fakes: join-only (no client while the link is down, join 2 s after link-up, other devices ignored), setup → Ready, backfill/resume offsets, only RACP written (never 0x2AAC), record clock, empty/busy retries, F003 tick gap, 10-min presence check (quiet rejoin / release / not during an RACP round), CRC drop + re-request of a broken record inside an answer, link loss, 133, stale callbacks, session end/stopped, Bluetooth off/on, user disconnect
 │           ├── RacpTest.kt / GattOpQueueTest.kt # RACP encoding; op queue order, skip, wait, clear
 │           ├── SettingsSummaryTest.kt # Settings menu summaries
 │           ├── ChartMathTest.kt       # chart axes, gaps, range runs, DST ticks, midnights (DST days), downsampling
