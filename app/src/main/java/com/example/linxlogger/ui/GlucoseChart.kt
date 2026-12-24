@@ -297,9 +297,10 @@ fun GlucoseChart(
                     }
                     drawPath(path, color, style = stroke)
                 }
-                // Zoomed in (≤ 3 h): every reading as a dot.
+                // Zoomed in (≤ 3 h): every reading as a small dot on the line (1.5 dp since
+                // 2026-12-24, option 3 — 3 dp dots merged into a thick beaded line).
                 if (showDots) for ((t, v) in points) {
-                    drawCircle(lineColor(GlucoseRange.of(v)), radius = 3.dp.toPx(), center = Offset(x(t), y(v)))
+                    drawCircle(lineColor(GlucoseRange.of(v)), radius = 1.5.dp.toPx(), center = Offset(x(t), y(v)))
                 }
                 // Latest reading highlighted in its range colour.
                 all.lastOrNull()?.let { (t, v) ->
