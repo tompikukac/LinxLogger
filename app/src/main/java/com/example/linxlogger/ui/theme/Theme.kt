@@ -1,8 +1,11 @@
 package com.example.linxlogger.ui.theme
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 
 /**
  * Fixed dark "Muted Wine" scheme — always dark, no wallpaper-based dynamic colour,
@@ -41,6 +44,11 @@ private val MutedWine = darkColorScheme(
 )
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 fun LinxLoggerTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = MutedWine, typography = Typography, content = content)
+    // No stretch / glow when scrolling past the top or bottom (user, 2026-12-24): in other apps that pull
+    // means "refresh", which this app doesn't offer (readings arrive by themselves every minute).
+    CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
+        MaterialTheme(colorScheme = MutedWine, typography = Typography, content = content)
+    }
 }
