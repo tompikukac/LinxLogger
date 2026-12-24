@@ -8,6 +8,12 @@ data class ChartViewport(val spanMs: Long, val endMs: Long? = null) {
     val isLive: Boolean get() = endMs == null
     fun end(nowMs: Long): Long = endMs ?: nowMs
     fun start(nowMs: Long): Long = end(nowMs) - spanMs
+    /**
+     * Room drawn right of [end] for the glucose forecast (design B, 2026-12-24): a fifth of the span,
+     * at most 30 min. Always there (live or not), so the chart doesn't jump when the forecast comes
+     * and goes; scrolled back, it shows the readings after [end].
+     */
+    val aheadMs: Long get() = minOf(spanMs / 5, 30 * 60_000L)
 
     companion object {
         const val HOUR_MS = 3_600_000L

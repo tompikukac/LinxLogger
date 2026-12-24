@@ -63,6 +63,11 @@ val LineHigh = Color(0xFFE89A9A)       // red
 val LineVeryHigh = Color(0xFFFF4D55)   // alarming red
 
 // Variability tab: CV traffic light (green < 36 % · yellow 36–40 % · red > 40 %), 2026-12-06.
+// Glucose forecast on the chart (design B, 2026-12-24): dashed line + widening band, neutral so it
+// never reads as one of the range colours.
+val ForecastLine = Color(0xFFE9E2E5)
+val ForecastBand = Color(0x2EADA2A8)   // TextSecondary at 18 %
+
 val CvGood = Color(0xFF7DBF7A)
 val CvBorderline = Color(0xFFE8D58C)
 val CvHigh = Color(0xFFF0646C)

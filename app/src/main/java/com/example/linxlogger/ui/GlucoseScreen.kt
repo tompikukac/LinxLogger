@@ -149,7 +149,8 @@ private fun WindowStatsRow(readings: List<GlucoseReading>, older: List<Pair<Long
     // Same "now" as the chart: moves on with each new reading (a live window then follows it).
     val nowMs = remember(readings) { maxOf(System.currentTimeMillis(), readings.lastOrNull()?.epochMillis ?: 0L) }
     val start = viewport.start(nowMs)
-    val end = viewport.end(nowMs)
+    // What the chart draws, up to now (scrolled back, the forecast strip shows readings after the end).
+    val end = minOf(viewport.end(nowMs) + viewport.aheadMs, nowMs)
     val stats = remember(all, start, end) { ChartMath.windowStats(all, start, end) }
     val label = remember(start, end, viewport) {
         ChartMath.windowLabel(start, end, viewport.isLive, ChartViewport.activePreset(viewport), TimeZone.getDefault(), Locale.getDefault())

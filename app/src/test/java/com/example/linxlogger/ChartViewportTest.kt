@@ -13,6 +13,13 @@ import java.util.TimeZone
 class ChartViewportTest {
     private val now = 1_765_000_000_000L
 
+    @Test fun forecastStripIsAFifthOfTheSpanAtMost30Min() {
+        assertEquals(12 * 60_000L, ChartViewport(HOUR_MS).aheadMs)
+        assertEquals(24 * 60_000L, ChartViewport(2 * HOUR_MS).aheadMs)
+        assertEquals(30 * 60_000L, ChartViewport(3 * HOUR_MS).aheadMs)
+        assertEquals(30 * 60_000L, ChartViewport(24 * HOUR_MS, 1_000L).aheadMs)
+    }
+
     @Test fun presetsAreLiveAndHighlighted() {
         for (h in listOf(2, 8, 24, 168, 336)) {
             val vp = ChartViewport.preset(h)

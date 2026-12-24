@@ -72,6 +72,7 @@ LinxLogger/
 │       │       │   ├── Agp.kt             # pure: 96 local 15-min slots, 5/25/50/75/95th percentiles (≥ 5 readings, circular ±30 min smoothing), TirBand (5 consensus bands on the displayed value), covered days, mean/CV/GMI
 │       │       │   ├── SensorTimeLeft.kt  # pure: one-line time left on the glucose card (≥ 24 h "N days left" rounded UP like the Linx app — 3 d 21 h = 4 days, < 24 h "N hrs left" / < 1 h "N min left" = urgent → bold, "Sensor ended"); from `SessionInfo.endsAtMillis`, 30 s ticker in `GlucoseCard`
 │       │       │   ├── GlucoseDelta.kt    # pure: 15-min change = displayed latest − displayed reading closest to 15 min earlier (13–17 min), null if missing/severe; DeltaBand (user spec: stable ±0.5, changing ≤ +1.5 / ≥ −1.0, fast ≤ +2.5 / ≥ −1.5, very fast beyond; boundary → calmer band, compared in tenths)
+│       │       │   ├── GlucoseForecast.kt # pure: 30-min forecast (design B) — least-squares parabola over the last 20 min; slowing ⇒ runs to its turning point (expected peak/low) and stays flat, else the current slope as a straight line; band = fit RMS (≥ 0.1) + 0.03/min; null without ≥ 12 readings, gap ≤ 5 min, latest ≤ 5 min old, no fault, RMS ≤ 0.35; clamped 2.2–22.2
 │       │       │   └── Averages.kt        # pure: 24 h / overnight mean, ≥ 70 % coverage, severe excluded, last completed 03–07 window (DST-safe)
 │       │       ├── power/
 │       │       │   ├── PowerAdvice.kt         # pure: vendor detection + steps
@@ -129,7 +130,7 @@ LinxLogger/
 │           ├── RacpTest.kt / GattOpQueueTest.kt # RACP encoding; op queue order, skip, wait, clear
 │           ├── SettingsSummaryTest.kt # Settings menu summaries
 │           ├── ChartMathTest.kt       # chart axes, gaps, range runs, DST ticks, midnights (DST days), downsampling
-│           ├── ChartViewportTest.kt   # presets + labels, live zoom, clamping to 1 h – 14 d, pan, focus zoom, tick steps
+│           ├── ChartViewportTest.kt   # presets + labels, forecast strip (span/5, ≤ 30 min), live zoom, clamping to 1 h – 14 d, pan, focus zoom, tick steps
 │           ├── GlucoseRangeTest.kt    # range boundaries on the displayed value
 │           ├── NotificationContentTest.kt # notification text
 │           ├── PowerAdviceTest.kt     # vendor detection + battery steps
@@ -138,6 +139,7 @@ LinxLogger/
 │           ├── AveragesTest.kt        # averages, coverage, severe exclusion, night window incl. DST
 │           ├── SensorTimeLeftTest.kt # wording per range, urgency, ended, unknown end
 │           ├── GlucoseDeltaTest.kt # change bands + float noise, displayed-value difference, 13–17 min window, severe, signed text
+│           ├── GlucoseForecastTest.kt # exact parabola fit, straight-line rise, levelling off at a peak / low, speeding-up fall keeps today's slope, a bend not yet slowing, 2.2 floor, believability limits
 │           ├── DailyTirTest.kt        # band counts on the displayed value, per-day bars + totals + coverage, severe excluded, aggregate TIR counts merge (unknown stays unknown)
 │           ├── AgpTest.kt             # percentiles, consensus bands, local slots, flat/spread profiles, severe + thin slots, period window
 │           ├── VariabilityTest.kt     # moments/merge, CV + GMI traffic lights on the displayed value, period coverage + GMI, week comparison, daily/rolling trend + 14-day mean, monthly GMI, DST day, retention Σ²

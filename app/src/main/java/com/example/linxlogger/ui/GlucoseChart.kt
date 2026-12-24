@@ -50,6 +50,13 @@ import com.example.linxlogger.ui.theme.Card
 import com.example.linxlogger.ui.theme.CardHigh
 import com.example.linxlogger.ui.theme.Mauve
 import com.example.linxlogger.ui.theme.OnMauve
+import com.example.linxlogger.ui.theme.Outline
+import com.example.linxlogger.ui.theme.ForecastBand
+import com.example.linxlogger.ui.theme.ForecastLine
+import com.example.linxlogger.stats.DeltaPoint
+import com.example.linxlogger.stats.GlucoseForecast
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.delay
 import com.example.linxlogger.notes.NoteRow
 import com.example.linxlogger.notes.NoteCategory
 import androidx.compose.ui.graphics.ColorFilter
@@ -114,6 +121,19 @@ fun GlucoseChart(
     val endMs = viewport.end(nowMs)
     val startMs = viewport.start(nowMs)
     val spanMs = viewport.spanMs
+    // Drawn window: the viewport plus the forecast strip on the right.
+    val drawEndMs = endMs + viewport.aheadMs
+    val drawSpanMs = spanMs + viewport.aheadMs
+    // Re-checked every 30 s, so a forecast disappears once the latest reading gets old.
+    val clockMs by produceState(System.currentTimeMillis()) {
+        while (true) { delay(30_000L); value = System.currentTimeMillis() }
+    }
+    val forecast = remember(readings, clockMs / 30_000L) {
+        GlucoseForecast.of(
+            readings.takeLast(40).map { DeltaPoint(it.epochMillis, it.mmol, it.record.annunciation.isSevere) },
+            System.currentTimeMillis(),
+        )
+    }
     val all = remember(readings, older) { ChartMath.merge(readings.map { it.epochMillis to it.mmol }, older) }
     // Y axis over the last day (or the whole multi-day window), so it doesn't jump while zooming /
     // moving within a day, and an old high from last week doesn't squeeze today's 24 h view.
@@ -137,10 +157,12 @@ fun GlucoseChart(
     val currentAll by rememberUpdatedState(all)
     val currentStart by rememberUpdatedState(startMs)
     val currentSpan by rememberUpdatedState(spanMs)
+    val currentDrawSpan by rememberUpdatedState(drawSpanMs)
     // Tapped reading (its time); follows the line while dragging/zooming, hidden when out of view.
     var selectedMs by remember { mutableStateOf<Long?>(null) }
     val selected = selectedMs?.let { ChartMath.nearest(all, it, 0) }?.takeIf { it.first in startMs..endMs }
     val popupStyle = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold)
+    val forecastStyle = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ForecastLine)
     val popupTimeStyle = TextStyle(fontSize = 11.sp)
     val markerColor = MaterialTheme.colorScheme.onSurface
     // Notes: the open marker (its notes' ids) and where things were drawn last, for the taps.
@@ -182,11 +204,12 @@ fun GlucoseChart(
                             openNotes = emptySet()
                             val left = PLOT_LEFT_DP.dp.toPx()
                             val plotW = (size.width - left - PLOT_RIGHT_DP.dp.toPx()).coerceAtLeast(1f)
-                            val frac = (pos.x - left) / plotW
+                            // PLOT_LEFT_DP already includes the padding: measure from the raw tap.
+                            val frac = (tap.x - left) / plotW
                             val hit = if (frac !in 0f..1f) null else {
-                                val t = currentStart + (frac * currentSpan).toLong()
+                                val t = currentStart + (frac * currentDrawSpan).toLong()
                                 // Within ~24 dp of the finger, at least 1½ min (one reading either side).
-                                val tolerance = maxOf((24.dp.toPx() / plotW * currentSpan).toLong(), 90_000L)
+                                val tolerance = maxOf((24.dp.toPx() / plotW * currentDrawSpan).toLong(), 90_000L)
                                 ChartMath.nearest(currentAll, t, tolerance)
                             }
                             selectedMs = if (hit == null || hit.first == selectedMs) null else hit.first
@@ -209,6 +232,8 @@ fun GlucoseChart(
                             if (mode == -1) continue
                             if (event.changes.count { it.pressed } >= 2) mode = 2
                             val plotW = (size.width - left - right).coerceAtLeast(1f)
+                            // The plot shows the span plus the forecast strip: screen share → share of the span.
+                            val perSpan = currentDrawSpan.toDouble() / currentSpan
                             when (mode) {
                                 0 -> {
                                     drag += event.calculatePan()
@@ -217,14 +242,14 @@ fun GlucoseChart(
                                 }
                                 1 -> {
                                     val dx = event.calculatePan().x
-                                    change(ChartViewport.transform(currentViewport, 1.0, 0.5, (-dx / plotW).toDouble(), currentNow))
+                                    change(ChartViewport.transform(currentViewport, 1.0, 0.5, -dx / plotW * perSpan, currentNow))
                                     event.changes.forEach { if (it.positionChanged()) it.consume() }
                                 }
                                 2 -> {
                                     val zoom = event.calculateZoom().toDouble()
                                     val pan = event.calculatePan().x
-                                    val focus = ((event.calculateCentroid(useCurrent = true).x - left) / plotW).coerceIn(0f, 1f)
-                                    change(ChartViewport.transform(currentViewport, zoom, focus.toDouble(), (-pan / plotW).toDouble(), currentNow))
+                                    val focus = ((event.calculateCentroid(useCurrent = true).x - left) / plotW * perSpan).coerceIn(0.0, 1.0)
+                                    change(ChartViewport.transform(currentViewport, zoom, focus, -pan / plotW * perSpan, currentNow))
                                     event.changes.forEach { if (it.positionChanged()) it.consume() }
                                 }
                             }
@@ -237,7 +262,7 @@ fun GlucoseChart(
             val bottomGutter = 18.dp.toPx()
             val plotW = size.width - leftGutter
             val plotH = size.height - bottomGutter
-            fun x(t: Long) = leftGutter + (t - startMs).toFloat() / spanMs * plotW
+            fun x(t: Long) = leftGutter + (t - startMs).toFloat() / drawSpanMs * plotW
             fun y(v: Double) = ((yHi - v) / (yHi - yLo)).toFloat() * plotH
 
             // Target range: tight range 3.9–7.8 stronger, 7.8–10.0 lighter.
@@ -263,7 +288,7 @@ fun GlucoseChart(
             // Vertical grid + time labels (step depends on the window); a label that would be cut
             // off at the edges or overlap its neighbour is left out (its grid line stays).
             var lastLabelRight = Float.NEGATIVE_INFINITY
-            for (t in ChartMath.timeTicksMinutes(startMs, endMs, ChartViewport.tickStepMinutes(spanMs))) {
+            for (t in ChartMath.timeTicksMinutes(startMs, drawEndMs, ChartViewport.tickStepMinutes(spanMs))) {
                 val xx = x(t)
                 drawLine(gridColor, Offset(xx, 0f), Offset(xx, plotH), strokeWidth = 1f)
                 // Whole-day steps: the day's name in the middle of the day (weekday up to 8 days, else date).
@@ -301,6 +326,37 @@ fun GlucoseChart(
                 // 2026-12-24, option 3 — 3 dp dots merged into a thick beaded line).
                 if (showDots) for ((t, v) in points) {
                     drawCircle(lineColor(GlucoseRange.of(v)), radius = 1.5.dp.toPx(), center = Offset(x(t), y(v)))
+                }
+                // Forecast (design B): "now" line, then the next 30 min as a dashed line in a widening band.
+                if (viewport.isLive) {
+                    val nx = x(nowMs)
+                    drawLine(Outline, Offset(nx, 0f), Offset(nx, plotH), strokeWidth = 1.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 3.dp.toPx())))
+                }
+                forecast?.let { f ->
+                    val band = Path().apply {
+                        moveTo(x(f[0].epochMillis), y(f[0].mmol + f[0].spread))
+                        for (p in f.drop(1)) lineTo(x(p.epochMillis), y(p.mmol + p.spread))
+                        for (p in f.asReversed()) lineTo(x(p.epochMillis), y(p.mmol - p.spread))
+                        close()
+                    }
+                    drawPath(band, ForecastBand)
+                    val line = Path().apply {
+                        moveTo(x(f[0].epochMillis), y(f[0].mmol))
+                        for (p in f.drop(1)) lineTo(x(p.epochMillis), y(p.mmol))
+                    }
+                    drawPath(line, ForecastLine, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 5.dp.toPx()))))
+                    // "≈ 10.6 at 14:45" for the last minute in view, zoomed in to 8 h or less.
+                    val shown = f.lastOrNull { it.epochMillis <= drawEndMs }
+                    if (shown != null && spanMs <= 8 * ChartViewport.HOUR_MS && shown.epochMillis - f[0].epochMillis >= 10 * 60_000L) {
+                        val label = textMeasurer.measure("≈ %.1f at %s".format(shown.mmol, timeFmt.format(Date(shown.epochMillis))), forecastStyle)
+                        val rising = shown.mmol >= f[0].mmol
+                        val gap = 6.dp.toPx()
+                        val ly = (if (rising) y(shown.mmol + shown.spread) - gap - label.size.height else y(shown.mmol - shown.spread) + gap)
+                            .coerceIn(0f, plotH - label.size.height)
+                        drawText(label, topLeft = Offset(size.width - label.size.width - 2.dp.toPx(), ly))
+                    }
                 }
                 // Latest reading highlighted in its range colour.
                 all.lastOrNull()?.let { (t, v) ->
