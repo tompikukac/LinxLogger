@@ -86,7 +86,7 @@ private const val PLOT_RIGHT_DP = 12
  * reset — vertical drags are left to the page's scrolling. A tap (no movement) shows the reading
  * closest in time in a small popup; tapping it again, into a gap or double-tapping hides it.
  * Notes (2026-12-17, sketches 1–4): a round "+" next to that popup adds a note at the reading's time
- * ([onAddNote]); each note is a marker at the top with a dashed line (close ones share a marker with a count),
+ * ([onAddNote]); each note is a marker under the plot with a dashed line (close ones share a marker with a count),
  * a tap on it shows the note(s), a tap on a note opens it ([onEditNote]).
  */
 @Composable
@@ -197,7 +197,7 @@ fun GlucoseChart(
                             hits.rows.firstOrNull { it.first.contains(pos) }?.let { (_, row) ->
                                 openNotes = emptySet(); editNote(row); return@detectTapGestures
                             }
-                            hits.markers.firstOrNull { (x, _) -> abs(pos.x - x) <= 16.dp.toPx() && pos.y <= 30.dp.toPx() }?.let { (_, ids) ->
+                            hits.markers.firstOrNull { (x, _) -> abs(pos.x - x) <= 16.dp.toPx() && abs(pos.y - hits.markerY) <= 16.dp.toPx() }?.let { (_, ids) ->
                                 openNotes = if (openNotes == ids) emptySet() else ids
                                 selectedMs = null; return@detectTapGestures
                             }
@@ -260,8 +260,12 @@ fun GlucoseChart(
         ) {
             val leftGutter = 28.dp.toPx()
             val bottomGutter = 18.dp.toPx()
+            // Note markers get a row of their own between the plot and the time labels (2026-12-24: at the top
+            // the full-screen range buttons covered them; inside the plot they would hide low readings).
+            // Only once there are notes at all, so the plot doesn't change height as you scroll.
+            val noteRow = if (notes.isNotEmpty()) NOTE_ROW_DP.dp.toPx() else 0f
             val plotW = size.width - leftGutter
-            val plotH = size.height - bottomGutter
+            val plotH = size.height - bottomGutter - noteRow
             fun x(t: Long) = leftGutter + (t - startMs).toFloat() / drawSpanMs * plotW
             fun y(v: Double) = ((yHi - v) / (yHi - yLo)).toFloat() * plotH
 
@@ -303,7 +307,7 @@ fun GlucoseChart(
                 val fits = lx >= leftGutter - 4.dp.toPx() && lx + label.size.width <= size.width &&
                     lx >= lastLabelRight + 4.dp.toPx()
                 if (!fits) continue
-                drawText(label, topLeft = Offset(lx, plotH + 3.dp.toPx()))
+                drawText(label, topLeft = Offset(lx, plotH + noteRow + 3.dp.toPx()))
                 lastLabelRight = lx + label.size.width
             }
 
@@ -397,7 +401,7 @@ fun GlucoseChart(
 
             // Tapped reading: marker line + ring, popup with value and time above the point
             // (below it when there's no room), kept inside the chart.
-            // Notes: a marker at the top with a dashed line; close ones (< 18 dp apart) share one, with a count.
+            // Notes: a marker under the plot with a dashed line up; close ones (< 18 dp apart) share one, with a count.
             hits.markers = emptyList(); hits.rows = emptyList(); hits.plus = null
             val visibleNotes = notes.filter { it.note.epochMillis in startMs..endMs }.sortedBy { it.note.epochMillis }
             val groups = mutableListOf<MutableList<NoteRow>>()
@@ -405,10 +409,11 @@ fun GlucoseChart(
                 val last = groups.lastOrNull()
                 if (last != null && x(n.note.epochMillis) - x(last.first().note.epochMillis) < 18.dp.toPx()) last += n else groups += mutableListOf(n)
             }
-            val markerY = 11.dp.toPx()
+            val markerY = plotH + noteRow / 2f
+            hits.markerY = markerY
             for (g in groups) {
                 val mx = g.sumOf { x(it.note.epochMillis).toDouble() }.toFloat() / g.size
-                drawLine(Mauve.copy(alpha = 0.55f), Offset(mx, markerY + 10.dp.toPx()), Offset(mx, plotH), strokeWidth = 1.dp.toPx(),
+                drawLine(Mauve.copy(alpha = 0.55f), Offset(mx, 0f), Offset(mx, markerY - 10.dp.toPx()), strokeWidth = 1.dp.toPx(),
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
                 drawCircle(Mauve, radius = 10.dp.toPx(), center = Offset(mx, markerY))
                 if (g.size == 1) {
@@ -441,7 +446,7 @@ fun GlucoseChart(
                     gap * (measured.size - 1) + 2 * pad + (more?.let { it.size.height + gap } ?: 0f)
                 val mx = hits.markers.first { it.second == openNotes }.first
                 val bx = (mx - w / 2).coerceIn(leftGutter, size.width - w)
-                val by = markerY + 16.dp.toPx()
+                val by = (markerY - 16.dp.toPx() - h).coerceAtLeast(0f)   // above its marker
                 drawRoundRect(CardHigh, Offset(bx, by), Size(w, h), CornerRadius(8.dp.toPx()))
                 drawRoundRect(Mauve, Offset(bx, by), Size(w, h), CornerRadius(8.dp.toPx()), style = Stroke(1.dp.toPx()))
                 var yy = by + pad
@@ -497,6 +502,11 @@ fun GlucoseChart(
 /** Where the chart drew its note parts (plain holder, written while drawing, read by the tap handler). */
 private class NoteHits {
     var plus: Offset? = null
+    /** Centre line of the note markers (under the plot). */
+    var markerY = 0f
     var markers: List<Pair<Float, Set<Long>>> = emptyList()
     var rows: List<Pair<androidx.compose.ui.geometry.Rect, NoteRow>> = emptyList()
 }
+
+/** Height of the note-marker row under the plot (markers are 20 dp circles). */
+private const val NOTE_ROW_DP = 24

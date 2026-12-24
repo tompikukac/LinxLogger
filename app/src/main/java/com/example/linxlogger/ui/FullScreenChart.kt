@@ -41,15 +41,16 @@ import com.example.linxlogger.R
 import com.example.linxlogger.notes.NoteRow
 
 /**
- * The glucose chart on the whole screen (design C, 2026-12-24), opened by the chart card's rightmost button:
- * system bars hidden (a swipe from the edge shows them for a moment), the value card (slim form) top left, the range
- * buttons and the exit button top right. Back or the exit button returns. Works in both orientations; the
- * range buttons and the zoomed / moved window are shared with the normal chart. Notes can be added / opened as on the normal chart.
+ * The glucose chart on the whole screen (design C, 2026-12-24), opened by the chart card's rightmost button or by
+ * turning the phone sideways: system bars hidden (a swipe from the edge shows them for a moment), the chart from
+ * the very top to the bottom, the range buttons floating over its top left, the exit button over its top right ("now ›"
+ * under it after moving back in time). No value card (user, same day: the chart gets the height). Back or the
+ * exit button returns. The range buttons and the zoomed / moved window are shared with the normal chart. Notes
+ * can be added / opened as on the normal chart.
  */
 @Composable
 fun FullScreenChart(
     ui: GlucoseUiState,
-    style: MeasurementStyle,
     chartHours: Int,
     onChartHours: (Int) -> Unit,
     viewport: ChartViewport,
@@ -65,54 +66,46 @@ fun FullScreenChart(
     val readings = ui.readings
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
-            Column(Modifier.fillMaxSize().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)) {
-                val ranges: @Composable () -> Unit = {
-                    if (readings.isNotEmpty()) {
-                        if (!viewport.isLive) {
-                            NowChip { onViewport(ChartViewport(viewport.spanMs)) }
-                            Spacer(Modifier.width(6.dp))
-                        }
-                        RangeButtons(ChartViewport.activePreset(viewport)) { h ->
-                            onChartHours(h)
-                            onViewport(ChartViewport.preset(h))
-                        }
+            if (readings.isEmpty()) {
+                Text(
+                    "No readings yet",
+                    Modifier.align(Alignment.Center),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                GlucoseChart(
+                    readings = readings,
+                    older = ui.chartHistory,
+                    viewport = viewport,
+                    onViewportChange = onViewport,
+                    onReset = { onViewport(ChartViewport.preset(chartHours)) },
+                    modifier = Modifier.fillMaxSize().padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 6.dp),
+                    notes = notes,
+                    onAddNote = onAddNote,
+                    onEditNote = onEditNote,
+                )
+            }
+            // Range buttons over the chart's top left, just right of the value axis (user, 2026-12-24) …
+            if (readings.isNotEmpty()) {
+                Box(Modifier.align(Alignment.TopStart).padding(start = 44.dp, top = 8.dp)) {
+                    RangeButtons(ChartViewport.activePreset(viewport)) { h ->
+                        onChartHours(h)
+                        onViewport(ChartViewport.preset(h))
                     }
                 }
-                // Wide (landscape): one row. Narrow (portrait): the range buttons get a row of their own.
-                val wide = LocalConfiguration.current.screenWidthDp >= 600
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // The value card in its slim form: big value, arrow, age, 15-min change (2026-12-24).
-                    GlucoseCard(readings, ui.session, style, compact = true, fillWidth = false)
-                    Spacer(Modifier.weight(1f))
-                    if (wide) ranges()
-                    IconButton(onClick = onClose) {
-                        Icon(painterResource(R.drawable.ic_fullscreen_exit), contentDescription = "Exit full screen")
-                    }
+            }
+            // … exit button top right, "now ›" under it after moving back in time.
+            Column(
+                Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                IconButton(onClick = onClose) {
+                    Icon(painterResource(R.drawable.ic_fullscreen_exit), contentDescription = "Exit full screen")
                 }
-                if (!wide) Row(
-                    Modifier.fillMaxWidth().padding(top = 4.dp, end = 8.dp),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) { ranges() }
-                if (readings.isEmpty()) {
-                    Text(
-                        "No readings yet",
-                        Modifier.padding(8.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    GlucoseChart(
-                        readings = readings,
-                        older = ui.chartHistory,
-                        viewport = viewport,
-                        onViewportChange = onViewport,
-                        onReset = { onViewport(ChartViewport.preset(chartHours)) },
-                        modifier = Modifier.fillMaxWidth().weight(1f).padding(end = 8.dp),
-                        notes = notes,
-                        onAddNote = onAddNote,
-                        onEditNote = onEditNote,
-                    )
+                if (readings.isNotEmpty() && !viewport.isLive) {
+                    Box(Modifier.padding(end = 8.dp)) { NowChip { onViewport(ChartViewport(viewport.spanMs)) } }
                 }
             }
             // "Note deleted · Undo" from the note sheet, which also opens over this screen.

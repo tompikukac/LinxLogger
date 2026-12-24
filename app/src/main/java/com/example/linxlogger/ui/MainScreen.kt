@@ -215,7 +215,7 @@ fun MainScreen(
 
     if (chartFullScreen && tab == Tab.GLUCOSE) {
         FullScreenChart(
-            glucose, measurement, chartHours, { chartHours = it }, chartViewport, { chartViewport = it }, notes,
+            glucose, chartHours, { chartHours = it }, chartViewport, { chartViewport = it }, notes,
             onAddNote = { t -> noteDraft = NoteDraft(null, t) },
             onEditNote = { row -> noteDraft = NoteDraft.of(row.note) },
             snackbar = snackbar,
