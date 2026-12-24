@@ -12,6 +12,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +38,8 @@ fun LinxTopBar(
     actions: @Composable RowScope.() -> Unit = {},
     containerColor: Color = TitleBar,
     contentColor: Color = OnTitleBar,
+    /** Scrolls the bar off the top with the content (main tabs, 2026-12-24); the status-bar strip stays. */
+    scrollBehavior: TopAppBarScrollBehavior? = null,
 ) {
     // Fade between range colours instead of jumping.
     val container by animateColorAsState(containerColor, tween(600), label = "topBar")
@@ -44,7 +47,9 @@ fun LinxTopBar(
 
     // The bar extends under the status bar: dark clock/battery icons on light bar colours.
     val view = LocalView.current
-    val darkIcons = contentColor.luminance() < 0.5f
+    // Scrolled away, the dark page shows behind the status bar: light icons then.
+    val barShown = (scrollBehavior?.state?.collapsedFraction ?: 0f) < 0.5f
+    val darkIcons = barShown && contentColor.luminance() < 0.5f
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
@@ -66,6 +71,8 @@ fun LinxTopBar(
             titleContentColor = content,
             navigationIconContentColor = content,
             actionIconContentColor = content,
+            scrolledContainerColor = container,
         ),
+        scrollBehavior = scrollBehavior,
     )
 }

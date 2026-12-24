@@ -13,6 +13,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.res.painterResource
 import com.example.linxlogger.MainViewModel
 import com.example.linxlogger.R
@@ -184,7 +187,16 @@ fun MainScreen(
     // Back from another tab returns to the glucose screen before leaving the app.
     BackHandler(enabled = tab != Tab.GLUCOSE) { tab = Tab.GLUCOSE }
 
+    // Scrolling up pushes the title bar off the top, scrolling down brings it back (user, 2026-12-24).
+    // A new tab or stats page starts with it shown, so the gear is never stuck out of reach.
+    val barScroll = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    LaunchedEffect(tab, statsPage) {
+        barScroll.state.heightOffset = 0f
+        barScroll.state.contentOffset = 0f
+    }
+
     Scaffold(
+        modifier = Modifier.nestedScroll(barScroll.nestedScrollConnection),
         topBar = {
             LinxTopBar(
                 title = when (tab) {
@@ -203,6 +215,7 @@ fun MainScreen(
                 },
                 containerColor = measurement.container ?: TitleBar,
                 contentColor = measurement.content ?: OnTitleBar,
+                scrollBehavior = barScroll,
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },

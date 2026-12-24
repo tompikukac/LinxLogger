@@ -20,6 +20,7 @@ import java.util.*
 // Event log: full screen from Settings (split from SensorScreen.kt, M15 item 17).
 
 /** Full-screen event log (from Settings → Event log); Back or the arrow returns. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun EventLogScreen(log: List<String>, onBack: () -> Unit, measurement: MeasurementStyle, onRefresh: (() -> Unit)? = null) {
     BackHandler(onBack = onBack)
