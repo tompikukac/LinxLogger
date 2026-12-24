@@ -227,7 +227,8 @@ fun MainScreen(
     // Scrolling up pushes the title bar off the top, scrolling down brings it back (user, 2026-12-24).
     // A new tab or stats page starts with it shown, so the gear is never stuck out of reach.
     val barScroll = TopAppBarDefaults.enterAlwaysScrollBehavior()
-    LaunchedEffect(tab, statsPage) {
+    // Also on every turn: in landscape there is no bar (crash 2026-12-24, see below).
+    LaunchedEffect(tab, statsPage, landscape) {
         barScroll.state.heightOffset = 0f
         barScroll.state.contentOffset = 0f
     }
@@ -249,7 +250,10 @@ fun MainScreen(
     }
 
     Scaffold(
-        modifier = Modifier.nestedScroll(barScroll.nestedScrollConnection),
+        // Portrait only. In landscape the bar is never measured, so its hide limit stays unset and scrolling
+        // pushed heightOffset to e.g. −879 px; turning back drew the bar with a negative height and crashed
+        // ("Size(1080 x -879) is out of range", 2026-12-24).
+        modifier = if (landscape) Modifier else Modifier.nestedScroll(barScroll.nestedScrollConnection),
         // Landscape: the rail and the page handle the system bars themselves.
         contentWindowInsets = if (landscape) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
         topBar = { if (!landscape) {
