@@ -13,6 +13,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -29,6 +33,7 @@ import java.util.*
 
 /** Fixed chart height on the scrolling Glucose tab (plan C, 2026-12-06; 170 → 255 dp, user 2026-12-17). */
 private val CHART_HEIGHT = 255.dp
+private val HEADER_ICON = 42.dp
 /**
  * Landscape: what shares the first screen with the chart — page padding, slim value card (~84 dp), range-button
  * row, gaps. Visible height minus this = chart height (≥ 140 dp). Min/Avg/Max sit one short scroll below: on a
@@ -92,6 +97,11 @@ fun GlucoseScreen(
         // Chart by default; the top-right button switches to the list and back.
         var showList by rememberSaveable { mutableStateOf(false) }
         // Visible window: a range button (live, ending now) or a pinched / dragged window.
+        // The chart is drawn through this layer too, so the share button can take a picture of it as shown.
+        val chartLayer = rememberGraphicsLayer()
+        val chartBackground = CardDefaults.cardColors().containerColor
+        val scope = rememberCoroutineScope()
+        val context = androidx.compose.ui.platform.LocalContext.current
         // Readings card right under the value: heading + range buttons + list toggle, then chart or list.
         Card(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -110,12 +120,19 @@ fun GlucoseScreen(
                         onViewport(ChartViewport.preset(h))
                     }
                 }
-                IconButton(onClick = { showList = !showList }) {
+                // 42 dp icon buttons: five range buttons + list + share + full screen must fit a ~384 dp phone.
+                IconButton(onClick = { showList = !showList }, modifier = Modifier.size(HEADER_ICON)) {
                     if (showList) Icon(painterResource(R.drawable.ic_show_chart), contentDescription = "Show chart")
                     else Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Show list")
                 }
                 if (!showList && readings.isNotEmpty()) {
-                    IconButton(onClick = onFullScreen) {
+                    // Share a picture of the chart as shown (zoom, forecast, open popup), left of full screen.
+                    IconButton(onClick = {
+                        scope.launch { ChartShare.share(context, chartLayer.toImageBitmap()) }
+                    }, modifier = Modifier.size(HEADER_ICON)) {
+                        Icon(painterResource(R.drawable.ic_share), contentDescription = "Share chart as picture")
+                    }
+                    IconButton(onClick = onFullScreen, modifier = Modifier.size(HEADER_ICON)) {
                         Icon(painterResource(R.drawable.ic_fullscreen), contentDescription = "Full screen")
                     }
                 }
@@ -137,7 +154,14 @@ fun GlucoseScreen(
                         viewport = viewport,
                         onViewportChange = onViewport,
                         onReset = { onViewport(ChartViewport.preset(chartHours)) },
-                        modifier = Modifier.fillMaxWidth().height(chartHeight),
+                        modifier = Modifier.fillMaxWidth().height(chartHeight).drawWithContent {
+                            // Record into the layer (on the card colour, so the picture isn't transparent), then show it.
+                            chartLayer.record {
+                                drawRect(chartBackground)
+                                this@drawWithContent.drawContent()
+                            }
+                            drawLayer(chartLayer)
+                        },
                         notes = notes,
                         onAddNote = onAddNote,
                         onEditNote = onEditNote,
@@ -224,7 +248,7 @@ private fun StatCell(label: String, value: Double?, align: Alignment.Horizontal,
 /** 2 h · 8 h · 24 h · 7 d · 14 d segmented buttons; none highlighted after zooming / moving by hand. */
 @Composable
 internal fun RangeButtons(active: Int?, onSelect: (Int) -> Unit) =
-    SegmentedChoice(ChartViewport.PRESET_HOURS, active, ChartViewport::presetLabel, onSelect)
+    SegmentedChoice(ChartViewport.PRESET_HOURS, active, ChartViewport::presetLabel, itemPadding = 8.dp, onSelect = onSelect)
 
 /** Shown when the chart was moved back in time: jumps back to the latest reading. */
 @Composable

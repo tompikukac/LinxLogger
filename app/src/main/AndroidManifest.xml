@@ -99,6 +99,16 @@
                 <data android:scheme="wear" android:host="*" android:path="/alert/snooze" />
             </intent-filter>
         </service>
+        <!-- Share the chart as a picture (2026-12-24): hands out cache/shared/ files only, read-only, per share. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 
 </manifest>
