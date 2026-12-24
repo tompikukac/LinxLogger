@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -31,26 +30,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.example.linxlogger.R
-import com.example.linxlogger.ble.GlucoseReading
-import com.example.linxlogger.ble.Trend
 import com.example.linxlogger.notes.NoteRow
 
 /**
  * The glucose chart on the whole screen (design C, 2026-12-24), opened by the chart card's rightmost button:
- * system bars hidden (a swipe from the edge shows them for a moment), the current value top left, the range
+ * system bars hidden (a swipe from the edge shows them for a moment), the value card (slim form) top left, the range
  * buttons and the exit button top right. Back or the exit button returns. Works in both orientations; the
- * range buttons share [chartHours] with the normal chart. Notes can be added / opened as on the normal chart.
+ * range buttons and the zoomed / moved window are shared with the normal chart. Notes can be added / opened as on the normal chart.
  */
 @Composable
 fun FullScreenChart(
@@ -58,6 +52,8 @@ fun FullScreenChart(
     style: MeasurementStyle,
     chartHours: Int,
     onChartHours: (Int) -> Unit,
+    viewport: ChartViewport,
+    onViewport: (ChartViewport) -> Unit,
     notes: List<NoteRow>,
     onAddNote: (Long) -> Unit,
     onEditNote: (NoteRow) -> Unit,
@@ -67,26 +63,26 @@ fun FullScreenChart(
     BackHandler(onBack = onClose)
     HideSystemBars()
     val readings = ui.readings
-    var viewport by remember(chartHours) { mutableStateOf(ChartViewport.preset(chartHours)) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
             Column(Modifier.fillMaxSize().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)) {
                 val ranges: @Composable () -> Unit = {
                     if (readings.isNotEmpty()) {
                         if (!viewport.isLive) {
-                            NowChip { viewport = ChartViewport(viewport.spanMs) }
+                            NowChip { onViewport(ChartViewport(viewport.spanMs)) }
                             Spacer(Modifier.width(6.dp))
                         }
                         RangeButtons(ChartViewport.activePreset(viewport)) { h ->
                             onChartHours(h)
-                            viewport = ChartViewport.preset(h)
+                            onViewport(ChartViewport.preset(h))
                         }
                     }
                 }
                 // Wide (landscape): one row. Narrow (portrait): the range buttons get a row of their own.
                 val wide = LocalConfiguration.current.screenWidthDp >= 600
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    LatestValuePill(readings, style)
+                    // The value card in its slim form: big value, arrow, age, 15-min change (2026-12-24).
+                    GlucoseCard(readings, ui.session, style, compact = true, fillWidth = false)
                     Spacer(Modifier.weight(1f))
                     if (wide) ranges()
                     IconButton(onClick = onClose) {
@@ -110,8 +106,8 @@ fun FullScreenChart(
                         readings = readings,
                         older = ui.chartHistory,
                         viewport = viewport,
-                        onViewportChange = { viewport = it },
-                        onReset = { viewport = ChartViewport.preset(chartHours) },
+                        onViewportChange = onViewport,
+                        onReset = { onViewport(ChartViewport.preset(chartHours)) },
                         modifier = Modifier.fillMaxWidth().weight(1f).padding(end = 8.dp),
                         notes = notes,
                         onAddNote = onAddNote,
@@ -121,36 +117,6 @@ fun FullScreenChart(
             }
             // "Note deleted · Undo" from the note sheet, which also opens over this screen.
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
-        }
-    }
-}
-
-/** "9.4 ↗ mmol/L · 2 min ago" on the range colour, like a small value card. */
-@Composable
-private fun LatestValuePill(readings: List<GlucoseReading>, style: MeasurementStyle) {
-    val latest = readings.lastOrNull()
-    val trend = remember(readings) {
-        Trend.from(readings.takeLast(Trend.WINDOW_MIN).map { it.record.timeOffsetMin to it.mmol })
-    }
-    val cardColor = style.container ?: MaterialTheme.colorScheme.surfaceContainerHighest
-    val textColor = style.content ?: MaterialTheme.colorScheme.onSurface
-    Surface(color = cardColor, shape = RoundedCornerShape(12.dp)) {
-        Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (latest == null) {
-                Text("— mmol/L", color = textColor, style = MaterialTheme.typography.titleMedium)
-            } else {
-                Text(latest.mmol.mmolText(), fontSize = 24.sp, fontWeight = FontWeight.Bold, color = textColor)
-                if (!style.stale) TrendArrow(trend, textColor, size = 22.dp)
-                Text(
-                    "mmol/L · " + if (style.ageMin == 0L) "just now" else "${style.ageMin} min ago",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = lerp(cardColor, textColor, 0.72f),
-                )
-            }
         }
     }
 }

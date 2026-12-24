@@ -29,6 +29,12 @@ import java.util.*
 
 /** Fixed chart height on the scrolling Glucose tab (plan C, 2026-12-06; 170 → 255 dp, user 2026-12-17). */
 private val CHART_HEIGHT = 255.dp
+/**
+ * Landscape: what shares the first screen with the chart — page padding, slim value card (~84 dp), range-button
+ * row, gaps. Visible height minus this = chart height (≥ 140 dp). Min/Avg/Max sit one short scroll below: on a
+ * phone held sideways (~350 dp) there is no room for them too without a squashed chart (emulator, 2026-12-24).
+ */
+private val LANDSCAPE_CHROME = 164.dp
 
 /** Min · Avg · Max follow the chart window this long after the last zoom / pan (user 2026-12-17). */
 private const val STATS_SETTLE_MS = 1_000L
@@ -45,6 +51,9 @@ fun GlucoseScreen(
     style: MeasurementStyle,
     chartHours: Int,
     onChartHours: (Int) -> Unit,
+    /** Visible chart window, shared with [FullScreenChart] so the zoom survives switching (2026-12-24). */
+    viewport: ChartViewport,
+    onViewport: (ChartViewport) -> Unit,
     modifier: Modifier = Modifier,
     notes: List<com.example.linxlogger.notes.NoteRow> = emptyList(),
     onAddNote: (Long) -> Unit = {},
@@ -67,16 +76,22 @@ fun GlucoseScreen(
         }
         return
     }
+    // Landscape (design E2, 2026-12-24): the value card shrinks to one slim row and the chart grows so value,
+    // range buttons and chart fill the visible height; Min/Avg/Max, averages, time in range etc. scroll below.
+    val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+        android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    BoxWithConstraints(modifier) {
+    val chartHeight = if (landscape) (maxHeight - LANDSCAPE_CHROME).coerceAtLeast(140.dp) else CHART_HEIGHT
     Column(
-        modifier = modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = if (landscape) 8.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(if (landscape) 8.dp else 12.dp)
     ) {
-        GlucoseCard(readings = readings, session = session, style = style)
+        GlucoseCard(readings = readings, session = session, style = style, compact = landscape)
         ConnectionHint(state, ui.pausedSince, session, readings.lastOrNull()?.epochMillis)
         // Chart by default; the top-right button switches to the list and back.
         var showList by rememberSaveable { mutableStateOf(false) }
         // Visible window: a range button (live, ending now) or a pinched / dragged window.
-        var viewport by remember(chartHours) { mutableStateOf(ChartViewport.preset(chartHours)) }
         // Readings card right under the value: heading + range buttons + list toggle, then chart or list.
         Card(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -90,13 +105,9 @@ fun GlucoseScreen(
                     modifier = Modifier.weight(1f)
                 ) else Spacer(Modifier.weight(1f))
                 if (!showList && readings.isNotEmpty()) {
-                    if (!viewport.isLive) {
-                        NowChip { viewport = ChartViewport(viewport.spanMs) }
-                        Spacer(Modifier.width(6.dp))
-                    }
                     RangeButtons(ChartViewport.activePreset(viewport)) { h ->
                         onChartHours(h)
-                        viewport = ChartViewport.preset(h)
+                        onViewport(ChartViewport.preset(h))
                     }
                 }
                 IconButton(onClick = { showList = !showList }) {
@@ -119,17 +130,26 @@ fun GlucoseScreen(
             } else if (showList) {
                 ShortHistory(readings, onShowAll = { showAll = true })
             } else {
-                GlucoseChart(
-                    readings = readings,
-                    older = chartHistory,
-                    viewport = viewport,
-                    onViewportChange = { viewport = it },
-                    onReset = { viewport = ChartViewport.preset(chartHours) },
-                    modifier = Modifier.fillMaxWidth().height(CHART_HEIGHT),
-                    notes = notes,
-                    onAddNote = onAddNote,
-                    onEditNote = onEditNote,
-                )
+                Box {
+                    GlucoseChart(
+                        readings = readings,
+                        older = chartHistory,
+                        viewport = viewport,
+                        onViewportChange = onViewport,
+                        onReset = { onViewport(ChartViewport.preset(chartHours)) },
+                        modifier = Modifier.fillMaxWidth().height(chartHeight),
+                        notes = notes,
+                        onAddNote = onAddNote,
+                        onEditNote = onEditNote,
+                    )
+                    // On the chart's top right, not in the header: with it there, the full-screen button
+                    // no longer fitted on a phone (2026-12-24).
+                    if (!viewport.isLive) {
+                        Box(Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 12.dp)) {
+                            NowChip { onViewport(ChartViewport(viewport.spanMs)) }
+                        }
+                    }
+                }
                 // Recomputed 1 s after the window stops changing; meanwhile the last numbers stay.
                 var settled by remember { mutableStateOf(viewport) }
                 LaunchedEffect(viewport) {
@@ -143,6 +163,7 @@ fun GlucoseScreen(
         TimeInRangeCard(averages)
         // Server status at the end of the page, under the chart / list.
         SyncLine(sync)
+    }
     }
 }
 

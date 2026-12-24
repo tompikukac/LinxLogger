@@ -97,7 +97,7 @@ private fun AveragesPreview() = Frame {
 @Preview(name = "Glucose tab", widthDp = 360, heightDp = 1200)
 @Composable
 private fun GlucoseScreenPreview() = LinxLoggerTheme {
-    GlucoseScreen(Sample.glucose, Sample.style, chartHours = 24, onChartHours = {})
+    GlucoseScreen(Sample.glucose, Sample.style, chartHours = 24, onChartHours = {}, viewport = ChartViewport.preset(24), onViewport = {})
 }
 
 @Preview(name = "Stats › TIR", widthDp = 360, heightDp = 1100)

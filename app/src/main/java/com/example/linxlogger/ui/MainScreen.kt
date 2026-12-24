@@ -70,6 +70,9 @@ fun MainScreen(
     var gmiPeriod by rememberSaveable { mutableIntStateOf(14) }  // same start as AGP/Variability
     var agpPeriod by rememberSaveable { mutableIntStateOf(14) }
     var tirPeriod by rememberSaveable { mutableIntStateOf(14) }
+    // Visible chart window (range button or pinched / dragged), shared by the normal and the full-screen chart
+    // so the zoom survives switching (2026-12-24); saveable, because a turn of the phone recreates the activity.
+    var chartViewport by rememberSaveable(stateSaver = ChartViewportSaver) { mutableStateOf(ChartViewport.preset(chartHours)) }
     // Full-screen chart (design C), opened from the chart card.
     var chartFullScreen by rememberSaveable { mutableStateOf(false) }
     // Landscape: side rail instead of title bar + bottom tabs (design A, 2026-12-24).
@@ -212,7 +215,7 @@ fun MainScreen(
 
     if (chartFullScreen && tab == Tab.GLUCOSE) {
         FullScreenChart(
-            glucose, measurement, chartHours, { chartHours = it }, notes,
+            glucose, measurement, chartHours, { chartHours = it }, chartViewport, { chartViewport = it }, notes,
             onAddNote = { t -> noteDraft = NoteDraft(null, t) },
             onEditNote = { row -> noteDraft = NoteDraft.of(row.note) },
             snackbar = snackbar,
@@ -287,7 +290,7 @@ fun MainScreen(
     ) { padding ->
         val tabContent: @Composable (Modifier) -> Unit = { modifier -> when (tab) {
             Tab.GLUCOSE -> GlucoseScreen(
-                glucose, measurement, chartHours, { chartHours = it }, modifier, notes,
+                glucose, measurement, chartHours, { chartHours = it }, chartViewport, { chartViewport = it }, modifier, notes,
                 onAddNote = { t -> noteDraft = NoteDraft(null, t) },
                 onEditNote = { row -> noteDraft = NoteDraft.of(row.note) },
                 onFullScreen = { chartFullScreen = true },
@@ -371,3 +374,9 @@ private fun LandscapeRail(
         Spacer(Modifier.height(8.dp))
     }
 }
+
+/** Saves a [ChartViewport] as (span, end or −1 for live). */
+private val ChartViewportSaver = androidx.compose.runtime.saveable.listSaver<ChartViewport, Long>(
+    save = { listOf(it.spanMs, it.endMs ?: -1L) },
+    restore = { ChartViewport(it[0], it[1].takeIf { end -> end >= 0 }) },
+)
