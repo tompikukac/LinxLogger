@@ -73,6 +73,7 @@ fun FullScreenChart(
     // (the floating buttons are outside it and stay out of the picture).
     val chartLayer = rememberGraphicsLayer()
     val background = MaterialTheme.colorScheme.background
+    val captionColors = shareColors(background)
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -121,7 +122,7 @@ fun FullScreenChart(
             ) {
                 Row {
                     if (readings.isNotEmpty()) {
-                        IconButton(onClick = { scope.launch { ChartShare.share(context, chartLayer.toImageBitmap()) } }) {
+                        IconButton(onClick = { scope.launch { shareChart(context, chartLayer, viewport, readings, captionColors) } }) {
                             Icon(painterResource(R.drawable.ic_share), contentDescription = "Share chart as picture")
                         }
                     }

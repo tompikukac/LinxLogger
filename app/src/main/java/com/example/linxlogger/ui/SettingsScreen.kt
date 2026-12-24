@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -92,8 +93,18 @@ fun SettingsScreen(
             extraRows()
         }
 
+        // Which build is installed (2026-12-24): version, commit it was built from ("+" = with uncommitted changes)
+        // and when it was installed — tells at a glance whether a phone has the latest build.
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val installed = remember {
+            runCatching {
+                val at = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+                java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.getDefault()).format(at)
+            }.getOrNull()
+        }
         Text(
-            "LinxLogger ${BuildConfig.VERSION_NAME}",
+            listOfNotNull("LinxLogger ${BuildConfig.VERSION_NAME}", BuildConfig.GIT_COMMIT, installed?.let { "installed $it" })
+                .joinToString(" · "),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 4.dp)

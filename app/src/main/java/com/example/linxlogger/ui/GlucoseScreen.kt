@@ -100,6 +100,7 @@ fun GlucoseScreen(
         // The chart is drawn through this layer too, so the share button can take a picture of it as shown.
         val chartLayer = rememberGraphicsLayer()
         val chartBackground = CardDefaults.cardColors().containerColor
+        val captionColors = shareColors(chartBackground)
         val scope = rememberCoroutineScope()
         val context = androidx.compose.ui.platform.LocalContext.current
         // Readings card right under the value: heading + range buttons + list toggle, then chart or list.
@@ -128,7 +129,7 @@ fun GlucoseScreen(
                 if (!showList && readings.isNotEmpty()) {
                     // Share a picture of the chart as shown (zoom, forecast, open popup), left of full screen.
                     IconButton(onClick = {
-                        scope.launch { ChartShare.share(context, chartLayer.toImageBitmap()) }
+                        scope.launch { shareChart(context, chartLayer, viewport, readings, captionColors) }
                     }, modifier = Modifier.size(HEADER_ICON)) {
                         Icon(painterResource(R.drawable.ic_share), contentDescription = "Share chart as picture")
                     }

@@ -13,6 +13,12 @@ val localProperties = Properties().apply {
     if (file.exists()) load(file.inputStream())
 }
 
+val gitCommit: String = runCatching {
+    val hash = providers.exec { commandLine("git", "rev-parse", "--short", "HEAD") }.standardOutput.asText.get().trim()
+    val dirty = providers.exec { commandLine("git", "status", "--porcelain", "--", ".") }.standardOutput.asText.get().isNotBlank()
+    if (dirty) "$hash+" else hash
+}.getOrDefault("unknown")
+
 android {
     namespace = "com.example.linxlogger"
     compileSdk = 35
@@ -31,6 +37,9 @@ android {
             "LINX_DEVICE_MAC",
             "\"${localProperties.getProperty("LINX_DEVICE_MAC", "AA:BB:CC:DD:EE:FF")}\""
         )
+        // Which code a build was made from, shown at the bottom of Settings (2026-12-24): the short commit, "+" when
+        // app/ had uncommitted changes. Changes only with the commit, so builds stay cacheable.
+        buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
     }
 
     // M19: "real" = the app with the Linx sensor (unchanged); "mock" = a simulated CGM with test
