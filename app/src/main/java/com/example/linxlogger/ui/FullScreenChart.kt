@@ -30,6 +30,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -43,8 +48,8 @@ import com.example.linxlogger.notes.NoteRow
 /**
  * The glucose chart on the whole screen (design C, 2026-12-24), opened by the chart card's rightmost button or by
  * turning the phone sideways: system bars hidden (a swipe from the edge shows them for a moment), the chart from
- * the very top to the bottom, the range buttons floating over its top left, the exit button over its top right ("now ›"
- * under it after moving back in time). No value card (user, same day: the chart gets the height). Back or the
+ * the very top to the bottom, the range buttons floating over its top left, share and exit buttons over its top right ("now ›"
+ * under them after moving back in time). No value card (user, same day: the chart gets the height). Back or the
  * exit button returns. The range buttons and the zoomed / moved window are shared with the normal chart. Notes
  * can be added / opened as on the normal chart.
  */
@@ -64,6 +69,12 @@ fun FullScreenChart(
     BackHandler(onBack = onClose)
     HideSystemBars()
     val readings = ui.readings
+    // The chart is drawn through this layer too, so the share button can take a picture of it as shown
+    // (the floating buttons are outside it and stay out of the picture).
+    val chartLayer = rememberGraphicsLayer()
+    val background = MaterialTheme.colorScheme.background
+    val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
             if (readings.isEmpty()) {
@@ -80,7 +91,14 @@ fun FullScreenChart(
                     viewport = viewport,
                     onViewportChange = onViewport,
                     onReset = { onViewport(ChartViewport.preset(chartHours)) },
-                    modifier = Modifier.fillMaxSize().padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 6.dp),
+                    modifier = Modifier.fillMaxSize().padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 6.dp)
+                        .drawWithContent {
+                            chartLayer.record {
+                                drawRect(background)
+                                this@drawWithContent.drawContent()
+                            }
+                            drawLayer(chartLayer)
+                        },
                     notes = notes,
                     onAddNote = onAddNote,
                     onEditNote = onEditNote,
@@ -95,14 +113,21 @@ fun FullScreenChart(
                     }
                 }
             }
-            // … exit button top right, "now ›" under it after moving back in time.
+            // … share + exit buttons top right, "now ›" under them after moving back in time.
             Column(
                 Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp),
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                IconButton(onClick = onClose) {
-                    Icon(painterResource(R.drawable.ic_fullscreen_exit), contentDescription = "Exit full screen")
+                Row {
+                    if (readings.isNotEmpty()) {
+                        IconButton(onClick = { scope.launch { ChartShare.share(context, chartLayer.toImageBitmap()) } }) {
+                            Icon(painterResource(R.drawable.ic_share), contentDescription = "Share chart as picture")
+                        }
+                    }
+                    IconButton(onClick = onClose) {
+                        Icon(painterResource(R.drawable.ic_fullscreen_exit), contentDescription = "Exit full screen")
+                    }
                 }
                 if (readings.isNotEmpty() && !viewport.isLive) {
                     Box(Modifier.padding(end = 8.dp)) { NowChip { onViewport(ChartViewport(viewport.spanMs)) } }
