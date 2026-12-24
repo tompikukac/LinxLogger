@@ -15,7 +15,7 @@ val localProperties = Properties().apply {
 
 val gitCommit: String = runCatching {
     val hash = providers.exec { commandLine("git", "rev-parse", "--short", "HEAD") }.standardOutput.asText.get().trim()
-    val dirty = providers.exec { commandLine("git", "status", "--porcelain", "--", ".") }.standardOutput.asText.get().isNotBlank()
+    val dirty = providers.exec { commandLine("git", "status", "--porcelain", "--", projectDir.path) }.standardOutput.asText.get().isNotBlank()
     if (dirty) "$hash+" else hash
 }.getOrDefault("unknown")
 
