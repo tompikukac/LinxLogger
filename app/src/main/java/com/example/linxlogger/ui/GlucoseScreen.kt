@@ -49,6 +49,8 @@ fun GlucoseScreen(
     notes: List<com.example.linxlogger.notes.NoteRow> = emptyList(),
     onAddNote: (Long) -> Unit = {},
     onEditNote: (com.example.linxlogger.notes.NoteRow) -> Unit = {},
+    /** Opens [FullScreenChart]; its button is the card's rightmost icon (user, 2026-12-24). */
+    onFullScreen: () -> Unit = {},
 ) {
     val (state, readings, session, storedCount, sync, averages, chartHistory) = ui
     var showAll by rememberSaveable { mutableStateOf(false) }
@@ -100,6 +102,11 @@ fun GlucoseScreen(
                 IconButton(onClick = { showList = !showList }) {
                     if (showList) Icon(painterResource(R.drawable.ic_show_chart), contentDescription = "Show chart")
                     else Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Show list")
+                }
+                if (!showList && readings.isNotEmpty()) {
+                    IconButton(onClick = onFullScreen) {
+                        Icon(painterResource(R.drawable.ic_fullscreen), contentDescription = "Full screen")
+                    }
                 }
             }
             if (readings.isEmpty()) {
@@ -195,12 +202,12 @@ private fun StatCell(label: String, value: Double?, align: Alignment.Horizontal,
 
 /** 2 h · 8 h · 24 h · 7 d · 14 d segmented buttons; none highlighted after zooming / moving by hand. */
 @Composable
-private fun RangeButtons(active: Int?, onSelect: (Int) -> Unit) =
+internal fun RangeButtons(active: Int?, onSelect: (Int) -> Unit) =
     SegmentedChoice(ChartViewport.PRESET_HOURS, active, ChartViewport::presetLabel, onSelect)
 
 /** Shown when the chart was moved back in time: jumps back to the latest reading. */
 @Composable
-private fun NowChip(onClick: () -> Unit) {
+internal fun NowChip(onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),

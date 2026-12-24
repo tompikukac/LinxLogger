@@ -13,6 +13,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.LaunchedEffect
@@ -66,6 +70,10 @@ fun MainScreen(
     var gmiPeriod by rememberSaveable { mutableIntStateOf(14) }  // same start as AGP/Variability
     var agpPeriod by rememberSaveable { mutableIntStateOf(14) }
     var tirPeriod by rememberSaveable { mutableIntStateOf(14) }
+    // Full-screen chart (design C), opened from the chart card.
+    var chartFullScreen by rememberSaveable { mutableStateOf(false) }
+    // Landscape: side rail instead of title bar + bottom tabs (design A, 2026-12-24).
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     // Stats sub-page, kept while switching tabs.
     var statsPage by rememberSaveable { mutableStateOf(StatsPage.AGP) }
     // Settings → Event log: full screen with a back arrow.
@@ -89,6 +97,24 @@ fun MainScreen(
                 kotlinx.coroutines.delay(30_000)
             }
         }
+    }
+
+    // Turning the phone sideways on the Glucose tab opens the full-screen chart; turning it back closes it
+    // again if the turn opened it (user, 2026-12-24). Only from the main Glucose view: not over Settings,
+    // the event log, the picker or an open note, and only with readings to show. Saveable: the activity is recreated on a turn.
+    var wasLandscape by rememberSaveable { mutableStateOf(landscape) }
+    var fullScreenByTurn by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(landscape) {
+        val onGlucoseMain = tab == Tab.GLUCOSE && !showPicker && !showLog && !flavorPage &&
+            settingsPage == null && !showSettings && noteDraft == null && glucose.readings.isNotEmpty()
+        if (landscape && !wasLandscape && onGlucoseMain && !chartFullScreen) {
+            chartFullScreen = true
+            fullScreenByTurn = true
+        } else if (!landscape && wasLandscape && fullScreenByTurn) {
+            chartFullScreen = false
+            fullScreenByTurn = false
+        }
+        wasLandscape = landscape
     }
 
     if (showPicker) {
@@ -184,6 +210,17 @@ fun MainScreen(
         )
     } }
 
+    if (chartFullScreen && tab == Tab.GLUCOSE) {
+        FullScreenChart(
+            glucose, measurement, chartHours, { chartHours = it }, notes,
+            onAddNote = { t -> noteDraft = NoteDraft(null, t) },
+            onEditNote = { row -> noteDraft = NoteDraft.of(row.note) },
+            snackbar = snackbar,
+            onClose = { chartFullScreen = false; fullScreenByTurn = false },
+        )
+        return
+    }
+
     // Back from another tab returns to the glucose screen before leaving the app.
     BackHandler(enabled = tab != Tab.GLUCOSE) { tab = Tab.GLUCOSE }
 
@@ -195,9 +232,27 @@ fun MainScreen(
         barScroll.state.contentOffset = 0f
     }
 
+    val tabIcon: @Composable (Tab) -> Unit = { t ->
+        when (t) {
+            Tab.GLUCOSE -> Icon(painterResource(R.drawable.ic_stat_glucose), contentDescription = null)
+            Tab.NOTES -> Icon(painterResource(R.drawable.ic_nav_notes), contentDescription = null)
+            Tab.STATS -> Icon(painterResource(R.drawable.ic_nav_stats), contentDescription = null)
+        }
+    }
+    val settingsButton: @Composable () -> Unit = {
+        // Red dot while Android may stop the app in the background (was on the Settings tab).
+        IconButton(onClick = { showSettings = true }) {
+            BadgedBox(badge = { if (!powerStatus.androidOk) Badge() }) {
+                Icon(Icons.Filled.Settings, contentDescription = "Settings")
+            }
+        }
+    }
+
     Scaffold(
         modifier = Modifier.nestedScroll(barScroll.nestedScrollConnection),
-        topBar = {
+        // Landscape: the rail and the page handle the system bars themselves.
+        contentWindowInsets = if (landscape) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
+        topBar = { if (!landscape) {
             LinxTopBar(
                 title = when (tab) {
                     // "LinxLogger Mock" in the mock build (M19), so the two are never confused.
@@ -205,46 +260,33 @@ fun MainScreen(
                     Tab.NOTES -> "Notes"
                     Tab.STATS -> statsPage.label
                 },
-                actions = {
-                    // Red dot while Android may stop the app in the background (was on the Settings tab).
-                    IconButton(onClick = { showSettings = true }) {
-                        BadgedBox(badge = { if (!powerStatus.androidOk) Badge() }) {
-                            Icon(Icons.Filled.Settings, contentDescription = "Settings")
-                        }
-                    }
-                },
+                actions = { settingsButton() },
                 containerColor = measurement.container ?: TitleBar,
                 contentColor = measurement.content ?: OnTitleBar,
                 scrollBehavior = barScroll,
             )
-        },
+        } },
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = { if (tab == Tab.NOTES) NewNoteButton { noteDraft = NoteDraft(null, System.currentTimeMillis()) } },
-        bottomBar = {
+        bottomBar = { if (!landscape) {
             NavigationBar {
                 for (t in Tab.entries) {
                     NavigationBarItem(
                         selected = tab == t,
                         onClick = { tab = t },
                         label = { Text(t.label) },
-                        icon = {
-                            when (t) {
-                                Tab.GLUCOSE -> Icon(painterResource(R.drawable.ic_stat_glucose), contentDescription = null)
-                                Tab.NOTES -> Icon(painterResource(R.drawable.ic_nav_notes), contentDescription = null)
-                                Tab.STATS -> Icon(painterResource(R.drawable.ic_nav_stats), contentDescription = null)
-                            }
-                        }
+                        icon = { tabIcon(t) }
                     )
                 }
             }
-        }
+        } }
     ) { padding ->
-        val modifier = Modifier.fillMaxSize().padding(padding)
-        when (tab) {
+        val tabContent: @Composable (Modifier) -> Unit = { modifier -> when (tab) {
             Tab.GLUCOSE -> GlucoseScreen(
                 glucose, measurement, chartHours, { chartHours = it }, modifier, notes,
                 onAddNote = { t -> noteDraft = NoteDraft(null, t) },
                 onEditNote = { row -> noteDraft = NoteDraft.of(row.note) },
+                onFullScreen = { chartFullScreen = true },
             )
             Tab.NOTES -> NotesScreen(
                 notes,
@@ -260,6 +302,68 @@ fun MainScreen(
                     StatsPage.TIR -> TirScreen(stats.tir, tirPeriod, { tirPeriod = it }, m)
                 }
             }, modifier)
+        } }
+        if (landscape) {
+            Row(Modifier.fillMaxSize()) {
+                LandscapeRail(
+                    tab = tab,
+                    onTab = { tab = it },
+                    tabIcon = tabIcon,
+                    settingsButton = settingsButton,
+                    container = measurement.container ?: TitleBar,
+                    content = measurement.content ?: OnTitleBar,
+                )
+                tabContent(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))
+                )
+            }
+        } else {
+            tabContent(Modifier.fillMaxSize().padding(padding))
         }
+    }
+}
+
+/**
+ * Landscape navigation (design A, 2026-12-24): the three tabs in a rail on the left, in the title bar's range
+ * colour, the gear at its bottom; no title bar or bottom tabs, so the page gets the full height.
+ */
+@Composable
+private fun LandscapeRail(
+    tab: Tab,
+    onTab: (Tab) -> Unit,
+    tabIcon: @Composable (Tab) -> Unit,
+    settingsButton: @Composable () -> Unit,
+    container: androidx.compose.ui.graphics.Color,
+    content: androidx.compose.ui.graphics.Color,
+) {
+    val rail by androidx.compose.animation.animateColorAsState(container, androidx.compose.animation.core.tween(600), label = "rail")
+    val onRail by androidx.compose.animation.animateColorAsState(content, androidx.compose.animation.core.tween(600), label = "onRail")
+    // The status bar is over the dark page in landscape: light icons.
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (!view.isInEditMode) SideEffect {
+        val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
+        androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = false
+    }
+    NavigationRail(containerColor = rail, contentColor = onRail) {
+        Spacer(Modifier.height(8.dp))
+        for (t in Tab.entries) {
+            NavigationRailItem(
+                selected = tab == t,
+                onClick = { onTab(t) },
+                icon = { tabIcon(t) },
+                label = { Text(t.label) },
+                colors = NavigationRailItemDefaults.colors(
+                    selectedIconColor = onRail,
+                    selectedTextColor = onRail,
+                    unselectedIconColor = onRail.copy(alpha = 0.72f),
+                    unselectedTextColor = onRail.copy(alpha = 0.72f),
+                    indicatorColor = onRail.copy(alpha = 0.16f),
+                ),
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        settingsButton()
+        Spacer(Modifier.height(8.dp))
     }
 }
