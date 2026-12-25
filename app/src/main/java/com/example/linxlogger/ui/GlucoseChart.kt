@@ -142,8 +142,10 @@ fun GlucoseChart(
     val margin = ChartMath.MAX_JOIN_GAP_MS
     val multiDay = ChartViewport.isMultiDay(spanMs)
     val bucketMs = ChartMath.downsampleBucketMs(spanMs)
-    val points = remember(all, startMs, endMs, bucketMs) {
-        ChartMath.downsample(all.filter { it.first in (startMs - margin)..(endMs + margin) }, bucketMs)
+    // Up to the drawn right edge, not the viewport's end: moved back in time, the strip that holds the forecast
+    // at "now" shows real readings (they were cut off there before, user 2026-12-25).
+    val points = remember(all, startMs, drawEndMs, bucketMs) {
+        ChartMath.downsample(all.filter { it.first in (startMs - margin)..(drawEndMs + margin) }, bucketMs)
     }
     // Averaged points sit one bucket apart: join neighbouring buckets, break only at real gaps.
     val maxGap = ChartMath.MAX_JOIN_GAP_MS + 2 * bucketMs
@@ -160,7 +162,7 @@ fun GlucoseChart(
     val currentDrawSpan by rememberUpdatedState(drawSpanMs)
     // Tapped reading (its time); follows the line while dragging/zooming, hidden when out of view.
     var selectedMs by remember { mutableStateOf<Long?>(null) }
-    val selected = selectedMs?.let { ChartMath.nearest(all, it, 0) }?.takeIf { it.first in startMs..endMs }
+    val selected = selectedMs?.let { ChartMath.nearest(all, it, 0) }?.takeIf { it.first in startMs..drawEndMs }
     val popupStyle = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold)
     val forecastStyle = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ForecastLine)
     val popupTimeStyle = TextStyle(fontSize = 11.sp)
@@ -379,7 +381,7 @@ fun GlucoseChart(
                         drawText(m, topLeft = Offset(left + pad, tagTop + 1f))
                         return left + w
                     }
-                    val mids = ChartMath.midnights(startMs, endMs)
+                    val mids = ChartMath.midnights(startMs, drawEndMs)
                     val leftText = "‹ " + tagDateFmt.format(Date(startMs)) +
                         (if (mids.isEmpty()) " " + dayFmt.format(Date(startMs)) else "")
                     val leftW = textMeasurer.measure(leftText, tagStyle).size.width + 2 * pad
@@ -403,7 +405,7 @@ fun GlucoseChart(
             // (below it when there's no room), kept inside the chart.
             // Notes: a marker under the plot with a dashed line up; close ones (< 18 dp apart) share one, with a count.
             hits.markers = emptyList(); hits.rows = emptyList(); hits.plus = null
-            val visibleNotes = notes.filter { it.note.epochMillis in startMs..endMs }.sortedBy { it.note.epochMillis }
+            val visibleNotes = notes.filter { it.note.epochMillis in startMs..drawEndMs }.sortedBy { it.note.epochMillis }
             val groups = mutableListOf<MutableList<NoteRow>>()
             for (n in visibleNotes) {
                 val last = groups.lastOrNull()
