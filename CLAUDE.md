@@ -188,6 +188,7 @@ Execution order: M11 → M14 → M15 → M12a → M19 → M12b → M13 → M20a 
 | M18 | Daily export InfluxDB → Google Sheets | planned, open points listed |
 | M16 | CSV export, mg/dL toggle | lowest priority |
 | M21 | Intensive testing — every open test (alarms + watch alerts, link, watch display, server, sensor end/pause, emulator, automated) | planned 2026-12-12, checklist in [docs/testing.md](docs/testing.md) |
+| M22 | Weekly summary (rule-based in the app + "Analyse with Claude" share to the Claude app; no API) | planned 2026-12-30, open questions in milestones.md |
 | T | Testing track | see [docs/testing.md](docs/testing.md) |
 
 ## Current Status (2026-12-11)
