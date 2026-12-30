@@ -97,7 +97,7 @@ Order and dependencies — **the table is in execution order: M11 → M14 → M1
 | M17 | Long pause / stopped using the sensor (added 2026-12-07; implemented 2026-12-07) | M5, M6, M11 | Independent of the server; started before M12a (user, 2026-12-07) so the sensor end on 10 Dec can test it |
 | M18 | Daily export InfluxDB → Google Sheets (added 2026-12-07, user's spec) | M12a (M12b for the NAS) | Needs readings in InfluxDB first. Order not decided yet |
 | M21 | Intensive testing — every open test in one checklist (added 2026-12-12) | — | Collects what is implemented but unverified (alarms, watch, link, server, pause); full list in docs/testing.md |
-| M22 | Weekly summary: rule-based in the app + "Analyse with Claude" share (added 2026-12-30, user) | M9, M11 notes/stats (exist) | No API, no cost, nothing sent by itself; order not decided yet |
+| M22 | Summary on demand (7/14/30/90 days): rule-based in the app + "Analyse with Claude" share (added 2026-12-30, user) | M9, notes, stats (exist) | No API, no cost, nothing sent without a tap; order not decided yet |
 | T | Testing track (independent) | — | Run any time; items unlock as milestones land (M19 makes many of them repeatable on an emulator) |
 
 ### M9 — Data Retention & Downsampling (implemented 2026-12-04, **revised 2026-12-06**, verified with on-device tests)
@@ -461,45 +461,53 @@ A small Docker service that every night reads **yesterday's** readings from Infl
 ### Notes (2026-12-17, user's spec — phone part built and committed)
 Time + text notes, shown on the phone and (next step) in Grafana. Decisions (2026-12-17, user): edit and delete from the start; line breaks allowed (Grafana shows them as " / "); a `category` column now but no UI (later); no watch integration; InfluxDB unchanged (measurement `note`, see CLAUDE.md › Server). **App UX** (sketches Note1–8): tap the glucose chart ⇒ value popup with a round **+** ⇒ new note at that reading's time; note markers along the top of the chart, tap ⇒ bubble with the note(s), tap ⇒ edit; **Notes tab** as the second tab (Glucose · Notes · Stats) — by day, value at that time, "waiting to upload", New note (now), tap ⇒ edit (date → time pickers, Delete with Undo). Room v6 (MIGRATION_5_6, migration tests pass on the emulator). Sync: after the readings succeed; a moved/deleted note writes a `deleted=true` tombstone at its old time; an edit during an upload is kept for the next round (version check). Checked on the emulator (mock): + → note → marker → bubble, Notes tab add/edit/delete/Undo. On the phone 2026-12-17: a note added and uploaded ✅. **Grafana part built 2026-12-17:** Notes annotation on the glucose graph + notes strip under it (state timeline, text always visible, box until the next note or 3 h, only notes in the range; user asked 2026-12-17, sketch "Notes strip") + Notes table under that (pivot per id/time, tombstones hidden, `\n` → " / ", glucose of the same minute via `join.left`); checked on the local stack with fake notes (moved + deleted handled). ✅ On the NAS 2026-12-17 (`update.sh`): the user's real notes show in Grafana. ✅ Edit, delete and move on the phone 2026-12-17: uploaded (22:14–22:20) and shown correctly in Grafana (user; the moved note only at its new time). Notes feature done. **Categories (2026-12-17, user, sketch Cat1):** BG check · Meal · Exercise · Alcohol · Sensor · Other (medication, sleep, illness → Other), optional chips in the note window, only the selected chip coloured (mauve) — a colour per category (Cat2) was rejected because coral/amber/sage look like the glucose range colours; icons on the chart markers and in the list. **BG check** has an optional meter value (mmol/L, 1.0–33.3, comma or point; stored as mg/dL, Room v7 `bgMgdl`; a note may have only a value). Line protocol always carries `category` and `bg_mgdl` (0 = none) so removing them overwrites the old value. Grafana: table Sensor · Meter · Category · Note, graph marks show the phone's summary, the strip starts with the category ("Meal · Pizza"; user asked 2026-12-17). Checked on the emulator + local stack; MigrationTest 11/11; installed on the phone (v6→v7 fine). ✅ On the NAS 2026-12-17 (`update.sh`): a BG check note from the phone uploaded (22:42) and the category shown in the strip (user).
 
-### M22 — Weekly Summary (planned 2026-12-30, user, not started)
-A weekly look back, written by the app itself, with an optional deeper analysis in the Claude app.
+### M22 — Summary on demand (planned 2026-12-30, user, not started)
+A look back over a chosen period, written by the app itself, with an optional deeper analysis in the Claude app.
 
-**Decisions (2026-12-30, user):** option 5 (rule-based summary in the app) + option 1 (share it to the Claude app). Rejected for now:
+**Decisions (2026-12-30, user):**
+- Option 5 (rule-based summary in the app) + option 1 (share it to the Claude app).
+- **On demand, not weekly:**
+  - the Claude share needs a tap anyway;
+  - no schedule, notification or stored past summaries — the numbers are recomputed from the database in a moment.
+  - A weekly reminder can be added later if it's missed.
+- **Period presets 7 / 14 / 30 / 90 days, default 14.**
+  - 14 days is the international CGM consensus for AGP reports (≥ 70 % data); 7 is quick but noisy; 30 for longer trends; 90 ≈ one HbA1c period.
+  - 90 is also the edge of the raw data (M9 retention), so no longer presets.
+  - The same kind of segmented buttons as the variability periods; no free date range.
+  - Always compared with the previous period of the same length.
+- **English** (like the rest of the app).
+- **Note text goes into the Claude share too**, not only the category: better analysis; the user's choice.
+
+Rejected for now:
 - **Claude API from the app** — pay-as-you-go Console credit on top of the user's Claude.ai subscription (that one doesn't cover the API), an API key on the phone, health data sent automatically. Can come later if an automatic AI summary is missed.
 - **Gemini free tier** — the free tier's terms allow using submitted data to improve Google's products; a no-go for health data.
 - **On-device model** — not available or too weak on the S21 / A26.
 - **Local model on the NAS** — the NAS's CPU is too weak for a useful text.
 
 **Plan:**
-1. **Numbers** (pure, unit-tested, in `stats/`, reusing TIR/AGP/variability/averages): for the last 7 days (Mon–Sun) and the week before:
+1. **Numbers** (pure, unit-tested, in `stats/`, reusing TIR/AGP/variability/averages), for the chosen period and the one before:
    - average, GMI, CV, TIR per band;
    - lows/highs: count, total time, when they happened;
    - a profile by hour of day, day vs night;
-   - per note:
-     - meal: start, peak, time to peak, time back in range;
-     - exercise / alcohol: the following hours;
-     - BG check: meter vs sensor.
-   - Data coverage (≥ 70 % like the daily averages, otherwise "not enough data").
-2. **Rule-based text** in the app — always correct numbers, nothing made up. For example: "Time in range 72 % (+5 % vs last week)", "3 lows, mostly 2–4 am", "after dinners the peak averaged 11.2, back in range after 2 h 10 min". Only the few most notable points, ranked.
-3. **Where:**
-   - a "This week" card on the Stats tab;
-   - past weeks kept and browsable (stored, so they survive retention);
-   - a notification when a new week's summary is ready (day/time open).
+   - meals: start, peak, time to peak, time back in range;
+   - exercise / alcohol: the following hours;
+   - BG checks: meter vs sensor;
+   - data coverage (< 70 % ⇒ "not enough data" for that period).
+2. **Rule-based text** — always correct numbers, nothing made up. For example: "Time in range 72 % (+5 % vs the previous 14 days)", "3 lows, mostly 2–4 am", "after dinners the peak averaged 11.2, back in range after 2 h 10 min". Only the few most notable points, ranked.
+3. **Where:** a "Summary" entry on the Stats tab with the period buttons; it computes when opened or when the period changes.
 4. **"Analyse with Claude" button:** `ACTION_SEND` text to the Claude app (or any app). The text holds:
    - the numbers above in a compact form;
+   - the notes with their text, time, category and the glucose around them;
    - a fixed prompt: use only these numbers, find patterns and what to watch, no medical or dosing advice, the most important first.
-   The user's own subscription is used, nothing is sent without the tap, and they can ask follow-ups there. The text shows the numbers only — never the sensor serial or MAC.
 
-**Open questions:**
-- the summary's language (the app is English);
-- whether note text goes into the Claude share or only the category (text is better for analysis, but may be personal);
-- which day/time the week closes and the notification comes;
-- the week: Mon–Sun or the last 7 days.
+   The user's own subscription is used, nothing is sent without the tap, and they can ask follow-ups there. Never the sensor serial or MAC.
+
+   For 30/90 days the text can't list every meal: meals grouped (breakfast / lunch / dinner averages) plus the biggest outliers with their note text.
 
 **Done when:**
-- the mock "Normal day" / "Lows and highs" scenarios give a sensible summary on the emulator (unit tests for the numbers and the text rules);
+- the mock "Normal day" / "Lows and highs" scenarios give a sensible summary for every period on the emulator (unit tests for the numbers and the text rules);
 - the share opens the Claude app with the text;
-- on the phone, a real week's summary matches Grafana's numbers for the same week.
+- on the phone, the numbers for a real 14-day period match Grafana's for the same days.
 
 ### M16 — Extras
 CSV export (raw + aggregates); optional mg/dL display (default stays mmol/L). (Alarms moved to M11.)
