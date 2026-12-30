@@ -26,6 +26,14 @@ object ChartMath {
         return older.filter { it.first < first } + recent
     }
 
+    /** As above with the [archive] (beyond the 14 days) in front: only its points before the first of the others. */
+    fun merge(recent: List<Pair<Long, Double>>, older: List<Pair<Long, Double>>, archive: ChartArchive?): List<Pair<Long, Double>> {
+        val newer = merge(recent, older)
+        if (archive == null) return newer
+        val first = newer.firstOrNull()?.first ?: Long.MAX_VALUE
+        return archive.points.filter { it.first < first } + newer
+    }
+
     /** Lowest, average and highest reading in a chart window, and how many readings it holds. */
     data class WindowStats(val min: Double, val avg: Double, val max: Double, val count: Int)
 
@@ -37,6 +45,25 @@ object ChartMath {
             if (v < min) min = v
             if (v > max) max = v
             sum += v; n++
+        }
+        return if (n == 0) null else WindowStats(min, sum / n, max, n)
+    }
+
+    /**
+     * As above, plus the [archive] buckets in the window that lie before the first of [points] (each counts with its
+     * own lowest, highest and number of readings, so the stats stay those of the raw readings).
+     */
+    fun windowStats(points: List<Pair<Long, Double>>, startMs: Long, endMs: Long, archive: ChartArchive?): WindowStats? {
+        val raw = windowStats(points, startMs, endMs)
+        if (archive == null) return raw
+        val first = points.firstOrNull()?.first ?: Long.MAX_VALUE
+        var min = raw?.min ?: Double.MAX_VALUE; var max = raw?.max ?: -Double.MAX_VALUE
+        var sum = (raw?.avg ?: 0.0) * (raw?.count ?: 0); var n = raw?.count ?: 0
+        for (b in archive.buckets) {
+            if (b.t < startMs || b.t > endMs || b.t >= first) continue
+            if (b.min < min) min = b.min
+            if (b.max > max) max = b.max
+            sum += b.avg * b.n; n += b.n
         }
         return if (n == 0) null else WindowStats(min, sum / n, max, n)
     }

@@ -89,6 +89,8 @@ fun FullScreenChart(
                 GlucoseChart(
                     readings = readings,
                     older = ui.chartHistory,
+                    archive = ui.chartArchive,
+                    oldestMs = ui.oldestReadingMs,
                     viewport = viewport,
                     onViewportChange = onViewport,
                     onReset = { onViewport(ChartViewport.preset(chartHours)) },

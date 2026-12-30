@@ -94,6 +94,10 @@ fun GlucoseChart(
     readings: List<GlucoseReading>,
     /** Readings older than [readings] (last 14 days, all sensors) for the 7 d / 14 d windows. */
     older: List<Pair<Long, Double>>,
+    /** Readings beyond the 14 days, loaded for the window shown (2026-12-30); null = none. */
+    archive: ChartArchive?,
+    /** Oldest stored reading: how far back the chart can be moved (null = 14 days). */
+    oldestMs: Long?,
     viewport: ChartViewport,
     onViewportChange: (ChartViewport) -> Unit,
     onReset: () -> Unit,
@@ -134,14 +138,12 @@ fun GlucoseChart(
             System.currentTimeMillis(),
         )
     }
-    val all = remember(readings, older) { ChartMath.merge(readings.map { it.epochMillis to it.mmol }, older) }
-    // Y axis over the last day (or the whole multi-day window), so it doesn't jump while zooming /
-    // moving within a day, and an old high from last week doesn't squeeze today's 24 h view.
-    val yFrom = nowMs - maxOf(spanMs, 24 * ChartViewport.HOUR_MS)
-    val (yLo, yHi) = remember(all, yFrom / ChartViewport.HOUR_MS) { ChartMath.yRange(all.filter { it.first >= yFrom }.map { it.second }) }
+    val all = remember(readings, older, archive) { ChartMath.merge(readings.map { it.epochMillis to it.mmol }, older, archive) }
     val margin = ChartMath.MAX_JOIN_GAP_MS
     val multiDay = ChartViewport.isMultiDay(spanMs)
-    val bucketMs = ChartMath.downsampleBucketMs(spanMs)
+    // Older than 90 days only hourly rows are left (M9): a window reaching there is drawn hourly throughout.
+    val hourly = archive?.hourlyUntilMs?.let { startMs < it } == true
+    val bucketMs = if (hourly) ChartViewport.HOUR_MS else ChartMath.downsampleBucketMs(spanMs)
     // Up to the drawn right edge, not the viewport's end: moved back in time, the strip that holds the forecast
     // at "now" shows real readings (they were cut off there before, user 2026-12-25).
     val points = remember(all, startMs, drawEndMs, bucketMs) {
@@ -149,11 +151,20 @@ fun GlucoseChart(
     }
     // Averaged points sit one bucket apart: join neighbouring buckets, break only at real gaps.
     val maxGap = ChartMath.MAX_JOIN_GAP_MS + 2 * bucketMs
+    // Y axis over the last day (or the whole multi-day window), so it doesn't jump while zooming / moving within a day
+    // and an old high from last week doesn't squeeze today's 24 h view — widened by what's in view, so a high or low
+    // further back isn't cut off (2026-12-30).
+    val yFrom = nowMs - maxOf(spanMs, 24 * ChartViewport.HOUR_MS)
+    val dayRange = remember(all, yFrom / ChartViewport.HOUR_MS) { ChartMath.yRange(all.filter { it.first >= yFrom }.map { it.second }) }
+    val viewRange = remember(points) { ChartMath.yRange(points.map { it.second }) }
+    val yLo = minOf(dayRange.first, viewRange.first)
+    val yHi = maxOf(dayRange.second, viewRange.second)
     val runs = remember(points, maxGap) { ChartMath.segments(points, maxGap).flatMap { ChartMath.rangeRuns(it) } }
     val showDots = spanMs <= 3 * ChartViewport.HOUR_MS
 
     val currentViewport by rememberUpdatedState(viewport)
     val currentNow by rememberUpdatedState(nowMs)
+    val currentOldest by rememberUpdatedState(oldestMs)
     val change by rememberUpdatedState(onViewportChange)
     val reset by rememberUpdatedState(onReset)
     val currentAll by rememberUpdatedState(all)
@@ -244,14 +255,14 @@ fun GlucoseChart(
                                 }
                                 1 -> {
                                     val dx = event.calculatePan().x
-                                    change(ChartViewport.transform(currentViewport, 1.0, 0.5, -dx / plotW * perSpan, currentNow))
+                                    change(ChartViewport.transform(currentViewport, 1.0, 0.5, -dx / plotW * perSpan, currentNow, currentOldest))
                                     event.changes.forEach { if (it.positionChanged()) it.consume() }
                                 }
                                 2 -> {
                                     val zoom = event.calculateZoom().toDouble()
                                     val pan = event.calculatePan().x
                                     val focus = ((event.calculateCentroid(useCurrent = true).x - left) / plotW * perSpan).coerceIn(0.0, 1.0)
-                                    change(ChartViewport.transform(currentViewport, zoom, focus, -pan / plotW * perSpan, currentNow))
+                                    change(ChartViewport.transform(currentViewport, zoom, focus, -pan / plotW * perSpan, currentNow, currentOldest))
                                     event.changes.forEach { if (it.positionChanged()) it.consume() }
                                 }
                             }

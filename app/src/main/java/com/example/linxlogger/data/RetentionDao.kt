@@ -65,7 +65,19 @@ abstract class RetentionDao {
     @Query("SELECT COUNT(*) FROM readings_hourly") abstract suspend fun hourlyCount(): Int
     @Query("SELECT COUNT(*) FROM readings") abstract suspend fun rawCount(): Int
     @Query("SELECT MIN(epochMillis) FROM readings") abstract suspend fun oldestRaw(): Long?
+    @Query("SELECT MIN(hourStartMillis) FROM readings_hourly") abstract suspend fun oldestHourly(): Long?
+
+    // ── chart beyond the in-memory 14 days (2026-12-30) ──────────────────
+    /** Raw readings in [from, to) averaged per [bucketMs] (mean time, lowest, mean, highest, count), oldest first. */
+    @Query(
+        "SELECT AVG(epochMillis) AS t, MIN(mgdl) AS minMgdl, AVG(mgdl) AS avgMgdl, MAX(mgdl) AS maxMgdl, COUNT(*) AS n " +
+            "FROM readings WHERE epochMillis >= :from AND epochMillis < :to GROUP BY epochMillis / :bucketMs ORDER BY t"
+    )
+    abstract suspend fun rawBuckets(from: Long, to: Long, bucketMs: Long): List<BucketRow>
 }
+
+/** Readings of one chart bucket: mean time [t], lowest / mean / highest mg/dL, how many. */
+data class BucketRow(val t: Double, val minMgdl: Double, val avgMgdl: Double, val maxMgdl: Double, val n: Int)
 
 /** count / Σ mg/dL / Σ mg/dL² of one hour starting at [startMillis]. */
 data class MomentRow(val startMillis: Long, val n: Int, val sum: Double, val sumSq: Double)

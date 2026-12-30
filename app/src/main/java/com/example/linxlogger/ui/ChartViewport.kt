@@ -18,8 +18,10 @@ data class ChartViewport(val spanMs: Long, val endMs: Long? = null) {
     companion object {
         const val HOUR_MS = 3_600_000L
         const val MIN_SPAN_MS = HOUR_MS
-        /** The chart reaches back 14 days (the raw readings kept on the phone) — the window never leaves it. */
+        /** Widest window: 14 days. */
         const val MAX_SPAN_MS = 14 * 24 * HOUR_MS
+        /** Always reachable, even before the oldest reading is known: the 14 days kept in memory. */
+        const val HISTORY_MS = MAX_SPAN_MS
         /** Closer to now than this ⇒ back to live. */
         const val LIVE_SNAP_MS = 60_000L
         /** Range buttons (2026-12-06; 7 d and 14 d added the same day, M15 item 15 option A). */
@@ -30,10 +32,15 @@ data class ChartViewport(val spanMs: Long, val endMs: Long? = null) {
 
         fun preset(hours: Int) = ChartViewport(hours * HOUR_MS)
 
-        /** Keeps the window inside [now − 14 d, now] with a span of 1 h – 14 d; snaps to live near now. */
-        fun clamp(spanMs: Long, endMs: Long, nowMs: Long): ChartViewport {
+        /**
+         * Keeps the window inside [oldest, now] with a span of 1 h – 14 d; snaps to live near now. [oldestMs] = the
+         * oldest stored reading (raw or hourly; 2026-12-30: scrolling back past 14 days); the last 14 days are always
+         * reachable, also while it's unknown (null).
+         */
+        fun clamp(spanMs: Long, endMs: Long, nowMs: Long, oldestMs: Long? = null): ChartViewport {
             val span = spanMs.coerceIn(MIN_SPAN_MS, MAX_SPAN_MS)
-            val end = endMs.coerceAtMost(nowMs).coerceAtLeast(nowMs - MAX_SPAN_MS + span)
+            val floor = minOf(nowMs - HISTORY_MS, oldestMs ?: Long.MAX_VALUE)
+            val end = endMs.coerceAtMost(nowMs).coerceAtLeast(minOf(floor + span, nowMs))
             return if (end >= nowMs - LIVE_SNAP_MS) ChartViewport(span) else ChartViewport(span, end)
         }
 
@@ -42,14 +49,14 @@ data class ChartViewport(val spanMs: Long, val endMs: Long? = null) {
          * (0 = left edge, 1 = right edge); [panFrac] moves the window by a share of its width
          * (negative = back in time). Zooming while live keeps the right edge on now.
          */
-        fun transform(vp: ChartViewport, zoom: Double, focusFrac: Double, panFrac: Double, nowMs: Long): ChartViewport {
+        fun transform(vp: ChartViewport, zoom: Double, focusFrac: Double, panFrac: Double, nowMs: Long, oldestMs: Long? = null): ChartViewport {
             val start = vp.start(nowMs)
             val newSpan = (vp.spanMs / zoom).toLong().coerceIn(MIN_SPAN_MS, MAX_SPAN_MS)
-            if (vp.isLive && zoom != 1.0) return clamp(newSpan, nowMs, nowMs)
+            if (vp.isLive && zoom != 1.0) return clamp(newSpan, nowMs, nowMs, oldestMs)
             val focusT = start + focusFrac * vp.spanMs
             val newStart = focusT - focusFrac * newSpan
             val newEnd = newStart + newSpan + panFrac * newSpan
-            return clamp(newSpan, newEnd.toLong(), nowMs)
+            return clamp(newSpan, newEnd.toLong(), nowMs, oldestMs)
         }
 
         /** The highlighted range button, or null after zooming / moving by hand. */

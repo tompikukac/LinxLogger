@@ -73,6 +73,13 @@ fun MainScreen(
     // Visible chart window (range button or pinched / dragged), shared by the normal and the full-screen chart
     // so the zoom survives switching (2026-12-24); saveable, because a turn of the phone recreates the activity.
     var chartViewport by rememberSaveable(stateSaver = ChartViewportSaver) { mutableStateOf(ChartViewport.preset(chartHours)) }
+    // Moved back past the 14 days in memory: once the chart has stopped moving for a moment, load the readings there
+    // (the drawn window, forecast strip included; 2026-12-30).
+    LaunchedEffect(chartViewport) {
+        kotlinx.coroutines.delay(250)
+        val now = System.currentTimeMillis()
+        viewModel.showChartWindow(chartViewport.start(now), chartViewport.end(now) + chartViewport.aheadMs)
+    }
     // Full-screen chart (design C), opened from the chart card.
     var chartFullScreen by rememberSaveable { mutableStateOf(false) }
     // Landscape: side rail instead of title bar + bottom tabs (design A, 2026-12-24).

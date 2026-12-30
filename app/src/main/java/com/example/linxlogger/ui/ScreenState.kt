@@ -31,6 +31,10 @@ data class GlucoseUiState(
     val chartHistory: List<Pair<Long, Double>> = emptyList(),
     /** M17: monitoring paused, no sensor since this time (null = not paused). */
     val pausedSince: Long? = null,
+    /** Readings beyond the 14 days, for the part of the past the chart shows (2026-12-30); null = none loaded. */
+    val chartArchive: ChartArchive? = null,
+    /** Oldest stored reading: how far back the chart can be moved; null = unknown (then 14 days). */
+    val oldestReadingMs: Long? = null,
 )
 
 /** Stats tab: AGP, TIR, Variability and GMI pages. */

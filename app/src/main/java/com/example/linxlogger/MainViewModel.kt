@@ -48,15 +48,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun <T> shared(flow: kotlinx.coroutines.flow.Flow<T>, initial: T): StateFlow<T> =
         flow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initial)
 
+    // ── chart beyond the 14 days in memory (2026-12-30) ──────────────────
+    private val chartArchive = MutableStateFlow<com.example.linxlogger.ui.ChartArchive?>(null)
+    private var chartArchiveJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * The chart settled on [startMs]..[endMs] (drawn window): loads the readings there if it reaches past the 14 days
+     * in memory and the loaded part doesn't cover it yet; a newer window cancels a load still running.
+     */
+    fun showChartWindow(startMs: Long, endMs: Long) {
+        val historyFrom = System.currentTimeMillis() - com.example.linxlogger.ui.ChartViewport.HISTORY_MS
+        val req = com.example.linxlogger.ui.ChartArchive.request(startMs, endMs, historyFrom, chartArchive.value) ?: return
+        chartArchiveJob?.cancel()
+        chartArchiveJob = viewModelScope.launch {
+            try {
+                chartArchive.value = controller.chartArchive(req)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("MainViewModel", "Chart archive failed", e)
+            }
+        }
+    }
+
     val glucoseUi: StateFlow<GlucoseUiState> = shared(
         combine(
             combine(controller.state, controller.readings, controller.session, controller.storedCount, upload.status) { st, r, se, n, sy ->
                 GlucoseUiState(state = st, readings = r, session = se, storedCount = n, sync = sy)
             },
             controller.averages,
-            controller.chartHistory,
+            combine(controller.chartHistory, chartArchive, controller.oldestReading) { h, a, o -> Triple(h, a, o) },
             controller.pausedSince,
-        ) { base, avg, history, paused -> base.copy(averages = avg, chartHistory = history, pausedSince = paused) },
+        ) { base, avg, (history, archive, oldest), paused ->
+            base.copy(averages = avg, chartHistory = history, pausedSince = paused, chartArchive = archive, oldestReadingMs = oldest)
+        },
         GlucoseUiState(controller.state.value, controller.readings.value, controller.session.value,
             controller.storedCount.value, upload.status.value, controller.averages.value),
     )

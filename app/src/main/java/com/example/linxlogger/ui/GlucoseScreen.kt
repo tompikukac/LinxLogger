@@ -152,6 +152,8 @@ fun GlucoseScreen(
                     GlucoseChart(
                         readings = readings,
                         older = chartHistory,
+                        archive = ui.chartArchive,
+                        oldestMs = ui.oldestReadingMs,
                         viewport = viewport,
                         onViewportChange = onViewport,
                         onReset = { onViewport(ChartViewport.preset(chartHours)) },
@@ -181,7 +183,7 @@ fun GlucoseScreen(
                     kotlinx.coroutines.delay(STATS_SETTLE_MS)
                     settled = viewport
                 }
-                WindowStatsRow(readings, chartHistory, settled)
+                WindowStatsRow(readings, chartHistory, ui.chartArchive, settled)
             }
         }
         AveragesCard(averages)
@@ -194,17 +196,18 @@ fun GlucoseScreen(
 
 /**
  * Under the chart: lowest, average and highest reading in the chart's window (raw readings, all the chart can
- * show — 14 days, all sensors), each coloured like the chart line, and what the window covers.
+ * show — all sensors, beyond 14 days from the loaded part), each coloured like the chart line, and what the window covers.
  */
 @Composable
-private fun WindowStatsRow(readings: List<GlucoseReading>, older: List<Pair<Long, Double>>, viewport: ChartViewport) {
+private fun WindowStatsRow(readings: List<GlucoseReading>, older: List<Pair<Long, Double>>, archive: ChartArchive?, viewport: ChartViewport) {
     val all = remember(readings, older) { ChartMath.merge(readings.map { it.epochMillis to it.mmol }, older) }
     // Same "now" as the chart: moves on with each new reading (a live window then follows it).
     val nowMs = remember(readings) { maxOf(System.currentTimeMillis(), readings.lastOrNull()?.epochMillis ?: 0L) }
     val start = viewport.start(nowMs)
     // What the chart draws, up to now (scrolled back, the forecast strip shows readings after the end).
     val end = minOf(viewport.end(nowMs) + viewport.aheadMs, nowMs)
-    val stats = remember(all, start, end) { ChartMath.windowStats(all, start, end) }
+    // Beyond the 14 days the loaded buckets count too, with their own min / max / number of readings.
+    val stats = remember(all, archive, start, end) { ChartMath.windowStats(all, start, end, archive) }
     val label = remember(start, end, viewport) {
         ChartMath.windowLabel(start, end, viewport.isLive, ChartViewport.activePreset(viewport), TimeZone.getDefault(), Locale.getDefault())
     }

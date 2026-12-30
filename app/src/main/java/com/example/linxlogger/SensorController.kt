@@ -188,6 +188,40 @@ class SensorController(
             }
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /**
+     * Oldest stored reading (raw or hourly), for how far back the chart may be moved (2026-12-30); null while
+     * unknown or nothing stored. Refreshed with [chartHistory] (every 10 min).
+     */
+    val oldestReading: StateFlow<Long?> =
+        flow { while (true) { emit(Unit); delay(WINDOW_SLIDE_MS) } }
+            .mapLatest {
+                try {
+                    listOfNotNull(retentionDao.oldestRaw(), retentionDao.oldestHourly()).minOrNull()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Oldest reading failed", e)
+                    null
+                }
+            }
+            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /**
+     * Chart readings beyond the 14 days in memory (2026-12-30): raw readings averaged per bucket in SQL, and the
+     * hourly rows where the raw ones were rolled up (> 90 days, M9). See [com.example.linxlogger.ui.ChartArchive].
+     */
+    suspend fun chartArchive(req: com.example.linxlogger.ui.ChartArchive.Request): com.example.linxlogger.ui.ChartArchive {
+        val perMmol = com.example.linxlogger.ble.MGDL_PER_MMOL
+        val raw = retentionDao.rawBuckets(req.fromMs, req.toMs, req.bucketMs).map {
+            com.example.linxlogger.ui.ChartBucket(it.t.toLong(), it.minMgdl / perMmol, it.avgMgdl / perMmol, it.maxMgdl / perMmol, it.n)
+        }
+        val hourly = retentionDao.hourlyRows(req.fromMs - HOUR_MS, req.toMs).map {
+            com.example.linxlogger.ui.ChartBucket(it.hourStartMillis + HOUR_MS / 2, it.minMgdl / perMmol, it.avgMgdl / perMmol, it.maxMgdl / perMmol, it.count)
+        }
+        val hourlyUntil = hourly.maxOfOrNull { it.t }?.let { it + HOUR_MS / 2 }
+        return com.example.linxlogger.ui.ChartArchive(
+            req.fromMs, req.toMs, req.bucketMs, (hourly + raw).sortedBy { it.t }, hourlyUntil,
+        )
+    }
+
     /** Total readings stored on the phone (all sessions). */
     val storedCount: StateFlow<Int> = readingDao.observeCount().stateIn(scope, SharingStarted.Eagerly, 0)
 
@@ -404,6 +438,7 @@ class SensorController(
         const val SENSOR_CHANGE_CHECK_MS = 30_000L
         const val DISPLAY_WINDOW_MS = 24 * 3_600_000L
         const val WINDOW_SLIDE_MS = 10 * 60_000L
-        const val CHART_HISTORY_MS = 14 * 24 * 3_600_000L
+        const val CHART_HISTORY_MS = com.example.linxlogger.ui.ChartViewport.HISTORY_MS
+        private const val HOUR_MS = 3_600_000L
     }
 }
