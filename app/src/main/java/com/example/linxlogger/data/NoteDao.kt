@@ -12,6 +12,10 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE deleted = 0 ORDER BY epochMillis DESC, id DESC")
     fun observeAll(): Flow<List<NoteEntity>>
 
+    /** Every note not deleted (M22 meal responses). */
+    @Query("SELECT * FROM notes WHERE deleted = 0 ORDER BY epochMillis")
+    suspend fun allActive(): List<NoteEntity>
+
     @Query("SELECT * FROM notes WHERE id = :id")
     suspend fun get(id: Long): NoteEntity?
 

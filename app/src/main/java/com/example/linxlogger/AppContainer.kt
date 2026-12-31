@@ -23,6 +23,11 @@ class AppContainer(context: Context) {
     private val appContext: Context = context.applicationContext
 
     val database: AppDatabase by lazy { AppDatabase.get(appContext) }
+    /** M22: meal responses, kept beyond the 90 days of raw readings. */
+    val meals: com.example.linxlogger.data.meals.MealsDatabase by lazy { com.example.linxlogger.data.meals.MealsDatabase.get(appContext) }
+    val mealJob: com.example.linxlogger.data.meals.MealResponseJob by lazy {
+        com.example.linxlogger.data.meals.MealResponseJob(database.noteDao(), database.retentionDao(), meals.dao())
+    }
     val deviceStore: DeviceStore by lazy { DeviceStore(appContext) }
     val uploadStore: UploadStore by lazy { UploadStore(appContext) }
     val alarmSettingsStore: AlarmSettingsStore by lazy { AlarmSettingsStore(appContext) }

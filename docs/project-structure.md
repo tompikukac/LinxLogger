@@ -60,7 +60,8 @@ LinxLogger/
 │       │       │                      #        InfluxLine (pure: line protocol, URL, results), UploadConfig/Settings, UploadStore (token in DataStore),
 │       │       │                      #        UploadHttp (pure), UploadBatch (pure), SyncWorker, SyncStatus(Text), UploadRepository,
 │       │       │                      #        NoteSync (pure-ish: note points + tombstones, batches, after the readings)
-│       │       ├── notes/             # NotesRepository (add/edit/delete/undo, glucose at a time ±5 min), NoteRow (list row), NoteCategory (6 categories, keys, meter value parsing)
+│       │       ├── data/meals/        # M22: meals.db (Room v1, kept beyond 90 days) — MealResponseEntity/Dao, MealResponseJob (evaluates meal notes, run by RetentionWorker and the Stats pages)
+│       │       ├── notes/             # NotesRepository (add/edit/delete/undo, glucose at a time ±5 min), NoteRow (list row), NoteCategory (6 categories, keys, meter value parsing), FoodParser (M22: food + amount + unit from a meal note's first line, live preview)
 │       │       ├── alarm/             # M11: AlarmEvaluator (pure) + AlarmText, AlarmSettingsStore, AlarmNotifier (channels),
 │       │       │                      #      GlucoseAlarms (runner), AlarmActionReceiver (snooze), AlarmActivity (full screen)
 │       │       │                      #      M20b-1: WatchAlert + WatchAlertOut (alarms to the watch; implemented by watch/WatchSync, which sends /alert, /alert/clear;
@@ -68,7 +69,10 @@ LinxLogger/
 │       │       ├── stats/
 │       │       │   ├── DailyTir.kt        # pure: TIR per period (7/14/30/90 calendar days incl. today) + per local day, five `TirRange`s on the displayed value (the dashboard's bands incl. mid-high, 2026-12-07; `RangeCounts`), coverage, severe excluded (`TirPeriod`, `DayTir`, `target` = 3.9–10.0, `above` = > 10.0)
 │       │       │   ├── Summary.kt         # M22 pure: summary numbers for a period vs the one before (bands, episodes ≥ 15 min, hourly medians, night/day, meals/exercise/alcohol/BG checks from notes)
-│       │       │   ├── SummaryText.kt     # M22 pure: rule-based findings + the "Analyse with Claude" text (SummaryTest)
+│       │       │   ├── SummaryText.kt     # M22 pure: Hungarian findings (top 5 insights, few-readings warning) + the Hungarian "Elemzés Claude-dal" text (SummaryTest)
+│       │       │   ├── SummaryInsights.kt # M22 pure: relationships — lows' preceding events, rebound, evening events vs night, foods, dawn rise, weekend, halves, unnoted rises
+│       │       │   ├── MealResponse.kt    # M22 pure: one meal's response (start, peak, back ≤ 10, load, 5-min curve, exclusion reason) (MealResponseTest)
+│       │       │   ├── FoodStats.kt       # M22 pure: food list — medians per food + amount, rise per unit, combos, left-out counts (FoodStatsTest)
 │       │       │   ├── TimeInRange.kt     # pure: 24 h low / mid / mid-high / high shares + bar layout
 │       │       │   ├── Variability.kt     # pure: Moments (n, Σ, Σ²), SD/CV/GMI per period (7/14/30/90 d, ≥ 70 %), this vs previous 7 days, daily + rolling-7 CV trend (DST days), CvBand traffic light
 │       │       │   ├── Agp.kt             # pure: 96 local 15-min slots, 5/25/50/75/95th percentiles (≥ 5 readings, circular ±30 min smoothing), TirBand (5 consensus bands on the displayed value), covered days, mean/CV/GMI
@@ -98,7 +102,8 @@ LinxLogger/
 │       │           ├── AgpScreen.kt     # Stats sub-page (2026-12-06, from the AGP dashboard sketch): period 14/30/90 d, summary (covered days, average, GMI, CV), AGP chart (median, 25–75 / 5–95 % bands, 0 to a dynamic top = highest 95th percentile + 0.5 rounded up to even, 12–22 mmol/L (`Agp.chartTop`, 2026-12-10), 3.0/3.9/10.0 lines, night 23–06 + meal zones 7–9/12–14/18–20), five consensus TIR bands donut + table with goals, note
 │       │           ├── TirScreen.kt     # Stats sub-page TIR (M15 item 16, 2026-12-06): period 7/14/30/90 d (calendar days incl. today), big % in range + coverage / collecting text, stacked bar, five dashboard bands (`TirRange`, card range colours via `rangeColor`) with time/day + goals, rows "above 10.0" < 25 % / "in 3.9–10.0" > 70 %, per-day stacked bars (% in 3.9–10.0 on top for ≤ 14 d, today and days < 70 % faded, baseline), note
 │       │           ├── StatsScreen.kt   # Stats tab (layout A, 2026-12-06): TabRow AGP · TIR · Variability · GMI (AGP first, default page) + HorizontalPager (swipe); page kept in MainScreen, title bar shows the page name
-│       │           ├── SummaryScreen.kt # M22 Stats › Summary (2026-12-30, first page): period 7/14/30/90, findings, numbers vs the period before with goals, "Analyse with Claude" (SummaryShareIntent: Claude app, else chooser)
+│       │           ├── SummaryScreen.kt # M22 Stats › Összegzés (first page, Hungarian): period 7/14/30/90, relationships, numbers vs the period before with goals, "Elemzés Claude-dal" (SummaryShareIntent: Claude app, else chooser)
+│       │           ├── FoodsScreen.kt   # M22 Stats › Ételek (Hungarian): one card per food with amounts side by side, combinations, left-out counts
 │       │           ├── ExplainCard.kt   # foldable explanation at the bottom of each Stats page (item 10): headline always shown, details behind "What does this mean?" (GMI disclaimer with ⚠)
 │       │           ├── StatsCommon.kt   # shared stats helpers (item 17): tirColor, goal, cvColor, gmiColor, collectingText, TrafficStrip, one()/mmolText()
 │       │           ├── SegmentedChoice.kt # small segmented buttons (chart range, periods); narrow form (chart range buttons): each choice only as wide as its text, no 48 dp minimum, taller instead

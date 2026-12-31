@@ -86,6 +86,7 @@ class NotesTest {
         private var nextId = 1L
         override fun observeAll(): Flow<List<NoteEntity>> =
             rows.map { m -> m.values.filter { !it.deleted }.sortedWith(compareByDescending<NoteEntity> { it.epochMillis }.thenByDescending { it.id }) }
+        override suspend fun allActive() = rows.value.values.filter { !it.deleted }.sortedBy { it.epochMillis }
         override suspend fun get(id: Long) = rows.value[id]
         override suspend fun insert(note: NoteEntity): Long {
             val id = if (note.id != 0L) note.id else nextId

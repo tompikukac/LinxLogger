@@ -166,7 +166,11 @@ fun NoteSheet(
                 value = text,
                 onValueChange = { text = it.take(NotesRepository.MAX_LENGTH) },
                 label = { Text("Note") },
-                placeholder = { Text("What happened?") },
+                placeholder = { Text(if (category == NoteCategory.MEAL) "e.g. 2 bejgli" else "What happened?") },
+                // M22: for a meal, what the food list will read from the first line (Hungarian, like the Ételek page).
+                supportingText = if (category == NoteCategory.MEAL) {
+                    { Text(com.example.linxlogger.notes.FoodParser.preview(text)) }
+                } else null,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp).focusRequester(focus),
             )

@@ -461,7 +461,7 @@ A small Docker service that every night reads **yesterday's** readings from Infl
 ### Notes (2026-12-17, user's spec — phone part built and committed)
 Time + text notes, shown on the phone and (next step) in Grafana. Decisions (2026-12-17, user): edit and delete from the start; line breaks allowed (Grafana shows them as " / "); a `category` column now but no UI (later); no watch integration; InfluxDB unchanged (measurement `note`, see CLAUDE.md › Server). **App UX** (sketches Note1–8): tap the glucose chart ⇒ value popup with a round **+** ⇒ new note at that reading's time; note markers along the top of the chart, tap ⇒ bubble with the note(s), tap ⇒ edit; **Notes tab** as the second tab (Glucose · Notes · Stats) — by day, value at that time, "waiting to upload", New note (now), tap ⇒ edit (date → time pickers, Delete with Undo). Room v6 (MIGRATION_5_6, migration tests pass on the emulator). Sync: after the readings succeed; a moved/deleted note writes a `deleted=true` tombstone at its old time; an edit during an upload is kept for the next round (version check). Checked on the emulator (mock): + → note → marker → bubble, Notes tab add/edit/delete/Undo. On the phone 2026-12-17: a note added and uploaded ✅. **Grafana part built 2026-12-17:** Notes annotation on the glucose graph + notes strip under it (state timeline, text always visible, box until the next note or 3 h, only notes in the range; user asked 2026-12-17, sketch "Notes strip") + Notes table under that (pivot per id/time, tombstones hidden, `\n` → " / ", glucose of the same minute via `join.left`); checked on the local stack with fake notes (moved + deleted handled). ✅ On the NAS 2026-12-17 (`update.sh`): the user's real notes show in Grafana. ✅ Edit, delete and move on the phone 2026-12-17: uploaded (22:14–22:20) and shown correctly in Grafana (user; the moved note only at its new time). Notes feature done. **Categories (2026-12-17, user, sketch Cat1):** BG check · Meal · Exercise · Alcohol · Sensor · Other (medication, sleep, illness → Other), optional chips in the note window, only the selected chip coloured (mauve) — a colour per category (Cat2) was rejected because coral/amber/sage look like the glucose range colours; icons on the chart markers and in the list. **BG check** has an optional meter value (mmol/L, 1.0–33.3, comma or point; stored as mg/dL, Room v7 `bgMgdl`; a note may have only a value). Line protocol always carries `category` and `bg_mgdl` (0 = none) so removing them overwrites the old value. Grafana: table Sensor · Meter · Category · Note, graph marks show the phone's summary, the strip starts with the category ("Meal · Pizza"; user asked 2026-12-17). Checked on the emulator + local stack; MigrationTest 11/11; installed on the phone (v6→v7 fine). ✅ On the NAS 2026-12-17 (`update.sh`): a BG check note from the phone uploaded (22:42) and the category shown in the strip (user).
 
-### M22 — Summary on demand (planned 2026-12-30, user; implemented 2026-12-30, not yet checked on the phone)
+### M22 — Summary on demand + food responses (planned 2026-12-30, user; first version built 2026-12-30; revised scope 2026-12-31, in progress)
 A look back over a chosen period, written by the app itself, with an optional deeper analysis in the Claude app.
 
 **Decisions (2026-12-30, user):**
@@ -534,6 +534,48 @@ Rejected for now:
   - Stats › **Summary** is the first and default page.
   - `MainViewModel.loadSummary` computes when the page is shown, again after 5 min.
 - With 90 days the period before has no raw data (M9), so it isn't compared.
+
+**Revised scope (2026-12-31, user, after looking at the first version on the phone):**
+- **Summary in Hungarian** — the Summary page (findings, table labels, buttons) and the Claude text, which also asks for a Hungarian answer. The rest of the app stays English.
+- **Relationships, not numbers the table already shows.**
+  - No sentences that repeat the table (TIR, number of lows, CV, average, change vs the period before). Only a warning when there are too few readings.
+  - Instead, patterns:
+    1. what came before the lows (exercise ≤ 6 h, alcohol ≤ 12 h, a fast fall after a big meal peak) — only when clearly more often than chance;
+    2. rebound: a low followed within 2 h by > 10.0;
+    3. evening events (exercise, alcohol, late dinner after 20:00) vs the following night and morning;
+    4. repeated foods compared;
+    5. dawn rise 03–07 without a meal note;
+    6. weekday vs weekend;
+    7. first half vs second half of the period, by time of day.
+  - Each needs a minimum number of cases and a clear difference. Ranked by strength, at most ~5; otherwise one line "no clear relationship in this period" with a hint that more notes help. Few but to the point is fine.
+- **Not every meal is noted** (the user tries, can't guarantee).
+  - A missing note doesn't mean nothing happened; statements only about noted events, compared with all nights/days, worded carefully.
+  - Fast rises without a note (≥ 2.5 within an hour) count as probably unnoted meals; many in one time of day ⇒ a hint.
+  - A meal whose 3 h window has a second, unnoted rise is left out of the food values.
+- **Food responses need countable amounts** (user: "half a pizza" or "a whole one with cola" can't define "pizza"; "2 bejgli" vs "3 bejgli" can).
+  - Parsed from the note text — no extra fields (user):
+    - amount: digits, decimal comma, fractions, Hungarian number words incl. fél / másfél / negyed;
+    - optional unit: db, szelet, g, dkg, kg, ml, dl, l, pohár, bögre, csésze, tányér, tál, adag, marék, evőkanál, teáskanál, doboz, üveg; none = piece;
+    - **the first line is the food, further lines are comments** (2026-12-31); items on it split by "+", comma, ";", "és", "meg", and a last "-val/-vel" word ("fél pizza kólával" = half a pizza + cola);
+    - accusative -t trimmed only where it's safe (-át/-ét, a vowel + t: "pizzát", "bejglit"); other forms stay as typed, the live preview shows it.
+  - The note window shows live what was understood ("Felismerve: 2 db bejgli"); earlier food names may be suggested.
+  - A food = name + unit. Only meals of one item with an amount count for that food. Amounts are shown side by side ("1 db +2.1 · 2 db +3.8"). A repeated identical combination may be its own row. Unclear text ⇒ not in the food list (still in the summary).
+- **Kept beyond 90 days, separate database `meals.db`** (user: the most valuable data). Per evaluated meal:
+  - the note id/time/text and the parsed items;
+  - start, peak, time to peak, time above start, back ≤ 10.0, load = area above start over 4 h;
+  - the curve every 5 min from −30 min to +4 h, so new measures can be computed later;
+  - why a meal was left out, if it was.
+  - Filled while the raw readings exist; independent of the 90-day roll-up. **Not uploaded to InfluxDB for now (user)** — the raw readings on the NAS allow recomputing.
+- **The user uses no insulin** — fewer confounders; remaining ones (start value, time of day, exercise) shown with each meal.
+- **Stats › Ételek:** the food list from `meals.db`, grouped by name + unit, amounts side by side, from 2 occurrences, with rise, time to peak, duration and load (shape label: quick spike / slow and long).
+
+**Built 2026-12-31 (revised scope), installed on the S21 Ultra, not yet looked at on the phone:**
+- `notes/FoodParser.kt` — first-line parser + the "Felismerve: …" line under a Meal note (`preview`). Earlier names are *not* suggested yet.
+- `stats/MealResponse.kt` — one meal's response (start ±10 min, peak ≤ 3 h, back ≤ 10.0 ≤ 5 h, load over 4 h, time ≥ start + 1.0, 5-min curve −30…+240 min; needs 70 % of the readings; flags a second rise ≥ 2.0 after the peak and another noted meal within 3 h).
+- `data/meals/` — `meals.db` (Room v1, own file, no backup like the main DB), `MealResponseJob`: evaluates meals ≥ 5 h 5 min old, again after an edit (if the raw readings are gone only the text is updated), deletes rows of deleted / re-categorised notes. Runs in the daily `RetentionWorker` before the roll-up and when Stats › Összegzés / Ételek is shown (≤ once a minute).
+- `stats/FoodStats.kt` — the food list (medians per amount, rise per unit by least squares from 3 meals / 2 amounts, repeated combinations, counts of left-out meals); shape: < 1.0 "alig emel", peak ≤ 45′ and ≤ 90′ above start "gyors, rövid", peak ≥ 75′ or ≥ 150′ above "lassú, elnyújtott", else "közepes".
+- `stats/SummaryInsights.kt` — the seven patterns + unnoted rises, each with its own minimum (e.g. lows: ≥ 2 after the event, ≥ half of all lows and ≥ 2× the chance share; nights: ≥ 5 full nights, ≥ 2 with the event); `SummaryText` shows the top 5 by strength.
+- Summary page, Claude text (asks for a Hungarian answer, says no insulin and that not every meal is noted), tab labels "Összegzés" / "Ételek" in Hungarian; the Stats tab row scrolls (6 pages).
 
 ### M16 — Extras
 CSV export (raw + aggregates); optional mg/dL display (default stays mmol/L). (Alarms moved to M11.)

@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -78,6 +80,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val summary: StateFlow<Map<Int, com.example.linxlogger.ui.SummaryUiState>> = summaryMap
     private val summaryJobs = mutableMapOf<Int, kotlinx.coroutines.Job>()
 
+    // ── M22 Stats › Ételek ────────────────────────────────────────────────
+    private val mealJob = application.container.mealJob
+    /** The food list from `meals.db`, rebuilt whenever a row changes. */
+    val foods: StateFlow<com.example.linxlogger.stats.FoodList?> = application.container.meals.dao().observeAll()
+        .map { rows ->
+            com.example.linxlogger.stats.FoodStats.build(rows.map {
+                com.example.linxlogger.stats.MealRow(it.noteId, it.epochMillis, it.noteText, it.metrics())
+            })
+        }
+        .flowOn(kotlinx.coroutines.Dispatchers.Default)
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), null)
+    private var mealRunAt = 0L
+
+    /** Evaluates new / edited meals (at most once a minute) — when the Ételek or Summary page is shown. */
+    fun refreshMeals() {
+        val now = System.currentTimeMillis()
+        if (now - mealRunAt < 60_000) return
+        mealRunAt = now
+        viewModelScope.launch {
+            try { mealJob.run() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                android.util.Log.w("MainViewModel", "Meal responses failed", e)
+            }
+        }
+    }
+
     /** Computes the summary of the last [days] days unless one less than 5 min old is there (or [force]). */
     fun loadSummary(days: Int, force: Boolean = false) {
         val now = System.currentTimeMillis()
@@ -89,16 +116,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val day = com.example.linxlogger.stats.Summary.DAY_MS
                 val points = controller.summaryPoints(now - 2 * days * day, now + 1)
                 val notes = notesRepo.notes.first().map {
-                    com.example.linxlogger.stats.SummaryNote(it.epochMillis, it.text, com.example.linxlogger.notes.NoteCategory.of(it.category), it.bgMgdl)
+                    com.example.linxlogger.stats.SummaryNote(it.epochMillis, it.text, com.example.linxlogger.notes.NoteCategory.of(it.category), it.bgMgdl, it.id)
                 }
                 val state = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    val tz = java.util.TimeZone.getDefault()
-                    val locale = java.util.Locale.getDefault()
                     val d = com.example.linxlogger.stats.Summary.compute(points, notes, now, java.time.ZoneId.systemDefault(), days)
                     com.example.linxlogger.ui.SummaryUiState(
                         days, now, d,
-                        com.example.linxlogger.stats.SummaryText.findings(d, tz, locale),
-                        com.example.linxlogger.stats.SummaryShare.text(d, tz, locale),
+                        com.example.linxlogger.stats.SummaryText.findings(d),
+                        com.example.linxlogger.stats.SummaryShare.text(d, java.util.TimeZone.getDefault()),
                     )
                 }
                 summaryMap.value = summaryMap.value + (days to state)

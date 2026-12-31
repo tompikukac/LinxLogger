@@ -1,0 +1,106 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "32d42bbab131b3062661a792507bdbc4",
+    "entities": [
+      {
+        "tableName": "meal_responses",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`noteId` INTEGER NOT NULL, `epochMillis` INTEGER NOT NULL, `noteText` TEXT NOT NULL, `noteUpdatedAt` INTEGER NOT NULL, `status` TEXT NOT NULL, `startMmol` REAL, `peakMmol` REAL, `peakAfterMin` INTEGER, `aboveStartMin` INTEGER, `backMin` INTEGER, `loadMmolH` REAL, `curve` TEXT NOT NULL, `computedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`noteId`))",
+        "fields": [
+          {
+            "fieldPath": "noteId",
+            "columnName": "noteId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "epochMillis",
+            "columnName": "epochMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "noteText",
+            "columnName": "noteText",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "noteUpdatedAt",
+            "columnName": "noteUpdatedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startMmol",
+            "columnName": "startMmol",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "peakMmol",
+            "columnName": "peakMmol",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "peakAfterMin",
+            "columnName": "peakAfterMin",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "aboveStartMin",
+            "columnName": "aboveStartMin",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "backMin",
+            "columnName": "backMin",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "loadMmolH",
+            "columnName": "loadMmolH",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "curve",
+            "columnName": "curve",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "computedAtMillis",
+            "columnName": "computedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "noteId"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      }
+    ],
+    "views": [],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '32d42bbab131b3062661a792507bdbc4')"
+    ]
+  }
+}

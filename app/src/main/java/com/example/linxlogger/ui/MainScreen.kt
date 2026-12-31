@@ -42,6 +42,7 @@ fun MainScreen(
     val glucose by viewModel.glucoseUi.collectAsState()
     val stats by viewModel.statsUi.collectAsState()
     val summaries by viewModel.summary.collectAsState()
+    val foods by viewModel.foods.collectAsState()
     val settings by viewModel.settingsUi.collectAsState()
     val log by viewModel.log.collectAsState()
     val device by viewModel.device.collectAsState()
@@ -91,6 +92,7 @@ fun MainScreen(
     // M22: the summary is computed when its page is shown (and again after 5 min).
     LaunchedEffect(tab, statsPage, summaryPeriod) {
         if (tab == Tab.STATS && statsPage == StatsPage.SUMMARY) viewModel.loadSummary(summaryPeriod)
+        if (tab == Tab.STATS && (statsPage == StatsPage.SUMMARY || statsPage == StatsPage.FOODS)) viewModel.refreshMeals()
     }
     // Settings → Event log: full screen with a back arrow.
     var showLog by rememberSaveable { mutableStateOf(false) }
@@ -320,6 +322,7 @@ fun MainScreen(
                     StatsPage.GMI -> GmiScreen(stats.variability, gmiPeriod, { gmiPeriod = it }, m)
                     StatsPage.AGP -> AgpScreen(stats.agp, agpPeriod, { agpPeriod = it }, m)
                     StatsPage.TIR -> TirScreen(stats.tir, tirPeriod, { tirPeriod = it }, m)
+                    StatsPage.FOODS -> FoodsScreen(foods, m)
                     StatsPage.SUMMARY -> SummaryScreen(summaries[summaryPeriod], summaryPeriod, m) { summaryPeriod = it }
                 }
             }, modifier)

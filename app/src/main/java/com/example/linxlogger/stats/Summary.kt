@@ -30,9 +30,7 @@ object Summary {
     /** Night for the day/night comparison: 00:00–06:00 local time. */
     const val NIGHT_END_HOUR = 6
 
-    /** After a meal: peak within 3 h, back in range looked for up to 5 h; the window needs 70 % of its readings. */
-    const val MEAL_PEAK_MS = 3 * HOUR_MS
-    const val MEAL_RETURN_MS = 5 * HOUR_MS
+    /** After exercise / alcohol: the lowest value within these windows (meals: [MealResponse]). */
     const val EXERCISE_MS = 6 * HOUR_MS
     const val ALCOHOL_MS = 12 * HOUR_MS
     const val WINDOW_COVERAGE = 0.7
@@ -55,6 +53,13 @@ object Summary {
         val night = cur.filter { hourOf(it.first) < NIGHT_END_HOUR }
         val day = cur.filter { hourOf(it.first) >= NIGHT_END_HOUR }
         val periodNotes = notes.filter { it.epochMillis in from until nowMs }.sortedBy { it.epochMillis }
+        val lows = episodes(cur) { it < LOW_MMOL }
+        val mealNotes = periodNotes.filter { it.category == NoteCategory.MEAL }
+        val meals = mealNotes.filter { it.epochMillis <= nowMs - MealResponse.READY_AFTER_MS }.map { n ->
+            val w = window(good, n.epochMillis + MealResponse.CURVE_FROM_MIN * MINUTE_MS - 3 * MINUTE_MS, n.epochMillis + MealResponse.BACK_MIN * MINUTE_MS)
+            MealRow(n.id, n.epochMillis, n.text, MealResponse.analyze(n.epochMillis, w, mealNotes.map { it.epochMillis }.filter { it != n.epochMillis }))
+        }
+        val insights = SummaryInsights.all(SummaryInsights.Input(cur, periodNotes, meals, lows, from, nowMs, zone))
         return SummaryData(
             days = days,
             fromMs = from,
@@ -64,9 +69,10 @@ object Summary {
             night = numbers(night, from, nowMs, false, expectedShare = NIGHT_END_HOUR / 24.0),
             day = numbers(day, from, nowMs, false, expectedShare = 1 - NIGHT_END_HOUR / 24.0),
             hourly = hourly(cur, hourOf),
-            lows = episodes(cur) { it < LOW_MMOL },
+            lows = lows,
             veryHighs = episodes(cur) { it > VERY_HIGH_MMOL },
-            meals = periodNotes.filter { it.category == NoteCategory.MEAL }.mapNotNull { meal(it, good, hourOf) },
+            meals = meals,
+            insights = insights,
             exercise = periodNotes.filter { it.category == NoteCategory.EXERCISE }.mapNotNull { after(it, good, EXERCISE_MS) },
             alcohol = periodNotes.filter { it.category == NoteCategory.ALCOHOL }.mapNotNull { after(it, good, ALCOHOL_MS) },
             bgChecks = periodNotes.mapNotNull { n -> n.bgMgdl?.let { bgCheck(n, it / MGDL_PER_MMOL, good) } },
@@ -130,7 +136,7 @@ object Summary {
     fun at(pts: List<Pair<Long, Double>>, t: Long): Double? =
         window(pts, t - AT_MS, t + AT_MS).minByOrNull { kotlin.math.abs(it.first - t) }?.second
 
-    private fun window(pts: List<Pair<Long, Double>>, from: Long, to: Long): List<Pair<Long, Double>> {
+    fun window(pts: List<Pair<Long, Double>>, from: Long, to: Long): List<Pair<Long, Double>> {
         var i = pts.binarySearch { it.first.compareTo(from) }.let { if (it < 0) -it - 1 else it }
         val out = mutableListOf<Pair<Long, Double>>()
         while (i < pts.size && pts[i].first <= to) { out += pts[i]; i++ }
@@ -138,21 +144,6 @@ object Summary {
     }
 
     private fun covered(w: List<Pair<Long, Double>>, lengthMs: Long) = w.size >= lengthMs / MINUTE_MS * WINDOW_COVERAGE
-
-    /** Peak within 3 h of a meal and when the line was back at ≤ 10.0; null without a start value or enough readings. */
-    fun meal(n: SummaryNote, pts: List<Pair<Long, Double>>, hourOf: (Long) -> Int): MealResult? {
-        val start = at(pts, n.epochMillis) ?: return null
-        val w = window(pts, n.epochMillis, n.epochMillis + MEAL_PEAK_MS)
-        if (!covered(w, MEAL_PEAK_MS)) return null
-        val peak = w.maxBy { it.second }
-        val back = if (peak.second <= HIGH_MMOL) 0L else
-            window(pts, peak.first, n.epochMillis + MEAL_RETURN_MS).firstOrNull { it.second <= HIGH_MMOL }
-                ?.let { it.first - n.epochMillis }
-        return MealResult(
-            n, MealTime.of(hourOf(n.epochMillis)), start, peak.second,
-            (peak.first - n.epochMillis) / MINUTE_MS, back?.let { it / MINUTE_MS },
-        )
-    }
 
     /** Lowest value within [lengthMs] after a note (exercise, alcohol) and whether it went below 3.9. */
     fun after(n: SummaryNote, pts: List<Pair<Long, Double>>, lengthMs: Long): AfterResult? {
@@ -169,7 +160,7 @@ object Summary {
 }
 
 /** A note as the summary needs it. */
-data class SummaryNote(val epochMillis: Long, val text: String, val category: NoteCategory?, val bgMgdl: Double?)
+data class SummaryNote(val epochMillis: Long, val text: String, val category: NoteCategory?, val bgMgdl: Double?, val id: Long = 0)
 
 /** Numbers of one period; [mean]/[sd]/[cv] null without readings, [gmiPercent] only for ≥ 14 days with ≥ 70 % coverage. */
 data class PeriodNumbers(
@@ -198,27 +189,6 @@ data class Episode(val startMs: Long, val endMs: Long, val lowest: Double, val h
     val minutes: Long get() = (endMs - startMs) / Summary.MINUTE_MS + 1
 }
 
-enum class MealTime(val label: String) {
-    BREAKFAST("Breakfast"), LUNCH("Lunch"), DINNER("Dinner"), NIGHT("Late meal");
-
-    companion object {
-        /** By the hour it was eaten: 04–10 breakfast, 11–15 lunch, 16–21 dinner, otherwise late. */
-        fun of(hour: Int) = when (hour) {
-            in 4..10 -> BREAKFAST
-            in 11..15 -> LUNCH
-            in 16..21 -> DINNER
-            else -> NIGHT
-        }
-    }
-}
-
-/** [backMin]: minutes from the meal until ≤ 10.0 again (0 = never above), null = not within 5 h. */
-data class MealResult(
-    val note: SummaryNote, val time: MealTime, val start: Double, val peak: Double, val peakAfterMin: Long, val backMin: Long?,
-) {
-    val rise: Double get() = peak - start
-}
-
 data class AfterResult(val note: SummaryNote, val start: Double, val lowest: Double, val lowestAfterMin: Long, val wentLow: Boolean)
 
 data class BgCheckResult(val note: SummaryNote, val meter: Double, val sensor: Double) {
@@ -238,7 +208,10 @@ data class SummaryData(
     val hourly: List<HourStat?>,
     val lows: List<Episode>,
     val veryHighs: List<Episode>,
-    val meals: List<MealResult>,
+    /** Meals of the period whose 5 h window has passed, with their response (the same rules as `meals.db`). */
+    val meals: List<MealRow>,
+    /** Relationships found ([SummaryInsights]), strongest first. */
+    val insights: List<Insight>,
     val exercise: List<AfterResult>,
     val alcohol: List<AfterResult>,
     val bgChecks: List<BgCheckResult>,

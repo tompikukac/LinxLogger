@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import com.example.linxlogger.stats.Finding
 import com.example.linxlogger.stats.PeriodNumbers
 import com.example.linxlogger.stats.Summary
+import com.example.linxlogger.stats.SummaryInsights
+import com.example.linxlogger.stats.SummaryText
 import com.example.linxlogger.ui.theme.CvBorderline
 import com.example.linxlogger.ui.theme.CvGood
 import com.example.linxlogger.ui.theme.CvHigh
@@ -52,18 +54,18 @@ fun SummaryScreen(state: SummaryUiState?, periodDays: Int, modifier: Modifier = 
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Period", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            SegmentedChoice(Summary.PERIOD_DAYS, periodDays, { "$it d" }, onPeriod)
+            Text("Időszak", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            SegmentedChoice(Summary.PERIOD_DAYS, periodDays, { "$it nap" }, onPeriod)
         }
         if (state == null || state.days != periodDays) {
-            Text("Working it out…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Számolás…", color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@Column
         }
         FindingsCard(state)
         if (state.data.current.readings > 0) NumbersCard(state)
         ClaudeCard(state.shareText)
         Text(
-            "Worked out by the app from your readings and notes — a look back, not medical advice.",
+            "Az app számolta a mérésekből és a jegyzetekből — visszatekintés, nem orvosi tanács.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -82,11 +84,11 @@ private fun kindColor(k: Finding.Kind): Color = when (k) {
 
 @Composable
 private fun FindingsCard(state: SummaryUiState) {
-    val fmt = SimpleDateFormat("d MMM", Locale.getDefault())
+    val fmt = SimpleDateFormat("MMM d.", SummaryText.HU)
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                "Last ${state.days} days · ${fmt.format(state.data.fromMs)} – ${fmt.format(state.data.toMs)}",
+                "Összefüggések · elmúlt ${state.days} nap · ${fmt.format(state.data.fromMs)} – ${fmt.format(state.data.toMs)}",
                 style = MaterialTheme.typography.labelLarge,
             )
             for (f in state.findings) {
@@ -104,26 +106,26 @@ private fun FindingsCard(state: SummaryUiState) {
 private fun NumbersCard(state: SummaryUiState) {
     val c = state.data.current
     val p = state.data.previous.takeIf { it.readings > 0 }
-    fun pct(share: Double) = if (share > 0 && share < 0.1) String.format(Locale.US, "%.1f %%", share * 100)
+    fun pct(share: Double) = if (share > 0 && share < 0.1) String.format(Locale.US, "%.1f %%", share * 100).replace('.', ',')
         else "${Math.round(share * 100)} %"
     val rows: List<Triple<String, (PeriodNumbers) -> String?, String?>> = listOf(
-        Triple("Average", { n -> n.meanMmol?.mmolText() }, null),
-        Triple("GMI", { n -> n.gmiPercent?.let { String.format(Locale.US, "%.1f %%", it) } }, null),
+        Triple("Átlag", { n -> n.meanMmol?.let { SummaryInsights.n(it) } }, null),
+        Triple("GMI", { n -> n.gmiPercent?.let { String.format(Locale.US, "%.1f %%", it).replace('.', ',') } }, null),
         Triple("CV", { n -> n.cv?.let { "${Math.round(it * 100)} %" } }, "≤ 36 %"),
-        Triple("In range 3.9–10.0", { n -> if (n.readings > 0) pct(n.inRange) else null }, "> 70 %"),
-        Triple("Below 3.9", { n -> if (n.readings > 0) pct(n.below) else null }, "< 4 %"),
-        Triple("Below 3.0", { n -> if (n.readings > 0) pct(n.veryLow) else null }, "< 1 %"),
-        Triple("Above 10.0", { n -> if (n.readings > 0) pct(n.above) else null }, "< 25 %"),
-        Triple("Above 13.9", { n -> if (n.readings > 0) pct(n.veryHigh) else null }, "< 5 %"),
-        Triple("Readings there", { n -> pct(n.coverage) }, null),
+        Triple("3,9–10,0 között", { n -> if (n.readings > 0) pct(n.inRange) else null }, "> 70 %"),
+        Triple("3,9 alatt", { n -> if (n.readings > 0) pct(n.below) else null }, "< 4 %"),
+        Triple("3,0 alatt", { n -> if (n.readings > 0) pct(n.veryLow) else null }, "< 1 %"),
+        Triple("10,0 felett", { n -> if (n.readings > 0) pct(n.above) else null }, "< 25 %"),
+        Triple("13,9 felett", { n -> if (n.readings > 0) pct(n.veryHigh) else null }, "< 5 %"),
+        Triple("Meglévő mérés", { n -> pct(n.coverage) }, null),
     )
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Row {
                 Text("", Modifier.weight(1.6f))
-                Header("Last ${state.days} d", Modifier.weight(1f))
-                Header("${state.days} d before", Modifier.weight(1f))
-                Header("Goal", Modifier.weight(0.8f))
+                Header("Elmúlt ${state.days} n.", Modifier.weight(1f))
+                Header("Előtte", Modifier.weight(1f))
+                Header("Cél", Modifier.weight(0.8f))
             }
             Spacer(Modifier.height(6.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -136,7 +138,7 @@ private fun NumbersCard(state: SummaryUiState) {
                 }
             }
             if (state.days == 90) Text(
-                "The phone keeps every reading for 90 days, so the 90 days before can't be compared yet.",
+                "A telefon 90 napig őrzi a méréseket, így az előző 90 nappal még nem vethető össze.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp),
@@ -166,19 +168,19 @@ private fun ClaudeCard(text: String) {
     val context = LocalContext.current
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
-            Text("Deeper analysis", style = MaterialTheme.typography.labelLarge)
+            Text("Mélyebb elemzés", style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(6.dp))
             Text(
-                "Opens the Claude app with these numbers and your notes (with their text) as a message, ready to send — " +
-                    "you can ask follow-up questions there. Nothing leaves the phone until you send it.",
+                "Megnyitja a Claude appot ezekkel a számokkal és a jegyzeteiddel (szövegükkel) egy elküldésre kész üzenetben — " +
+                    "ott vissza is kérdezhetsz. Amíg nem küldöd el, semmi sem hagyja el a telefont.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { SummaryShareIntent.toClaude(context, text) }) { Text("Analyse with Claude") }
+                Button(onClick = { SummaryShareIntent.toClaude(context, text) }) { Text("Elemzés Claude-dal") }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { SummaryShareIntent.chooser(context, text) }) { Text("Other app…") }
+                TextButton(onClick = { SummaryShareIntent.chooser(context, text) }) { Text("Másik app…") }
             }
         }
     }
@@ -191,7 +193,7 @@ object SummaryShareIntent {
     private fun send(text: String) = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(Intent.EXTRA_TEXT, text)
-        putExtra(Intent.EXTRA_SUBJECT, "Glucose summary")
+        putExtra(Intent.EXTRA_SUBJECT, "Vércukor-összefoglaló")
     }
 
     /** Straight to the Claude app; the share sheet when it isn't installed. */
@@ -204,6 +206,6 @@ object SummaryShareIntent {
     }
 
     fun chooser(context: Context, text: String) {
-        context.startActivity(Intent.createChooser(send(text), "Analyse with…"))
+        context.startActivity(Intent.createChooser(send(text), "Elemzés ezzel…"))
     }
 }

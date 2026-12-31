@@ -18,6 +18,13 @@ class RetentionWorker(context: Context, params: WorkerParameters) : CoroutineWor
     override suspend fun doWork(): Result = try {
         // Upload set up (M10b) ⇒ keep readings that haven't reached the server raw (≤ 60 days).
         val c = applicationContext.container
+        // M22: evaluate meals first, while their raw readings still exist.
+        try {
+            val m = c.mealJob.run()
+            if (m.evaluated + m.removed > 0) Log.i(TAG, "Meals: ${m.evaluated} evaluated, ${m.removed} removed")
+        } catch (e: Exception) {
+            Log.w(TAG, "Meal responses failed", e)
+        }
         val keepUnuploaded = c.uploadStore.config() != null
         val r = RetentionJob(c.database.retentionDao(), keepUnuploaded = keepUnuploaded).run()
         if (r.hoursRolledUp > 0) {
