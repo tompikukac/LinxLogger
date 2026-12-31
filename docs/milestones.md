@@ -97,7 +97,7 @@ Order and dependencies — **the table is in execution order: M11 → M14 → M1
 | M17 | Long pause / stopped using the sensor (added 2026-12-07; implemented 2026-12-07) | M5, M6, M11 | Independent of the server; started before M12a (user, 2026-12-07) so the sensor end on 10 Dec can test it |
 | M18 | Daily export InfluxDB → Google Sheets (added 2026-12-07, user's spec) | M12a (M12b for the NAS) | Needs readings in InfluxDB first. Order not decided yet |
 | M21 | Intensive testing — every open test in one checklist (added 2026-12-12) | — | Collects what is implemented but unverified (alarms, watch, link, server, pause); full list in docs/testing.md |
-| M22 | Summary on demand (7/14/30/90 days): rule-based in the app + "Analyse with Claude" share (added 2026-12-30, user) | M9, notes, stats (exist) | No API, no cost, nothing sent without a tap; order not decided yet |
+| M22 | Summary on demand (7/14/30/90 days): rule-based in the app + "Analyse with Claude" share (added 2026-12-30, user; implemented 2026-12-30) | M9, notes, stats (exist) | No API, no cost, nothing sent without a tap; order not decided yet |
 | T | Testing track (independent) | — | Run any time; items unlock as milestones land (M19 makes many of them repeatable on an emulator) |
 
 ### M9 — Data Retention & Downsampling (implemented 2026-12-04, **revised 2026-12-06**, verified with on-device tests)
@@ -461,7 +461,7 @@ A small Docker service that every night reads **yesterday's** readings from Infl
 ### Notes (2026-12-17, user's spec — phone part built and committed)
 Time + text notes, shown on the phone and (next step) in Grafana. Decisions (2026-12-17, user): edit and delete from the start; line breaks allowed (Grafana shows them as " / "); a `category` column now but no UI (later); no watch integration; InfluxDB unchanged (measurement `note`, see CLAUDE.md › Server). **App UX** (sketches Note1–8): tap the glucose chart ⇒ value popup with a round **+** ⇒ new note at that reading's time; note markers along the top of the chart, tap ⇒ bubble with the note(s), tap ⇒ edit; **Notes tab** as the second tab (Glucose · Notes · Stats) — by day, value at that time, "waiting to upload", New note (now), tap ⇒ edit (date → time pickers, Delete with Undo). Room v6 (MIGRATION_5_6, migration tests pass on the emulator). Sync: after the readings succeed; a moved/deleted note writes a `deleted=true` tombstone at its old time; an edit during an upload is kept for the next round (version check). Checked on the emulator (mock): + → note → marker → bubble, Notes tab add/edit/delete/Undo. On the phone 2026-12-17: a note added and uploaded ✅. **Grafana part built 2026-12-17:** Notes annotation on the glucose graph + notes strip under it (state timeline, text always visible, box until the next note or 3 h, only notes in the range; user asked 2026-12-17, sketch "Notes strip") + Notes table under that (pivot per id/time, tombstones hidden, `\n` → " / ", glucose of the same minute via `join.left`); checked on the local stack with fake notes (moved + deleted handled). ✅ On the NAS 2026-12-17 (`update.sh`): the user's real notes show in Grafana. ✅ Edit, delete and move on the phone 2026-12-17: uploaded (22:14–22:20) and shown correctly in Grafana (user; the moved note only at its new time). Notes feature done. **Categories (2026-12-17, user, sketch Cat1):** BG check · Meal · Exercise · Alcohol · Sensor · Other (medication, sleep, illness → Other), optional chips in the note window, only the selected chip coloured (mauve) — a colour per category (Cat2) was rejected because coral/amber/sage look like the glucose range colours; icons on the chart markers and in the list. **BG check** has an optional meter value (mmol/L, 1.0–33.3, comma or point; stored as mg/dL, Room v7 `bgMgdl`; a note may have only a value). Line protocol always carries `category` and `bg_mgdl` (0 = none) so removing them overwrites the old value. Grafana: table Sensor · Meter · Category · Note, graph marks show the phone's summary, the strip starts with the category ("Meal · Pizza"; user asked 2026-12-17). Checked on the emulator + local stack; MigrationTest 11/11; installed on the phone (v6→v7 fine). ✅ On the NAS 2026-12-17 (`update.sh`): a BG check note from the phone uploaded (22:42) and the category shown in the strip (user).
 
-### M22 — Summary on demand (planned 2026-12-30, user, not started)
+### M22 — Summary on demand (planned 2026-12-30, user; implemented 2026-12-30, not yet checked on the phone)
 A look back over a chosen period, written by the app itself, with an optional deeper analysis in the Claude app.
 
 **Decisions (2026-12-30, user):**
@@ -508,6 +508,32 @@ Rejected for now:
 - the mock "Normal day" / "Lows and highs" scenarios give a sensible summary for every period on the emulator (unit tests for the numbers and the text rules);
 - the share opens the Claude app with the text;
 - on the phone, the numbers for a real 14-day period match Grafana's for the same days.
+
+**Built 2026-12-30:**
+- `stats/Summary.kt` (pure): the numbers.
+  - Both periods are rolling: the last N × 24 h ending now, and the same length before.
+  - Severe readings are left out.
+  - Lows/highs are episodes of ≥ 15 min that end only after 15 min out.
+  - Hourly medians (hours with ≥ 30 readings).
+  - Meals:
+    - start = the reading within ±10 min;
+    - peak within 3 h;
+    - back at ≤ 10.0 within 5 h;
+    - the window needs 70 % of its readings;
+    - meal time by hour: 04–10 breakfast, 11–15 lunch, 16–21 dinner, otherwise late meal.
+  - Exercise: the lowest within 6 h. Alcohol: the lowest within 12 h.
+  - BG checks: meter vs the sensor within ±10 min.
+- `stats/SummaryText.kt`:
+  - `SummaryText.findings`: the order is the coverage warning, TIR vs the period before, then alerts, notes, good, info.
+  - `SummaryShare.text`: the fixed request, the numbers, by hour, episodes (max 40), meals (all up to 40, otherwise per meal time + the 15 biggest rises), exercise, alcohol, BG checks and the other notes. Note text has `\n` → " / " and is capped at 200 chars. No MAC or serial.
+- `SummaryTest`: 9 tests.
+- UI:
+  - `ui/SummaryScreen.kt`: findings with coloured dots (alert / note / good / info), the numbers table with goals, and "Analyse with Claude".
+    - The button is `ACTION_SEND` with `setPackage("com.anthropic.claude")`, falling back to the chooser.
+    - "Other app…" opens the chooser.
+  - Stats › **Summary** is the first and default page.
+  - `MainViewModel.loadSummary` computes when the page is shown, again after 5 min.
+- With 90 days the period before has no raw data (M9), so it isn't compared.
 
 ### M16 — Extras
 CSV export (raw + aggregates); optional mg/dL display (default stays mmol/L). (Alarms moved to M11.)

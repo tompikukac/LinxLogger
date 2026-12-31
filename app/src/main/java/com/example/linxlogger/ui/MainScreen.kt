@@ -41,6 +41,7 @@ fun MainScreen(
     // One state per tab (M15 item 17); the Glucose state also drives the top-bar colour.
     val glucose by viewModel.glucoseUi.collectAsState()
     val stats by viewModel.statsUi.collectAsState()
+    val summaries by viewModel.summary.collectAsState()
     val settings by viewModel.settingsUi.collectAsState()
     val log by viewModel.log.collectAsState()
     val device by viewModel.device.collectAsState()
@@ -70,6 +71,7 @@ fun MainScreen(
     var gmiPeriod by rememberSaveable { mutableIntStateOf(14) }  // same start as AGP/Variability
     var agpPeriod by rememberSaveable { mutableIntStateOf(14) }
     var tirPeriod by rememberSaveable { mutableIntStateOf(14) }
+    var summaryPeriod by rememberSaveable { mutableIntStateOf(com.example.linxlogger.stats.Summary.DEFAULT_DAYS) }
     // Visible chart window (range button or pinched / dragged), shared by the normal and the full-screen chart
     // so the zoom survives switching (2026-12-24); saveable, because a turn of the phone recreates the activity.
     var chartViewport by rememberSaveable(stateSaver = ChartViewportSaver) { mutableStateOf(ChartViewport.preset(chartHours)) }
@@ -85,7 +87,11 @@ fun MainScreen(
     // Landscape: side rail instead of title bar + bottom tabs (design A, 2026-12-24).
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     // Stats sub-page, kept while switching tabs.
-    var statsPage by rememberSaveable { mutableStateOf(StatsPage.AGP) }
+    var statsPage by rememberSaveable { mutableStateOf(StatsPage.SUMMARY) }
+    // M22: the summary is computed when its page is shown (and again after 5 min).
+    LaunchedEffect(tab, statsPage, summaryPeriod) {
+        if (tab == Tab.STATS && statsPage == StatsPage.SUMMARY) viewModel.loadSummary(summaryPeriod)
+    }
     // Settings → Event log: full screen with a back arrow.
     var showLog by rememberSaveable { mutableStateOf(false) }
     // Settings sub-page (option B): full screen with a back arrow, null = the Settings menu.
@@ -314,6 +320,7 @@ fun MainScreen(
                     StatsPage.GMI -> GmiScreen(stats.variability, gmiPeriod, { gmiPeriod = it }, m)
                     StatsPage.AGP -> AgpScreen(stats.agp, agpPeriod, { agpPeriod = it }, m)
                     StatsPage.TIR -> TirScreen(stats.tir, tirPeriod, { tirPeriod = it }, m)
+                    StatsPage.SUMMARY -> SummaryScreen(summaries[summaryPeriod], summaryPeriod, m) { summaryPeriod = it }
                 }
             }, modifier)
         } }

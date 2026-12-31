@@ -20,7 +20,8 @@ import androidx.compose.ui.Modifier
 import kotlinx.coroutines.launch
 
 /** The sub-pages of the Stats tab, in order. */
-enum class StatsPage(val label: String) { AGP("AGP"), TIR("TIR"), VARIABILITY("Variability"), GMI("GMI") }
+/** Summary first (M22, 2026-12-30): the overview, then the detailed pages. */
+enum class StatsPage(val label: String) { SUMMARY("Summary"), AGP("AGP"), TIR("TIR"), VARIABILITY("Variability"), GMI("GMI") }
 
 /**
  * Stats tab (2026-12-06, layout A): sub-tabs AGP · TIR · Variability · GMI under the title bar (AGP first since 2026-12-06); tap a

@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -67,6 +68,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 throw e
             } catch (e: Exception) {
                 android.util.Log.w("MainViewModel", "Chart archive failed", e)
+            }
+        }
+    }
+
+    // ── M22 summary on demand (2026-12-30) ───────────────────────────────
+    private val summaryMap = MutableStateFlow<Map<Int, com.example.linxlogger.ui.SummaryUiState>>(emptyMap())
+    /** Computed summaries by period (days); a period is computed when Stats › Summary shows it. */
+    val summary: StateFlow<Map<Int, com.example.linxlogger.ui.SummaryUiState>> = summaryMap
+    private val summaryJobs = mutableMapOf<Int, kotlinx.coroutines.Job>()
+
+    /** Computes the summary of the last [days] days unless one less than 5 min old is there (or [force]). */
+    fun loadSummary(days: Int, force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        val cached = summaryMap.value[days]
+        if (!force && cached != null && now - cached.computedAtMs < SUMMARY_FRESH_MS) return
+        if (summaryJobs[days]?.isActive == true) return
+        summaryJobs[days] = viewModelScope.launch {
+            try {
+                val day = com.example.linxlogger.stats.Summary.DAY_MS
+                val points = controller.summaryPoints(now - 2 * days * day, now + 1)
+                val notes = notesRepo.notes.first().map {
+                    com.example.linxlogger.stats.SummaryNote(it.epochMillis, it.text, com.example.linxlogger.notes.NoteCategory.of(it.category), it.bgMgdl)
+                }
+                val state = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    val tz = java.util.TimeZone.getDefault()
+                    val locale = java.util.Locale.getDefault()
+                    val d = com.example.linxlogger.stats.Summary.compute(points, notes, now, java.time.ZoneId.systemDefault(), days)
+                    com.example.linxlogger.ui.SummaryUiState(
+                        days, now, d,
+                        com.example.linxlogger.stats.SummaryText.findings(d, tz, locale),
+                        com.example.linxlogger.stats.SummaryShare.text(d, tz, locale),
+                    )
+                }
+                summaryMap.value = summaryMap.value + (days to state)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("MainViewModel", "Summary failed", e)
             }
         }
     }
@@ -213,5 +252,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
         controller.stopScan()
         // The connection itself belongs to SensorController/GlucoseService and keeps running.
+    }
+
+    private companion object {
+        /** A summary is recomputed when shown again after this long (new readings, edited notes). */
+        const val SUMMARY_FRESH_MS = 5 * 60_000L
     }
 }

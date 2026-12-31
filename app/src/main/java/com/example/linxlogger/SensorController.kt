@@ -204,6 +204,9 @@ class SensorController(
             }
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** M22 summary: raw readings in [from, to) (both periods; raw readings exist for 90 days). */
+    suspend fun summaryPoints(from: Long, to: Long): List<com.example.linxlogger.data.RawPoint> = retentionDao.rawPoints(from, to)
+
     /**
      * Chart readings beyond the 14 days in memory (2026-12-30): raw readings averaged per bucket in SQL, and the
      * hourly rows where the raw ones were rolled up (> 90 days, M9). See [com.example.linxlogger.ui.ChartArchive].

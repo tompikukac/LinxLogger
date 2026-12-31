@@ -59,3 +59,12 @@ data class SettingsUiState(
     val pausedSince: Long? = null,
     val pauseAfterDays: Int = IdlePolicy.DEFAULT_DAYS,
 )
+
+/** M22 Stats › Summary for one period: the numbers, the rule-based findings and the text for "Analyse with Claude". */
+data class SummaryUiState(
+    val days: Int,
+    val computedAtMs: Long,
+    val data: com.example.linxlogger.stats.SummaryData,
+    val findings: List<com.example.linxlogger.stats.Finding>,
+    val shareText: String,
+)
